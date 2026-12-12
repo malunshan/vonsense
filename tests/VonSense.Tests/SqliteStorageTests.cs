@@ -49,6 +49,22 @@ public sealed class SqliteStorageTests : IDisposable
         Assert.Equal("/usr/local/bin/git", loaded.CustomGitPath);
     }
 
+    [Fact]
+    public async Task Storage_ShouldDefaultWindowBoundsToNullAndPersistRoundTrip()
+    {
+        var paths = new AppPaths(_tempDir);
+        var storage = new SqliteStorage(paths);
+
+        var initial = await storage.GetWindowBoundsAsync();
+        Assert.Null(initial);
+
+        var saved = new WindowBoundsState(140, 64, 1220, 700, IsMaximized: true);
+        await storage.SaveWindowBoundsAsync(saved);
+
+        var reloaded = await new SqliteStorage(paths).GetWindowBoundsAsync();
+        Assert.Equal(saved, reloaded);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

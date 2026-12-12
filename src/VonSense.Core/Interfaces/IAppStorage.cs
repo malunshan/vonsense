@@ -37,4 +37,8 @@ public interface IAppStorage
     Task UpsertReviewCommentAsync(ReviewComment comment, CancellationToken ct = default);
 
     Task DeleteReviewCommentAsync(string commentId, CancellationToken ct = default);
+
+    Task<WindowBoundsState?> GetWindowBoundsAsync(CancellationToken ct = default);
+
+    Task SaveWindowBoundsAsync(WindowBoundsState bounds, CancellationToken ct = default);
 }

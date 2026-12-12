@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using VonSense.App.Services;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
@@ -75,4 +76,7 @@ public partial class ReviewCommentDialog : Window
         ResultDraft = new ReviewCommentDraft(s, end, sev, body);
         Close();
     }
+
+    public void ApplySafeBounds(Window? owner)
+        => WindowSizingService.ApplyDialogBounds(this, owner, 480, 420, 360, 300, sizeToContentHeight: true);
 }

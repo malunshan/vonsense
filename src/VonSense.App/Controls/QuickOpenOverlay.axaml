@@ -5,11 +5,11 @@
              x:Class="VonSense.App.Controls.QuickOpenOverlay"
              IsVisible="False">
   <Grid Background="#80000000" PointerPressed="OnBackdropPointerPressed">
-    <Border Width="620"
+    <Border MaxWidth="620"
             MaxHeight="460"
             VerticalAlignment="Top"
-            HorizontalAlignment="Center"
-            Margin="0,68,0,0"
+            HorizontalAlignment="Stretch"
+            Margin="24,48,24,24"
             CornerRadius="8"
             Background="{DynamicResource BgElevated}"
             BorderBrush="{DynamicResource BorderStrong}"
@@ -24,7 +24,7 @@
                    KeyDown="OnQueryBoxKeyDown"
                    TextChanged="OnQueryBoxTextChanged" />
           <Button Grid.Column="1"
-                  Classes="subtle"
+                  Classes="subtle compact"
                   Content="Esc"
                   Click="OnCloseClick" />
         </Grid>
@@ -32,12 +32,13 @@
         <TextBlock x:Name="HintLabel"
                    Grid.Row="1"
                    FontSize="11.5"
+                   TextWrapping="Wrap"
                    Foreground="{DynamicResource FgMuted}"
                    Text="{loc:Tr QuickOpen_HintDefault}" />
 
         <ListBox x:Name="ResultList"
                  Grid.Row="2"
-                 MaxHeight="340"
+                 Classes="compact-list"
                  Background="{DynamicResource BgSidebar}"
                  BorderBrush="{DynamicResource BorderSubtle}"
                  BorderThickness="1"

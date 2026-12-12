@@ -493,4 +493,46 @@ public sealed class SqliteStorage : IAppStorage
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }
     }
+
+    private const string WindowBoundsSettingKey = "window_bounds";
+
+    public async Task<WindowBoundsState?> GetWindowBoundsAsync(CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT value FROM app_settings WHERE key = $k;";
+        cmd.Parameters.AddWithValue("$k", WindowBoundsSettingKey);
+
+        var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        var raw = Convert.ToString(scalar, CultureInfo.InvariantCulture);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<WindowBoundsState>(raw);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task SaveWindowBoundsAsync(WindowBoundsState bounds, CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO app_settings (key, value)
+            VALUES ($k, $v)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+            """;
+        cmd.Parameters.AddWithValue("$k", WindowBoundsSettingKey);
+        cmd.Parameters.AddWithValue("$v", JsonSerializer.Serialize(bounds));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
 }

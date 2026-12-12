@@ -3,62 +3,65 @@
         xmlns:loc="clr-namespace:VonSense.App.Localization"
         x:Class="VonSense.App.Views.ReviewCommentDialog"
         Title="{loc:Tr Comment_DialogTitle}"
-        Width="500"
+        Width="480"
+        MinWidth="360"
         SizeToContent="Height"
         CanResize="False"
-        WindowStartupLocation="CenterOwner"
+        WindowStartupLocation="Manual"
         Background="{DynamicResource BgCanvas}"
         Foreground="{DynamicResource FgPrimary}">
-  <StackPanel Margin="18" Spacing="12">
-    <TextBlock x:Name="FileInfoText"
-               FontSize="12.5"
-               FontWeight="SemiBold"
-               Foreground="{DynamicResource FgSecondary}"
-               TextTrimming="CharacterEllipsis" />
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="18" Spacing="12">
+      <TextBlock x:Name="FileInfoText"
+                 FontSize="12.5"
+                 FontWeight="SemiBold"
+                 Foreground="{DynamicResource FgSecondary}"
+                 TextTrimming="CharacterEllipsis" />
 
-    <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="10">
-      <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="12.5" Text="{loc:Tr Comment_StartLine}" />
-      <NumericUpDown x:Name="StartLineInput"
-                     Grid.Column="1"
-                     MinWidth="140"
-                     HorizontalAlignment="Stretch"
-                     Increment="1"
-                     Minimum="1"
-                     Maximum="999999"
-                     FormatString="0" />
-      <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12.5" Text="{loc:Tr Comment_EndLine}" />
-      <NumericUpDown x:Name="EndLineInput"
-                     Grid.Column="3"
-                     MinWidth="140"
-                     HorizontalAlignment="Stretch"
-                     Increment="1"
-                     Minimum="1"
-                     Maximum="999999"
-                     FormatString="0" />
-    </Grid>
+      <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="10">
+        <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="12.5" Text="{loc:Tr Comment_StartLine}" />
+        <NumericUpDown x:Name="StartLineInput"
+                       Grid.Column="1"
+                       MinWidth="96"
+                       HorizontalAlignment="Stretch"
+                       Increment="1"
+                       Minimum="1"
+                       Maximum="999999"
+                       FormatString="0" />
+        <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12.5" Text="{loc:Tr Comment_EndLine}" />
+        <NumericUpDown x:Name="EndLineInput"
+                       Grid.Column="3"
+                       MinWidth="96"
+                       HorizontalAlignment="Stretch"
+                       Increment="1"
+                       Minimum="1"
+                       Maximum="999999"
+                       FormatString="0" />
+      </Grid>
 
-    <StackPanel Spacing="6">
-      <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="{loc:Tr Comment_Severity}" />
-      <StackPanel Orientation="Horizontal" Spacing="6">
-        <RadioButton x:Name="SevBug" Content="{loc:Tr Comment_SeverityBug}" GroupName="Severity" />
-        <RadioButton x:Name="SevSuggestion" Content="{loc:Tr Comment_SeveritySuggestion}" GroupName="Severity" IsChecked="True" />
-        <RadioButton x:Name="SevQuestion" Content="{loc:Tr Comment_SeverityQuestion}" GroupName="Severity" />
-        <RadioButton x:Name="SevNit" Content="{loc:Tr Comment_SeverityNit}" GroupName="Severity" />
+      <StackPanel Spacing="6">
+        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="{loc:Tr Comment_Severity}" />
+        <WrapPanel Orientation="Horizontal">
+          <RadioButton x:Name="SevBug" MinWidth="0" Margin="0,0,12,4" Content="{loc:Tr Comment_SeverityBug}" GroupName="Severity" />
+          <RadioButton x:Name="SevSuggestion" MinWidth="0" Margin="0,0,12,4" Content="{loc:Tr Comment_SeveritySuggestion}" GroupName="Severity" IsChecked="True" />
+          <RadioButton x:Name="SevQuestion" MinWidth="0" Margin="0,0,12,4" Content="{loc:Tr Comment_SeverityQuestion}" GroupName="Severity" />
+          <RadioButton x:Name="SevNit" MinWidth="0" Margin="0,0,12,4" Content="{loc:Tr Comment_SeverityNit}" GroupName="Severity" />
+        </WrapPanel>
+      </StackPanel>
+
+      <StackPanel Spacing="6">
+        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="{loc:Tr Comment_Body}" />
+        <TextBox x:Name="BodyBox"
+                 Height="110"
+                 AcceptsReturn="True"
+                 TextWrapping="Wrap"
+                 Watermark="{loc:Tr Comment_BodyWatermark}" />
+      </StackPanel>
+
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Classes="pill compact" Content="{loc:Tr Comment_Cancel}" Click="OnCancelClick" />
+        <Button Classes="primary compact" Content="{loc:Tr Comment_Save}" Click="OnSaveClick" />
       </StackPanel>
     </StackPanel>
-
-    <StackPanel Spacing="6">
-      <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="{loc:Tr Comment_Body}" />
-      <TextBox x:Name="BodyBox"
-               Height="110"
-               AcceptsReturn="True"
-               TextWrapping="Wrap"
-               Watermark="{loc:Tr Comment_BodyWatermark}" />
-    </StackPanel>
-
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-      <Button Classes="pill" Content="{loc:Tr Comment_Cancel}" Click="OnCancelClick" />
-      <Button Classes="primary" Content="{loc:Tr Comment_Save}" Click="OnSaveClick" />
-    </StackPanel>
-  </StackPanel>
+  </ScrollViewer>
 </Window>

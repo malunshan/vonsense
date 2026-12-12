@@ -34,20 +34,20 @@
             Padding="12,8">
       <StackPanel Spacing="6">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="6,2">
+          <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+            <Border Grid.Column="0" VerticalAlignment="Center" Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="6,2">
               <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF" Text="{loc:Tr Diff_SubmoduleBadge}" />
             </Border>
             <TextBlock x:Name="SubmoduleSummaryText"
+                       Grid.Column="1"
                        VerticalAlignment="Center"
                        FontSize="12.5"
                        FontWeight="Medium"
                        TextWrapping="Wrap" />
-          </StackPanel>
+          </Grid>
           <Button x:Name="OpenSubmoduleBtn"
                   Grid.Column="1"
-                  Classes="primary"
-                  Padding="10,4"
+                  Classes="primary compact"
                   FontSize="12"
                   Content="{loc:Tr Diff_OpenSubmoduleBtn}"
                   Click="OnOpenSubmoduleClick" />
@@ -101,19 +101,19 @@
                          Text="{Binding HeaderText}"
                          TextTrimming="CharacterEllipsis" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                <Button Classes="pill"
+                <Button Classes="pill compact"
                         IsVisible="{Binding CanStageHunk}"
                         FontSize="11"
                         Padding="8,2"
                         Content="{loc:Tr Diff_StageHunk}"
                         Click="OnStageHunkClick" />
-                <Button Classes="pill"
+                <Button Classes="pill compact"
                         IsVisible="{Binding CanUnstageHunk}"
                         FontSize="11"
                         Padding="8,2"
                         Content="{loc:Tr Diff_UnstageHunk}"
                         Click="OnUnstageHunkClick" />
-                <Button Classes="pill"
+                <Button Classes="pill compact"
                         IsVisible="{Binding CanDiscardHunk}"
                         FontSize="11"
                         Padding="8,2"
@@ -130,26 +130,28 @@
                   BorderBrush="{DynamicResource BorderSubtle}"
                   BorderThickness="0,0,0,1"
                   Padding="12,3">
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-              <Button Classes="subtle"
+            <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
+              <Button Classes="subtle compact"
+                      Margin="0,0,8,0"
                       IsVisible="{Binding CanStepExpand}"
                       FontSize="11"
                       Padding="6,1"
                       Content="{loc:Tr Diff_ExpandTop20}"
                       Click="OnExpandTopClick" />
-              <Button Classes="subtle"
+              <Button Classes="subtle compact"
+                      Margin="0,0,8,0"
                       FontSize="11"
                       Padding="8,1"
                       Foreground="{DynamicResource AccentBrush}"
                       Content="{Binding ExpandAllText}"
                       Click="OnExpandAllClick" />
-              <Button Classes="subtle"
+              <Button Classes="subtle compact"
                       IsVisible="{Binding CanStepExpand}"
                       FontSize="11"
                       Padding="6,1"
                       Content="{loc:Tr Diff_ExpandBottom20}"
                       Click="OnExpandBottomClick" />
-            </StackPanel>
+            </WrapPanel>
           </Border>
         </DataTemplate>
 
@@ -192,7 +194,7 @@
         <DataTemplate DataType="controls:DiffSplitLineRow">
           <Grid ColumnDefinitions="*,1,*">
             <!-- 左侧旧版 -->
-            <Grid Grid.Column="0" ColumnDefinitions="46,18,*" Background="{Binding Left.Background}">
+            <Grid Grid.Column="0" ColumnDefinitions="42,16,*" Background="{Binding Left.Background}">
               <Border Grid.Column="0" Background="{Binding Left.GutterBackground}" Padding="4,1"
                       BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
                 <TextBlock FontFamily="Consolas, Cascadia Code, monospace"
@@ -222,7 +224,7 @@
             <Border Grid.Column="1" Background="{DynamicResource BorderSubtle}" />
 
             <!-- 右侧新版 -->
-            <Grid Grid.Column="2" ColumnDefinitions="46,18,*" Background="{Binding Right.Background}">
+            <Grid Grid.Column="2" ColumnDefinitions="42,16,*" Background="{Binding Right.Background}">
               <Border Grid.Column="0" Background="{Binding Right.GutterBackground}" Padding="4,1"
                       BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
                 <TextBlock FontFamily="Consolas, Cascadia Code, monospace"
@@ -275,13 +277,13 @@
                            Foreground="{DynamicResource FgSecondary}"
                            Text="{Binding LineRangeText}" />
                 <Button Grid.Column="3"
-                        Classes="subtle"
+                        Classes="subtle compact"
                         FontSize="11"
                         Padding="6,1"
                         Content="{loc:Tr Diff_EditComment}"
                         Click="OnEditInlineCommentClick" />
                 <Button Grid.Column="4"
-                        Classes="subtle"
+                        Classes="subtle compact"
                         FontSize="11"
                         Padding="6,1"
                         Foreground="{DynamicResource DangerBrush}"

@@ -140,3 +140,10 @@ public sealed record LspSettings(
         _ => null
     };
 }
+
+public sealed record WindowBoundsState(
+    int X,
+    int Y,
+    double Width,
+    double Height,
+    bool IsMaximized);

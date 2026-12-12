@@ -386,41 +386,41 @@ public partial class BlameViewerControl : UserControl
                     info.IsUncommitted ? fgMuted : accentBrush);
                 context.DrawText(shaFt, new Point(6, y + Math.Max(0, (h - shaFt.Height) / 2)));
 
-                var rawAuthor = info.IsUncommitted ? AppLocalization.GetString("Blame_UncommittedAuthor") : info.Author;
-                var authorText = TruncateAuthor(rawAuthor, 11);
-                var authorFt = new FormattedText(
-                    authorText,
-                    culture,
-                    FlowDirection.LeftToRight,
-                    uiTypeface,
-                    11.5,
-                    fgSecondary);
-                context.DrawText(authorFt, new Point(70, y + Math.Max(0, (h - authorFt.Height) / 2)));
-
                 var ageText = info.IsUncommitted ? string.Empty : AppLocalization.FormatRelativeTime(info.AuthorTime, includeMonths: true);
+                FormattedText? ageFt = null;
+                var ageX = Bounds.Width - 10;
                 if (!string.IsNullOrEmpty(ageText))
                 {
-                    var ageFt = new FormattedText(
+                    ageFt = new FormattedText(
                         ageText,
                         culture,
                         FlowDirection.LeftToRight,
                         uiTypeface,
                         11,
                         fgMuted);
-                    var ageX = Math.Max(160, Bounds.Width - 10 - ageFt.Width);
+                    ageX = Math.Max(160, Bounds.Width - 10 - ageFt.Width);
+                }
+
+                var rawAuthor = info.IsUncommitted ? AppLocalization.GetString("Blame_UncommittedAuthor") : info.Author;
+                var authorFt = new FormattedText(
+                    rawAuthor,
+                    culture,
+                    FlowDirection.LeftToRight,
+                    uiTypeface,
+                    11.5,
+                    fgSecondary)
+                {
+                    MaxTextWidth = Math.Max(36, ageX - 70 - 6),
+                    MaxLineCount = 1,
+                    Trimming = TextTrimming.CharacterEllipsis
+                };
+                context.DrawText(authorFt, new Point(70, y + Math.Max(0, (h - authorFt.Height) / 2)));
+
+                if (ageFt is not null)
+                {
                     context.DrawText(ageFt, new Point(ageX, y + Math.Max(0, (h - ageFt.Height) / 2)));
                 }
             }
-        }
-
-        private static string TruncateAuthor(string author, int maxChars)
-        {
-            if (string.IsNullOrEmpty(author) || author.Length <= maxChars)
-            {
-                return author;
-            }
-
-            return string.Concat(author.AsSpan(0, maxChars - 1), "…");
         }
     }
 

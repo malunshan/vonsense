@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -8,6 +10,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using VonSense.App.Services;
 using VonSense.App.ViewModels;
+using VonSense.Core.Helpers;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
@@ -21,8 +24,13 @@ public partial class MainWindow : Window
     private readonly IAppStorage _storage;
     private readonly SyntaxHighlightService _syntaxService;
     private readonly KeybindingRouter _router;
+    private readonly WindowBoundsState? _initialBounds;
 
     private bool _switchingListSelection;
+    private bool _placementInitializedWithScreens;
+    private bool _isClosingSaved;
+    private WindowBoundsState? _lastNormalBounds;
+    private double _savedSidebarWidth = 256;
 
     public MainWindow()
     {
@@ -33,7 +41,8 @@ public partial class MainWindow : Window
         MainWindowViewModel vm,
         IKeybindingService keybindings,
         IAppStorage storage,
-        SyntaxHighlightService syntaxService)
+        SyntaxHighlightService syntaxService,
+        WindowBoundsState? initialBounds = null)
     {
         InitializeComponent();
 
@@ -41,7 +50,10 @@ public partial class MainWindow : Window
         _keybindings = keybindings;
         _storage = storage;
         _syntaxService = syntaxService;
+        _initialBounds = initialBounds;
         DataContext = vm;
+
+        ApplyInitialWindowPlacement(_initialBounds);
 
         DiffViewer.Configure(syntaxService, vm.Settings.CodeFontFamily, vm.Settings.CodeFontSize, vm.Settings.EffectiveDiffColors);
         SourceViewer.Configure(syntaxService, vm.Settings.CodeFontFamily, vm.Settings.CodeFontSize);
@@ -54,14 +66,44 @@ public partial class MainWindow : Window
         UpdateShortcutTooltips();
         _keybindings.BindingsChanged += OnBindingsOrLanguageChanged;
         AppLocalization.LanguageChanged += OnBindingsOrLanguageChanged;
+        _vm.PropertyChanged += OnViewModelPropertyChanged;
+
+        WorkspaceGrid.SizeChanged += (_, _) => ClampSidebarOnResize();
+        CodeAndCommentsGrid.SizeChanged += (_, _) => UpdateCommentsDrawerPresentation();
+        SizeChanged += (_, _) => UpdateCommentsDrawerPresentation();
+        PositionChanged += (_, _) => CaptureNormalWindowBounds();
+
+        Opened += (_, _) =>
+        {
+            if (!_placementInitializedWithScreens)
+            {
+                ApplyInitialWindowPlacement(_initialBounds);
+            }
+
+            SyncSidebarColumnWidth();
+            UpdateCommentsDrawerPresentation();
+        };
+
+        Closing += (_, _) => SaveCurrentWindowBounds();
 
         Closed += (_, _) =>
         {
+            SaveCurrentWindowBounds();
             _keybindings.BindingsChanged -= OnBindingsOrLanguageChanged;
             AppLocalization.LanguageChanged -= OnBindingsOrLanguageChanged;
+            _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _router.Dispose();
             _vm.Dispose();
         };
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ClientSizeProperty || change.Property == WindowStateProperty)
+        {
+            CaptureNormalWindowBounds();
+        }
     }
 
     private void WireViewModelCallbacks()
@@ -210,6 +252,11 @@ public partial class MainWindow : Window
         ToolTip.SetTip(SourceViewBtn, Tip("Main_TipViewSource", AppCommandIds.ViewSource));
         ToolTip.SetTip(DiffViewBtn, Tip("Main_TipViewDiff", AppCommandIds.ViewDiff));
         ToolTip.SetTip(BlameViewBtn, Tip("Main_TipViewBlame", AppCommandIds.ViewBlame));
+        ToolTip.SetTip(ToggleDiffLayoutBtn, Tip("Main_TipToggleDiffLayout", AppCommandIds.ToggleDiffLayout));
+        ToolTip.SetTip(IgnoreWhitespaceBtn, Tip("Main_TipIgnoreWhitespace", AppCommandIds.ToggleWhitespace));
+        ToolTip.SetTip(PrevHunkBtn, Tip("Main_TipPrevHunk", AppCommandIds.PrevHunk));
+        ToolTip.SetTip(NextHunkBtn, Tip("Main_TipNextHunk", AppCommandIds.NextHunk));
+        ToolTip.SetTip(JumpToSourceBtn, Tip("Main_TipJumpToSource", AppCommandIds.JumpDiffToSource));
     }
 
     private void ApplyThemeAndFonts(AppSettings settings)
@@ -250,6 +297,7 @@ public partial class MainWindow : Window
             updated => _vm.ApplySettings(updated));
 
         var dlg = new SettingsWindow(settingsVm, _router);
+        dlg.ApplySafeBounds(this);
         _router.IsSuspended = true;
         try
         {
@@ -270,7 +318,7 @@ public partial class MainWindow : Window
             Width = 420,
             SizeToContent = SizeToContent.Height,
             CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            WindowStartupLocation = WindowStartupLocation.Manual,
             Background = this.FindResource("BgCanvas") as IBrush,
             Foreground = this.FindResource("FgPrimary") as IBrush
         };
@@ -280,23 +328,28 @@ public partial class MainWindow : Window
         cancelBtn.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
         okBtn.Click += (_, _) => { tcs.TrySetResult(true); dialog.Close(); };
 
-        dialog.Content = new StackPanel
+        dialog.Content = new ScrollViewer
         {
-            Margin = new Thickness(18),
-            Spacing = 16,
-            Children =
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new StackPanel
             {
-                new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 13.5 },
-                new StackPanel
+                Margin = new Thickness(18),
+                Spacing = 16,
+                Children =
                 {
-                    Orientation = Avalonia.Layout.Orientation.Horizontal,
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                    Spacing = 8,
-                    Children = { cancelBtn, okBtn }
+                    new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 13.5 },
+                    new StackPanel
+                    {
+                        Orientation = Avalonia.Layout.Orientation.Horizontal,
+                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                        Spacing = 8,
+                        Children = { cancelBtn, okBtn }
+                    }
                 }
             }
         };
 
+        WindowSizingService.ApplyDialogBounds(dialog, this, 420, 240, 300, 160, sizeToContentHeight: true);
         dialog.Closed += (_, _) => tcs.TrySetResult(false);
         await dialog.ShowDialog(this);
         return await tcs.Task;
@@ -450,6 +503,7 @@ public partial class MainWindow : Window
     {
         var dlg = new ReviewCommentDialog();
         dlg.Initialize(filePath, side, startLine, endLine, severity, body);
+        dlg.ApplySafeBounds(this);
         _router.IsSuspended = true;
         try
         {
@@ -506,6 +560,213 @@ public partial class MainWindow : Window
         if (sender is Button { DataContext: ReviewCommentItemViewModel item })
         {
             await _vm.DeleteCommentAsync(item.Model);
+        }
+    }
+
+    private void OnCloseCommentsClick(object? sender, RoutedEventArgs e)
+    {
+        _vm.IsCommentsDrawerVisible = false;
+    }
+
+    private void OnCommentsBackdropPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _vm.IsCommentsDrawerVisible = false;
+        e.Handled = true;
+    }
+
+    private void OnHorizontalTabStripWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (sender is not ScrollViewer sv || sv.Extent.Width <= sv.Viewport.Width)
+        {
+            return;
+        }
+
+        if (Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y))
+        {
+            return;
+        }
+
+        var delta = -e.Delta.Y;
+        if (Math.Abs(delta) < 0.001)
+        {
+            return;
+        }
+
+        var maxOffset = Math.Max(0, sv.Extent.Width - sv.Viewport.Width);
+        var nextX = Math.Clamp(sv.Offset.X + delta * 48.0, 0, maxOffset);
+        sv.Offset = new Vector(nextX, sv.Offset.Y);
+        e.Handled = true;
+    }
+
+    private void ApplyInitialWindowPlacement(WindowBoundsState? initialBounds)
+    {
+        var screens = WindowSizingService.GetScreenWorkAreas(this);
+        if (screens.Count > 0)
+        {
+            _placementInitializedWithScreens = true;
+        }
+
+        var placement = WindowBoundsHelper.ResolveMainWindowPlacement(screens, initialBounds);
+        MinWidth = placement.MinWidth;
+        MinHeight = placement.MinHeight;
+        Width = placement.Width;
+        Height = placement.Height;
+        Position = new PixelPoint(placement.X, placement.Y);
+        _lastNormalBounds = new WindowBoundsState(
+            placement.X,
+            placement.Y,
+            placement.Width,
+            placement.Height,
+            placement.IsMaximized);
+
+        if (placement.IsMaximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    private void CaptureNormalWindowBounds()
+    {
+        if (WindowState != WindowState.Normal)
+        {
+            return;
+        }
+
+        var w = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        var h = ClientSize.Height > 0 ? ClientSize.Height : Height;
+        if (!double.IsFinite(w) || w <= 0 || !double.IsFinite(h) || h <= 0)
+        {
+            return;
+        }
+
+        _lastNormalBounds = new WindowBoundsState(Position.X, Position.Y, w, h, false);
+    }
+
+    private void SaveCurrentWindowBounds()
+    {
+        if (_isClosingSaved)
+        {
+            return;
+        }
+
+        _isClosingSaved = true;
+        CaptureNormalWindowBounds();
+        var baseBounds = _lastNormalBounds ?? new WindowBoundsState(
+            Position.X,
+            Position.Y,
+            double.IsFinite(Width) && Width > 0 ? Width : WindowBoundsHelper.DefaultMainWidth,
+            double.IsFinite(Height) && Height > 0 ? Height : WindowBoundsHelper.DefaultMainHeight,
+            false);
+
+        var toSave = baseBounds with { IsMaximized = WindowState == WindowState.Maximized };
+        try
+        {
+            Task.Run(() => _storage.SaveWindowBoundsAsync(toSave)).Wait(500);
+        }
+        catch
+        {
+            // 持久化窗口状态失败不应阻塞应用关闭
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainWindowViewModel.IsSidebarVisible))
+        {
+            SyncSidebarColumnWidth();
+            UpdateCommentsDrawerPresentation();
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.IsCommentsDrawerVisible))
+        {
+            UpdateCommentsDrawerPresentation();
+        }
+    }
+
+    private void SyncSidebarColumnWidth()
+    {
+        if (WorkspaceGrid.ColumnDefinitions.Count == 0)
+        {
+            return;
+        }
+
+        var sidebarColumn = WorkspaceGrid.ColumnDefinitions[0];
+        if (_vm.IsSidebarVisible)
+        {
+            var clamped = WindowBoundsHelper.ClampSidebarWidth(_savedSidebarWidth, WorkspaceGrid.Bounds.Width);
+            sidebarColumn.MinWidth = 180;
+            sidebarColumn.MaxWidth = 420;
+            sidebarColumn.Width = new GridLength(clamped);
+        }
+        else
+        {
+            if (sidebarColumn.Width.IsAbsolute && sidebarColumn.Width.Value >= 180)
+            {
+                _savedSidebarWidth = sidebarColumn.Width.Value;
+            }
+
+            sidebarColumn.MinWidth = 0;
+            sidebarColumn.MaxWidth = 0;
+            sidebarColumn.Width = new GridLength(0);
+        }
+    }
+
+    private void ClampSidebarOnResize()
+    {
+        if (!_vm.IsSidebarVisible || WorkspaceGrid.Bounds.Width <= 0 || WorkspaceGrid.ColumnDefinitions.Count == 0)
+        {
+            return;
+        }
+
+        var sidebarColumn = WorkspaceGrid.ColumnDefinitions[0];
+        var current = sidebarColumn.Width.IsAbsolute ? sidebarColumn.Width.Value : _savedSidebarWidth;
+        if (current >= 180)
+        {
+            _savedSidebarWidth = current;
+        }
+
+        var clamped = WindowBoundsHelper.ClampSidebarWidth(current, WorkspaceGrid.Bounds.Width);
+        if (Math.Abs(clamped - current) > 0.5)
+        {
+            sidebarColumn.Width = new GridLength(clamped);
+        }
+    }
+
+    private void UpdateCommentsDrawerPresentation()
+    {
+        if (!_vm.IsCommentsDrawerVisible)
+        {
+            CommentsOverlayBackdrop.IsVisible = false;
+            return;
+        }
+
+        var windowWidth = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        var hostWidth = CodeAndCommentsGrid.Bounds.Width;
+        var useOverlay = WindowBoundsHelper.ShouldOverlayCommentsDrawer(windowWidth, hostWidth);
+
+        if (useOverlay)
+        {
+            Grid.SetColumn(CommentsDrawer, 0);
+            Grid.SetColumnSpan(CommentsDrawer, 2);
+            CommentsDrawer.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+            CommentsDrawer.Width = WindowBoundsHelper.ComputeOverlayDrawerWidth(hostWidth);
+            CommentsDrawer.BoxShadow = new BoxShadows(new BoxShadow
+            {
+                OffsetX = -6,
+                OffsetY = 0,
+                Blur = 20,
+                Spread = 0,
+                Color = Color.FromArgb(0x48, 0, 0, 0)
+            });
+            CommentsOverlayBackdrop.IsVisible = true;
+        }
+        else
+        {
+            Grid.SetColumn(CommentsDrawer, 1);
+            Grid.SetColumnSpan(CommentsDrawer, 1);
+            CommentsDrawer.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+            CommentsDrawer.Width = 270;
+            CommentsDrawer.BoxShadow = default;
+            CommentsOverlayBackdrop.IsVisible = false;
         }
     }
 }

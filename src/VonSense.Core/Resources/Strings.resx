@@ -63,12 +63,12 @@
   <data name="Main_OpenRepo" xml:space="preserve"><value>Open Repo</value></data>
   <data name="Main_Recent" xml:space="preserve"><value>Recent ▾</value></data>
   <data name="Main_SwitchBranchHeader" xml:space="preserve"><value>Switch Local Branch (git switch)</value></data>
-  <data name="Main_ModeWorkingTree" xml:space="preserve"><value>Working Tree</value></data>
-  <data name="Main_ModeHistoryLog" xml:space="preserve"><value>History Log</value></data>
-  <data name="Main_ModeBranchCompare" xml:space="preserve"><value>Branch Compare</value></data>
+  <data name="Main_ModeWorkingTree" xml:space="preserve"><value>Changes</value></data>
+  <data name="Main_ModeHistoryLog" xml:space="preserve"><value>History</value></data>
+  <data name="Main_ModeBranchCompare" xml:space="preserve"><value>Compare</value></data>
   <data name="Main_ModeStash" xml:space="preserve"><value>Stash</value></data>
   <data name="Main_QuickOpenBtn" xml:space="preserve"><value>🔍 Quick Open</value></data>
-  <data name="Main_ExportReviewBtn" xml:space="preserve"><value>Export Review ▾</value></data>
+  <data name="Main_ExportReviewBtn" xml:space="preserve"><value>Export</value></data>
   <data name="Main_ExportCopyMarkdown" xml:space="preserve"><value>Copy Markdown Report</value></data>
   <data name="Main_ExportSaveMarkdown" xml:space="preserve"><value>Save Markdown Report (.md)</value></data>
   <data name="Main_ExportCopyAiPrompt" xml:space="preserve"><value>Copy AI Fix Prompt</value></data>
@@ -106,10 +106,10 @@
   <data name="Main_ViewDiffBtn" xml:space="preserve"><value>Diff</value></data>
   <data name="Main_ViewBlameBtn" xml:space="preserve"><value>Blame</value></data>
   <data name="Main_ToggleDiffLayoutBtn" xml:space="preserve"><value>Split / Unified</value></data>
-  <data name="Main_IgnoreWhitespaceBtn" xml:space="preserve"><value>-w Ignore Space</value></data>
+  <data name="Main_IgnoreWhitespaceBtn" xml:space="preserve"><value>-w</value></data>
   <data name="Main_PrevHunkBtn" xml:space="preserve"><value>↑ Hunk</value></data>
   <data name="Main_NextHunkBtn" xml:space="preserve"><value>↓ Hunk</value></data>
-  <data name="Main_JumpToSourceBtn" xml:space="preserve"><value>Go to Source</value></data>
+  <data name="Main_JumpToSourceBtn" xml:space="preserve"><value>Source</value></data>
   <data name="Main_EmptyTabHint" xml:space="preserve"><value>Select a changed file or commit from the left sidebar to start reviewing</value></data>
   <data name="Main_AddCommentBtn" xml:space="preserve"><value>+ Add Comment</value></data>
   <data name="Main_EditBtn" xml:space="preserve"><value>Edit</value></data>
@@ -344,7 +344,7 @@
 
   <!-- Keybindings -->
   <data name="Keybinding_Unbound" xml:space="preserve"><value>Unbound</value></data>
-  <data name="Keybinding_PressNewShortcut" xml:space="preserve"><value>Press new shortcut (Esc cancel / Backspace clear)</value></data>
+  <data name="Keybinding_PressNewShortcut" xml:space="preserve"><value>Press new shortcut...</value></data>
   <data name="Keybinding_CatViewSwitch" xml:space="preserve"><value>View Switch</value></data>
   <data name="Keybinding_CatDiff" xml:space="preserve"><value>Diff</value></data>
   <data name="Keybinding_CatNavigation" xml:space="preserve"><value>Navigation</value></data>
@@ -446,4 +446,17 @@
   <!-- Errors -->
   <data name="Error_UnknownCommandId" xml:space="preserve"><value>Unknown command ID: {0}</value></data>
   <data name="Error_MainWindowRequiresDI" xml:space="preserve"><value>Please use the dependency-injected constructor to create MainWindow.</value></data>
+
+  <!-- Compact Toolbar Tooltips & Short Labels -->
+  <data name="Main_TipCloseTab" xml:space="preserve"><value>Close Tab</value></data>
+  <data name="Main_TipCloseComments" xml:space="preserve"><value>Close Comments</value></data>
+  <data name="Main_TipToggleDiffLayout" xml:space="preserve"><value>Toggle Split / Unified Diff</value></data>
+  <data name="Main_TipIgnoreWhitespace" xml:space="preserve"><value>Toggle Ignore Whitespace (-w)</value></data>
+  <data name="Main_TipPrevHunk" xml:space="preserve"><value>Previous Hunk</value></data>
+  <data name="Main_TipNextHunk" xml:space="preserve"><value>Next Hunk</value></data>
+  <data name="Main_TipJumpToSource" xml:space="preserve"><value>Go to Full Source</value></data>
+  <data name="Main_TipExportReview" xml:space="preserve"><value>Export Review Report / AI Fix Prompt</value></data>
+  <data name="Main_TipCommentsDrawer" xml:space="preserve"><value>Toggle Comments Drawer</value></data>
+  <data name="Main_DiffLayoutSplitShort" xml:space="preserve"><value>Split</value></data>
+  <data name="Main_DiffLayoutUnifiedShort" xml:space="preserve"><value>Unified</value></data>
 </root>

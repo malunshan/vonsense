@@ -177,6 +177,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsDiffView => CurrentViewMode == CodeViewMode.Diff;
     public bool IsBlameView => CurrentViewMode == CodeViewMode.Blame;
     public bool IsSplitLayout => DiffLayout == DiffLayoutMode.Split;
+    public string DiffLayoutShortLabel => AppLocalization.GetString(IsSplitLayout ? "Main_DiffLayoutSplitShort" : "Main_DiffLayoutUnifiedShort");
     public bool CanGoBack => _navHistory.CanGoBack;
     public bool CanGoForward => _navHistory.CanGoForward;
     public bool HasActiveTab => ActiveTab is not null;
@@ -1168,6 +1169,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnDiffLayoutChanged(DiffLayoutMode value)
     {
         OnPropertyChanged(nameof(IsSplitLayout));
+        OnPropertyChanged(nameof(DiffLayoutShortLabel));
     }
 
     partial void OnActiveTabChanged(CodeTabViewModel? oldValue, CodeTabViewModel? newValue)
@@ -2256,6 +2258,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SymbolEngineLabel));
         OnPropertyChanged(nameof(CompareFilesHeader));
         OnPropertyChanged(nameof(StatusBranchText));
+        OnPropertyChanged(nameof(DiffLayoutShortLabel));
         RefreshCommitFilesHeader();
         UpdateWorkingTreeProgress();
         UpdateCommitProgress();

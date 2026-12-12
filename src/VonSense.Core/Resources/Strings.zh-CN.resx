@@ -64,11 +64,11 @@
   <data name="Main_Recent" xml:space="preserve"><value>最近 ▾</value></data>
   <data name="Main_SwitchBranchHeader" xml:space="preserve"><value>切换本地分支 (git switch)</value></data>
   <data name="Main_ModeWorkingTree" xml:space="preserve"><value>工作区</value></data>
-  <data name="Main_ModeHistoryLog" xml:space="preserve"><value>提交历史 Log</value></data>
-  <data name="Main_ModeBranchCompare" xml:space="preserve"><value>分支对比</value></data>
+  <data name="Main_ModeHistoryLog" xml:space="preserve"><value>历史</value></data>
+  <data name="Main_ModeBranchCompare" xml:space="preserve"><value>对比</value></data>
   <data name="Main_ModeStash" xml:space="preserve"><value>Stash</value></data>
   <data name="Main_QuickOpenBtn" xml:space="preserve"><value>🔍 快搜</value></data>
-  <data name="Main_ExportReviewBtn" xml:space="preserve"><value>导出 Review ▾</value></data>
+  <data name="Main_ExportReviewBtn" xml:space="preserve"><value>导出</value></data>
   <data name="Main_ExportCopyMarkdown" xml:space="preserve"><value>复制 Markdown 报告</value></data>
   <data name="Main_ExportSaveMarkdown" xml:space="preserve"><value>保存 Markdown 报告 (.md)</value></data>
   <data name="Main_ExportCopyAiPrompt" xml:space="preserve"><value>复制 AI 修复 Prompt</value></data>
@@ -106,10 +106,10 @@
   <data name="Main_ViewDiffBtn" xml:space="preserve"><value>对比</value></data>
   <data name="Main_ViewBlameBtn" xml:space="preserve"><value>Blame</value></data>
   <data name="Main_ToggleDiffLayoutBtn" xml:space="preserve"><value>分栏/单栏</value></data>
-  <data name="Main_IgnoreWhitespaceBtn" xml:space="preserve"><value>-w 忽略空白</value></data>
+  <data name="Main_IgnoreWhitespaceBtn" xml:space="preserve"><value>-w</value></data>
   <data name="Main_PrevHunkBtn" xml:space="preserve"><value>↑ 块</value></data>
   <data name="Main_NextHunkBtn" xml:space="preserve"><value>↓ 块</value></data>
-  <data name="Main_JumpToSourceBtn" xml:space="preserve"><value>跳转源码</value></data>
+  <data name="Main_JumpToSourceBtn" xml:space="preserve"><value>源码</value></data>
   <data name="Main_EmptyTabHint" xml:space="preserve"><value>从左侧选择变更文件或历史提交开始 Review</value></data>
   <data name="Main_AddCommentBtn" xml:space="preserve"><value>+ 添加批注</value></data>
   <data name="Main_EditBtn" xml:space="preserve"><value>编辑</value></data>
@@ -344,7 +344,7 @@
 
   <!-- 快捷键 -->
   <data name="Keybinding_Unbound" xml:space="preserve"><value>未绑定</value></data>
-  <data name="Keybinding_PressNewShortcut" xml:space="preserve"><value>请按下新快捷键 (Esc取消 / Backspace清空)</value></data>
+  <data name="Keybinding_PressNewShortcut" xml:space="preserve"><value>请按下新快捷键...</value></data>
   <data name="Keybinding_CatViewSwitch" xml:space="preserve"><value>视图切换</value></data>
   <data name="Keybinding_CatDiff" xml:space="preserve"><value>Diff 对比</value></data>
   <data name="Keybinding_CatNavigation" xml:space="preserve"><value>导航</value></data>
@@ -446,4 +446,17 @@
   <!-- 错误 -->
   <data name="Error_UnknownCommandId" xml:space="preserve"><value>未知命令 ID: {0}</value></data>
   <data name="Error_MainWindowRequiresDI" xml:space="preserve"><value>请使用带依赖注入的构造函数创建 MainWindow。</value></data>
+
+  <!-- 紧凑工具栏提示与短标签 -->
+  <data name="Main_TipCloseTab" xml:space="preserve"><value>关闭标签页</value></data>
+  <data name="Main_TipCloseComments" xml:space="preserve"><value>关闭批注面板</value></data>
+  <data name="Main_TipToggleDiffLayout" xml:space="preserve"><value>切换左右分栏 / 单栏内联对比</value></data>
+  <data name="Main_TipIgnoreWhitespace" xml:space="preserve"><value>切换忽略空白字符 (-w)</value></data>
+  <data name="Main_TipPrevHunk" xml:space="preserve"><value>上一个变更块</value></data>
+  <data name="Main_TipNextHunk" xml:space="preserve"><value>下一个变更块</value></data>
+  <data name="Main_TipJumpToSource" xml:space="preserve"><value>跳转到完整源码</value></data>
+  <data name="Main_TipExportReview" xml:space="preserve"><value>导出 Review 报告 / AI 修复 Prompt</value></data>
+  <data name="Main_TipCommentsDrawer" xml:space="preserve"><value>打开 / 关闭批注面板</value></data>
+  <data name="Main_DiffLayoutSplitShort" xml:space="preserve"><value>分栏</value></data>
+  <data name="Main_DiffLayoutUnifiedShort" xml:space="preserve"><value>单栏</value></data>
 </root>

@@ -27,6 +27,7 @@ public partial class App : Application
             var storage = new SqliteStorage(paths);
 
             AppSettings initialSettings;
+            WindowBoundsState? initialBounds = null;
             try
             {
                 initialSettings = Task.Run(() => storage.GetSettingsAsync()).GetAwaiter().GetResult();
@@ -34,6 +35,15 @@ public partial class App : Application
             catch
             {
                 initialSettings = AppSettings.Default;
+            }
+
+            try
+            {
+                initialBounds = Task.Run(() => storage.GetWindowBoundsAsync()).GetAwaiter().GetResult();
+            }
+            catch
+            {
+                initialBounds = null;
             }
 
             AppLocalization.SetLanguage(initialSettings.Language);
@@ -45,7 +55,7 @@ public partial class App : Application
 
             var mainVm = new MainWindowViewModel(git, storage, keybindings, symbols);
             mainVm.ApplySettings(initialSettings);
-            var mainWindow = new MainWindow(mainVm, keybindings, storage, syntax);
+            var mainWindow = new MainWindow(mainVm, keybindings, storage, syntax, initialBounds);
             desktop.MainWindow = mainWindow;
             desktop.ShutdownRequested += (_, _) => symbols.Dispose();
 
