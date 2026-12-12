@@ -196,12 +196,20 @@ public sealed partial class LocalizationTests : IDisposable
             Assert.Equal("未提交", zhBlame.Lines[0].Author);
 
             var zhMd = ReviewExporter.ExportMarkdown("Demo", target, comments, _ => "return 1;");
-            Assert.Contains("# Code Review 报告 — Demo", zhMd);
+            Assert.Contains("# 代码审查报告 — Demo", zhMd);
             Assert.Contains("[疑问] L12-L14（旧版）", zhMd);
 
             var zhPrompt = ReviewExporter.ExportAiFixPrompt("Demo", "main", target, comments, _ => "return 1;");
-            Assert.Contains("## 待处理 Review 清单", zhPrompt);
-            Assert.Contains("优先处理标记为 `[Bug]`", zhPrompt);
+            Assert.Contains("## 待处理审查清单", zhPrompt);
+            Assert.Contains("优先处理标记为 `[缺陷]`", zhPrompt);
+
+            Assert.Equal("储藏", AppLocalization.GetString("Main_ModeStash"));
+            Assert.Equal("注解", AppLocalization.GetString("Main_ViewBlameBtn"));
+            Assert.Equal("修正", AppLocalization.GetString("Main_Amend"));
+            Assert.Equal("应用", AppLocalization.GetString("Main_StashApplyBtn"));
+            Assert.Equal("弹出", AppLocalization.GetString("Main_StashPopBtn"));
+            Assert.Equal("丢弃", AppLocalization.GetString("Main_StashDropBtn"));
+            Assert.Equal("缺陷", AppLocalization.GetString("Comment_SeverityBug"));
 
             Assert.True(eventCount >= 1);
         }

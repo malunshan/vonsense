@@ -83,8 +83,8 @@ public sealed class ReviewStorageAndExportTests : IDisposable
 
         var zhCulture = CultureInfo.GetCultureInfo("zh-CN");
         var md = ReviewExporter.ExportMarkdown("DemoRepo", target, comments, Resolver, zhCulture);
-        Assert.Contains("# Code Review 报告 — DemoRepo", md);
-        Assert.Contains("[Bug] L20-L22", md);
+        Assert.Contains("# 代码审查报告 — DemoRepo", md);
+        Assert.Contains("[缺陷] L20-L22", md);
         Assert.Contains("[细节] L30", md);
         Assert.Contains("```csharp", md);
         Assert.Contains("Token 未校验过期时间", md);
@@ -93,7 +93,7 @@ public sealed class ReviewStorageAndExportTests : IDisposable
         Assert.Contains("DemoRepo", prompt);
         Assert.Contains("`src/Auth.cs:20-22`", prompt);
         Assert.Contains("Token 未校验过期时间", prompt);
-        Assert.Contains("## 待处理 Review 清单", prompt);
+        Assert.Contains("## 待处理审查清单", prompt);
 
         var enCulture = CultureInfo.GetCultureInfo("en-US");
         var mdEn = ReviewExporter.ExportMarkdown("DemoRepo", target, comments, Resolver, enCulture);
