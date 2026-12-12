@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 using VonSense.Git;
 using VonSense.Storage;
@@ -29,6 +30,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private List<BlameTrailEntry> _blameTrail = [];
     private string? _overrideBlameRevision;
     private string? _overrideBlameFilePath;
+    private Func<string> _statusFactory = () => AppLocalization.GetString("Status_Ready");
+    private int _commitRangeCount;
+    private string _commitRangeOldestShortSha = string.Empty;
+    private string _commitRangeNewestShortSha = string.Empty;
 
     [ObservableProperty]
     private bool _hasRepo;
@@ -79,7 +84,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _ignoreWhitespace;
 
     [ObservableProperty]
-    private string _statusMessage = "就绪";
+    private string _statusMessage = AppLocalization.GetString("Status_Ready");
 
     [ObservableProperty]
     private bool _isBusy;
@@ -97,7 +102,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string _commitProgressText = string.Empty;
 
     [ObservableProperty]
-    private string _commitFilesHeader = "本次提交变更文件";
+    private string _commitFilesHeader = AppLocalization.GetString("Main_CommitFilesSingleHeader");
 
     [ObservableProperty]
     private RepoTabViewModel? _activeRepoTab;
@@ -137,6 +142,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _keybindings = keybindings;
         _symbols = symbols;
 
+        CompareFiles.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CompareFilesHeader));
+        AppLocalization.LanguageChanged += OnLanguageChanged;
+
         _watcher.RepositoryChanged += async (_, _) =>
         {
             if (HasRepo && !IsBusy)
@@ -175,10 +183,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool HasRecentRepos => RecentRepos.Count > 0;
     public bool HasRepoTabs => RepoTabs.Count > 0;
     public bool CanCommit => HasRepo && !string.IsNullOrWhiteSpace(CommitMessage) && (StagedFiles.Count > 0 || IsAmend);
-    public string StagedHeader => $"已暂存更改 ({StagedFiles.Count})";
-    public string UnstagedHeader => $"未暂存与未跟踪 ({UnstagedFiles.Count})";
-    public string CommentsHeader => $"批注 ({TargetComments.Count})";
-    public string SymbolEngineLabel => $"符号引擎: {_symbols.ActiveEngineLabel}";
+    public string StagedHeader => AppLocalization.Format("Main_StagedHeader", StagedFiles.Count);
+    public string UnstagedHeader => AppLocalization.Format("Main_UnstagedHeader", UnstagedFiles.Count);
+    public string CommentsHeader => AppLocalization.Format("Main_CommentsHeader", TargetComments.Count);
+    public string SymbolEngineLabel => AppLocalization.Format("Main_SymbolEngineLabel", _symbols.ActiveEngineLabel);
+    public string CompareFilesHeader => AppLocalization.Format("Main_CompareFilesCount", CompareFiles.Count);
+    public string StatusBranchText => AppLocalization.Format("Main_StatusBranch", CurrentBranch);
+
+    partial void OnCurrentBranchChanged(string value) => OnPropertyChanged(nameof(StatusBranchText));
 
     // UI 视口交互回调（由 MainWindow 代码隐藏层挂载）
     public Func<Task<string?>>? PickFolderAsync { get; set; }
@@ -228,6 +240,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         DiffLayout = updated.DefaultDiffLayout;
         _git.SetCustomGitPath(updated.CustomGitPath);
         _symbols.ConfigureLsp(updated.EffectiveLsp);
+        AppLocalization.SetLanguage(updated.Language);
         OnPropertyChanged(nameof(SymbolEngineLabel));
         ApplyAppSettings?.Invoke(updated);
     }
@@ -268,7 +281,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var root = await _git.GetRepositoryRootAsync(path);
             if (string.IsNullOrEmpty(root))
             {
-                StatusMessage = $"所选目录不是有效的 Git 仓库: {path}";
+                SetLocalizedStatus(() => AppLocalization.Format("Status_InvalidGitRepo", path));
                 return;
             }
 
@@ -294,6 +307,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Mode = SidebarMode.WorkingTree;
             LogSearchQuery = string.Empty;
             _activeCommitRangeTarget = null;
+            _commitRangeCount = 0;
+            RefreshCommitFilesHeader();
             SelectedCommit = null;
             CommitFiles.Clear();
             CompareFiles.Clear();
@@ -332,11 +347,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 await OpenFileAsync(new WorkingTreeTarget(StagedOnly: false), UnstagedFiles[0].Model, CodeViewMode.Diff);
             }
 
-            StatusMessage = $"已打开仓库 {RepoDisplayName}";
+            var repoDisplay = RepoDisplayName;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_RepoOpened", repoDisplay));
         }
         catch (Exception ex)
         {
-            StatusMessage = $"打开仓库失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_OpenRepoFailed", errMsg));
         }
         finally
         {
@@ -382,7 +399,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             await LoadActiveTabContentAsync(focusLine: GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber);
         }
 
-        StatusMessage = "已刷新仓库状态";
+        SetLocalizedStatus(() => AppLocalization.GetString("Status_RepoRefreshed"));
     }
 
     [RelayCommand]
@@ -404,7 +421,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"加载提交历史失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_LoadLogFailed", errMsg));
         }
     }
 
@@ -494,9 +512,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (selected.Count == 0)
         {
             _activeCommitRangeTarget = null;
+            _commitRangeCount = 0;
+            RefreshCommitFilesHeader();
             SelectedCommit = null;
             CommitFiles.Clear();
-            CommitFilesHeader = "本次提交变更文件";
+            _commitRangeCount = 0;
+            RefreshCommitFilesHeader();
             CommitProgressText = string.Empty;
             return;
         }
@@ -505,7 +526,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _activeCommitRangeTarget = null;
             SelectedCommit = selected[0];
-            CommitFilesHeader = "本次提交变更文件";
+            _commitRangeCount = 0;
+            RefreshCommitFilesHeader();
             await LoadSelectedCommitFilesAsync(selected[0].Model);
             return;
         }
@@ -529,7 +551,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var rangeTarget = new CommitRangeTarget(baseSha, newest.Sha);
         _activeCommitRangeTarget = rangeTarget;
         SelectedCommit = newest;
-        CommitFilesHeader = $"区间聚合 ({ordered.Count} 个提交: {oldest.ShortSha}..{newest.ShortSha})";
+        _commitRangeCount = ordered.Count;
+        _commitRangeOldestShortSha = oldest.ShortSha;
+        _commitRangeNewestShortSha = newest.ShortSha;
+        RefreshCommitFilesHeader();
 
         await LoadCommitRangeFilesAsync(rangeTarget);
     }
@@ -565,7 +590,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"加载提交区间变更失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_LoadCommitRangeFailed", errMsg));
         }
     }
 
@@ -597,7 +623,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"读取提交文件失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_LoadCommitFilesFailed", errMsg));
         }
     }
 
@@ -759,7 +786,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var updated = Settings with { Theme = nextTheme };
         await _storage.SaveSettingsAsync(updated);
         ApplySettings(updated);
-        StatusMessage = nextTheme == AppThemeMode.Dark ? "已切换为暗色主题" : "已切换为亮色主题";
+        SetLocalizedStatus(() => AppLocalization.GetString(
+            nextTheme == AppThemeMode.Dark ? "Status_ThemeSwitchedDark" : "Status_ThemeSwitchedLight"));
     }
 
     [RelayCommand]
@@ -966,7 +994,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"加载视图失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_LoadViewFailed", errMsg));
         }
     }
 
@@ -974,18 +1003,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private async Task StageFileAsync(FileChangeItemViewModel? item)
     {
         if (item is null || !HasRepo) return;
+        var name = item.DisplayName;
         await RunGitMutationAsync(
             () => _git.StageFileAsync(RepoPath, item.Model),
-            $"已暂存 {item.DisplayName}");
+            () => AppLocalization.Format("Status_FileStaged", name));
     }
 
     [RelayCommand]
     private async Task UnstageFileAsync(FileChangeItemViewModel? item)
     {
         if (item is null || !HasRepo) return;
+        var name = item.DisplayName;
         await RunGitMutationAsync(
             () => _git.UnstageFileAsync(RepoPath, item.Path),
-            $"已取消暂存 {item.DisplayName}");
+            () => AppLocalization.Format("Status_FileUnstaged", name));
     }
 
     [RelayCommand]
@@ -995,17 +1026,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (ConfirmActionAsync is not null)
         {
             var msg = item.Model.Status == FileChangeStatus.Untracked
-                ? $"确定要永久删除未跟踪文件「{item.Path}」吗？此操作无法撤销。"
-                : $"确定要丢弃「{item.Path}」工作区中的全部未暂存修改吗？此操作无法撤销。";
-            if (!await ConfirmActionAsync("确认丢弃更改", msg))
+                ? AppLocalization.Format("Dialog_ConfirmDeleteUntracked", item.Path)
+                : AppLocalization.Format("Dialog_ConfirmDiscardFile", item.Path);
+            if (!await ConfirmActionAsync(AppLocalization.GetString("Dialog_ConfirmDiscardTitle"), msg))
             {
                 return;
             }
         }
 
+        var name = item.DisplayName;
         await RunGitMutationAsync(
             () => _git.DiscardFileAsync(RepoPath, item.Model),
-            $"已丢弃 {item.DisplayName} 更改");
+            () => AppLocalization.Format("Status_FileDiscarded", name));
     }
 
     public async Task HandleStageHunkAsync(DiffHunk hunk)
@@ -1014,7 +1046,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
         await RunGitMutationAsync(
             () => _git.StageHunkAsync(RepoPath, diff, hunk),
-            "已暂存选定 Hunk");
+            () => AppLocalization.GetString("Status_HunkStaged"));
     }
 
     public async Task HandleUnstageHunkAsync(DiffHunk hunk)
@@ -1023,7 +1055,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
         await RunGitMutationAsync(
             () => _git.UnstageHunkAsync(RepoPath, diff, hunk),
-            "已取消暂存选定 Hunk");
+            () => AppLocalization.GetString("Status_HunkUnstaged"));
     }
 
     public async Task HandleDiscardHunkAsync(DiffHunk hunk)
@@ -1031,7 +1063,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (ActiveTab is null || !HasRepo) return;
         if (ConfirmActionAsync is not null)
         {
-            if (!await ConfirmActionAsync("确认丢弃 Hunk", "确定要丢弃此变更块的工作区修改吗？此操作无法撤销。"))
+            if (!await ConfirmActionAsync(
+                    AppLocalization.GetString("Dialog_ConfirmDiscardHunkTitle"),
+                    AppLocalization.GetString("Dialog_ConfirmDiscardHunkMsg")))
             {
                 return;
             }
@@ -1040,7 +1074,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
         await RunGitMutationAsync(
             () => _git.DiscardHunkAsync(RepoPath, diff, hunk),
-            "已丢弃选定 Hunk 更改");
+            () => AppLocalization.GetString("Status_HunkDiscarded"));
     }
 
     [RelayCommand]
@@ -1069,11 +1103,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 await LoadActiveTabContentAsync();
             }
 
-            StatusMessage = "Commit 提交成功";
+            SetLocalizedStatus(() => AppLocalization.GetString("Status_CommitSuccess"));
         }
         catch (Exception ex)
         {
-            StatusMessage = $"提交失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_CommitFailed", errMsg));
         }
         finally
         {
@@ -1081,7 +1116,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task RunGitMutationAsync(Func<Task> action, string successMessage)
+    private async Task RunGitMutationAsync(Func<Task> action, Func<string> successMessageFactory)
     {
         try
         {
@@ -1093,11 +1128,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 await LoadActiveTabContentAsync();
             }
 
-            StatusMessage = successMessage;
+            SetLocalizedStatus(successMessageFactory);
         }
         catch (Exception ex)
         {
-            StatusMessage = $"操作失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_OperationFailed", errMsg));
         }
         finally
         {
@@ -1211,7 +1247,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         else
         {
-            StatusMessage = "提示：在代码中按 Ctrl+Click（或在源码/Diff选中符号按 F12）跳转定义";
+            SetLocalizedStatus(() => AppLocalization.GetString("Status_GoToDefHint"));
         }
     }
 
@@ -1222,7 +1258,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        StatusMessage = $"正在解析符号「{symbolName}」...";
+        SetLocalizedStatus(() => AppLocalization.Format("Status_ResolvingSymbol", symbolName));
         var matches = await _symbols.FindDefinitionsAsync(
             RepoPath,
             target,
@@ -1234,18 +1270,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (matches.Count == 0)
         {
-            StatusMessage = $"未找到符号「{symbolName}」的定义";
+            SetLocalizedStatus(() => AppLocalization.Format("Status_SymbolNotFound", symbolName));
             return;
         }
 
         if (matches.Count == 1)
         {
             await JumpToSymbolLocationAsync(matches[0]);
-            StatusMessage = $"已跳转至 {matches[0].FilePath}:{matches[0].LineNumber}";
+            var match = matches[0];
+            SetLocalizedStatus(() => AppLocalization.Format("Status_JumpedToSymbol", match.FilePath, match.LineNumber));
             return;
         }
 
-        StatusMessage = $"找到 {matches.Count} 处「{symbolName}」定义";
+        var count = matches.Count;
+        SetLocalizedStatus(() => AppLocalization.Format("Status_FoundMultipleSymbols", count, symbolName));
         ShowSymbolCandidatesAction?.Invoke(symbolName, matches);
     }
 
@@ -1348,7 +1386,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             await LoadActiveTabContentAsync(draft.EndLine);
         }
 
-        StatusMessage = "已保存行内 Review 批注";
+        SetLocalizedStatus(() => AppLocalization.GetString("Status_CommentSaved"));
     }
 
     public async Task EditCommentAsync(ReviewComment comment)
@@ -1386,7 +1424,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             await LoadActiveTabContentAsync(updated.EndLine);
         }
 
-        StatusMessage = "已更新 Review 批注";
+        SetLocalizedStatus(() => AppLocalization.GetString("Status_CommentUpdated"));
     }
 
     public async Task DeleteCommentAsync(ReviewComment comment)
@@ -1398,7 +1436,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             await LoadActiveTabContentAsync();
         }
 
-        StatusMessage = "已删除 Review 批注";
+        SetLocalizedStatus(() => AppLocalization.GetString("Status_CommentDeleted"));
     }
 
     public async Task JumpToCommentAsync(ReviewComment comment)
@@ -1439,7 +1477,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var comments = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target));
         if (comments.Count == 0)
         {
-            StatusMessage = "当前审查范围暂无批注可导出";
+            SetLocalizedStatus(() => AppLocalization.GetString("Status_NoCommentsToExport"));
             return;
         }
 
@@ -1483,12 +1521,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 ? $"{RepoDisplayName}-ai-fix-prompt.md"
                 : $"{RepoDisplayName}-review-report.md";
             var saved = await SaveMarkdownFileAsync(fileName, output);
-            StatusMessage = saved ? $"已导出至 {fileName}" : "已取消导出";
+            SetLocalizedStatus(() => saved
+                ? AppLocalization.Format("Status_ExportedToFile", fileName)
+                : AppLocalization.GetString("Status_ExportCancelled"));
         }
         else if (CopyToClipboardAsync is not null)
         {
             await CopyToClipboardAsync(output);
-            StatusMessage = isAiPrompt ? "已复制 AI 修复 Prompt 到剪贴板" : "已复制 Markdown 报告到剪贴板";
+            SetLocalizedStatus(() => AppLocalization.GetString(
+                isAiPrompt ? "Status_CopiedAiPrompt" : "Status_CopiedMarkdown"));
         }
     }
 
@@ -1577,7 +1618,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             .ToList();
         WorkingTreeProgressText = distinct.Count == 0
             ? string.Empty
-            : $"已审查 {distinct.Count(x => x)} / {distinct.Count}";
+            : AppLocalization.Format("Main_ReviewedProgress", distinct.Count(x => x), distinct.Count);
     }
 
     private void UpdateCommitProgress()
@@ -1588,11 +1629,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        CommitProgressText = $"已审查 {CommitFiles.Count(f => f.IsReviewed)} / {CommitFiles.Count}";
+        CommitProgressText = AppLocalization.Format("Main_ReviewedProgress", CommitFiles.Count(f => f.IsReviewed), CommitFiles.Count);
     }
 
     public void Dispose()
     {
+        AppLocalization.LanguageChanged -= OnLanguageChanged;
         _watcher.Dispose();
     }
 
@@ -1656,9 +1698,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         AllBranches.Clear();
         TargetComments.Clear();
         _activeCommitRangeTarget = null;
+        _commitRangeCount = 0;
+        RefreshCommitFilesHeader();
         ResetBlameTrailState();
         _watcher.Watch(string.Empty);
-        StatusMessage = "就绪";
+        SetLocalizedStatus(() => AppLocalization.GetString("Status_Ready"));
     }
 
     private void SetActiveRepoTabInternal(RepoTabViewModel? tab)
@@ -1723,6 +1767,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _overrideBlameRevision = tab.OverrideBlameRevision;
             _overrideBlameFilePath = tab.OverrideBlameFilePath;
             _activeCommitRangeTarget = null;
+            _commitRangeCount = 0;
+            RefreshCommitFilesHeader();
             Mode = tab.Mode;
 
             _watcher.Watch(tab.RepoPath);
@@ -1740,7 +1786,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 RenderDiff?.Invoke(null, string.Empty, string.Empty, DiffLayout, true, null, [], null);
             }
 
-            StatusMessage = $"已切换至仓库 {RepoDisplayName}";
+            var repoDisplay = RepoDisplayName;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_SwitchedRepo", repoDisplay));
         }
         finally
         {
@@ -1786,7 +1833,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"读取分支列表失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_LoadBranchesFailed", errMsg));
         }
     }
 
@@ -1816,11 +1864,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 await LoadActiveTabContentAsync();
             }
 
-            StatusMessage = $"已切换至分支 {branch.Name}";
+            var branchName = branch.Name;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_SwitchedBranch", branchName));
         }
         catch (Exception ex)
         {
-            StatusMessage = $"切换分支失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_SwitchBranchFailed", errMsg));
         }
         finally
         {
@@ -1859,16 +1909,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if (CompareFiles.Count > 0)
             {
                 await OpenFileAsync(target, CompareFiles[0].Model, CodeViewMode.Diff);
-                StatusMessage = $"已对比 {target.DisplayTitle}（{CompareFiles.Count} 个变更文件）";
+                var count = CompareFiles.Count;
+                SetLocalizedStatus(() => AppLocalization.Format("Status_ComparedBranches", target.DisplayTitle, count));
             }
             else
             {
-                StatusMessage = $"{target.DisplayTitle} 无文件差异";
+                SetLocalizedStatus(() => AppLocalization.Format("Status_NoBranchDiff", target.DisplayTitle));
             }
         }
         catch (Exception ex)
         {
-            StatusMessage = $"分支对比失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_BranchCompareFailed", errMsg));
         }
         finally
         {
@@ -1892,7 +1944,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         CompareProgressText = CompareFiles.Count == 0
             ? string.Empty
-            : $"已审查 {CompareFiles.Count(f => f.IsReviewed)} / {CompareFiles.Count}";
+            : AppLocalization.Format("Main_ReviewedProgress", CompareFiles.Count(f => f.IsReviewed), CompareFiles.Count);
     }
 
     public async Task LoadStashesAsync()
@@ -1920,7 +1972,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"加载 Stash 列表失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_LoadStashesFailed", errMsg));
         }
     }
 
@@ -1965,7 +2018,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"读取 {stash.RefName} 文件失败: {ex.Message}";
+            var refName = stash.RefName;
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_LoadStashFilesFailed", refName, errMsg));
         }
     }
 
@@ -1984,11 +2039,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             NewStashMessage = string.Empty;
             await RefreshWorkingTreeAsync();
             await LoadStashesAsync();
-            StatusMessage = "已保存工作区更改至 Stash";
+            SetLocalizedStatus(() => AppLocalization.GetString("Status_StashSaved"));
         }
         catch (Exception ex)
         {
-            StatusMessage = $"保存 Stash 失败: {ex.Message}";
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_StashSaveFailed", errMsg));
         }
         finally
         {
@@ -2000,9 +2056,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private async Task ApplyStashAsync(StashItemViewModel? stash)
     {
         if (stash is null || !HasRepo) return;
+        var refName = stash.RefName;
         await RunGitMutationAsync(
-            () => _git.ApplyStashAsync(RepoPath, stash.RefName),
-            $"已应用 {stash.RefName}");
+            () => _git.ApplyStashAsync(RepoPath, refName),
+            () => AppLocalization.Format("Status_StashApplied", refName));
         await LoadStashesAsync();
     }
 
@@ -2010,9 +2067,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private async Task PopStashAsync(StashItemViewModel? stash)
     {
         if (stash is null || !HasRepo) return;
+        var refName = stash.RefName;
         await RunGitMutationAsync(
-            () => _git.PopStashAsync(RepoPath, stash.RefName),
-            $"已弹出并应用 {stash.RefName}");
+            () => _git.PopStashAsync(RepoPath, refName),
+            () => AppLocalization.Format("Status_StashPopped", refName));
         await LoadStashesAsync();
     }
 
@@ -2021,7 +2079,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (stash is null || !HasRepo) return;
         if (ConfirmActionAsync is not null &&
-            !await ConfirmActionAsync("确认删除 Stash", $"确定要永久删除「{stash.RefName}: {stash.Message}」吗？此操作无法撤销。"))
+            !await ConfirmActionAsync(
+                AppLocalization.GetString("Dialog_ConfirmDropStashTitle"),
+                AppLocalization.Format("Dialog_ConfirmDropStashMsg", stash.RefName, stash.Message)))
         {
             return;
         }
@@ -2031,11 +2091,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsBusy = true;
             await _git.DropStashAsync(RepoPath, stash.RefName);
             await LoadStashesAsync();
-            StatusMessage = $"已删除 {stash.RefName}";
+            var refName = stash.RefName;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_StashDropped", refName));
         }
         catch (Exception ex)
         {
-            StatusMessage = $"删除 {stash.RefName} 失败: {ex.Message}";
+            var refName = stash.RefName;
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_StashDropFailed", refName, errMsg));
         }
         finally
         {
@@ -2059,7 +2122,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         StashProgressText = StashFiles.Count == 0
             ? string.Empty
-            : $"已审查 {StashFiles.Count(f => f.IsReviewed)} / {StashFiles.Count}";
+            : AppLocalization.Format("Main_ReviewedProgress", StashFiles.Count(f => f.IsReviewed), StashFiles.Count);
     }
 
     public async Task ReblameParentAsync(BlameLine blameLine)
@@ -2071,20 +2134,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (blameLine.IsUncommitted)
         {
-            StatusMessage = "工作区未提交行尚无历史父版本";
+            SetLocalizedStatus(() => AppLocalization.GetString("Status_BlameUncommittedNoParent"));
             return;
         }
 
         if (string.IsNullOrWhiteSpace(blameLine.PreviousCommitSha))
         {
-            StatusMessage = $"提交 {blameLine.ShortSha} 已是引入该行的最早版本，无更早父提交";
+            var shortSha = blameLine.ShortSha;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_BlameNoEarlierParent", shortSha));
             return;
         }
 
         var currentRev = _overrideBlameRevision ?? ResolveDefaultBlameRevision(ActiveTab.Target) ?? string.Empty;
         var currentFile = _overrideBlameFilePath ?? ActiveTab.File.Path;
         var label = string.IsNullOrWhiteSpace(currentRev)
-            ? "工作区"
+            ? AppLocalization.GetString("Blame_WorkingTreeShort")
             : (currentRev.Length > 7 ? currentRev[..7] : currentRev);
 
         _blameTrail.Add(new BlameTrailEntry(currentRev, currentFile, blameLine.LineNumber, label));
@@ -2097,7 +2161,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ActiveTab.ViewMode = CodeViewMode.Blame;
         CurrentViewMode = CodeViewMode.Blame;
         await LoadActiveTabContentAsync(targetLine);
-        StatusMessage = $"已追溯至父提交 {(_overrideBlameRevision.Length > 7 ? _overrideBlameRevision[..7] : _overrideBlameRevision)}";
+        var revShort = _overrideBlameRevision.Length > 7 ? _overrideBlameRevision[..7] : _overrideBlameRevision;
+        SetLocalizedStatus(() => AppLocalization.Format("Status_ReblamedToParent", revShort));
     }
 
     public async Task ReblameBackAsync()
@@ -2140,7 +2205,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var subDir = Path.Combine(RepoPath, ActiveTab.File.Path.Replace('/', Path.DirectorySeparatorChar));
         if (!Directory.Exists(subDir))
         {
-            StatusMessage = $"子模块目录尚未检出或不存在: {ActiveTab.File.Path}";
+            var subPath = ActiveTab.File.Path;
+            SetLocalizedStatus(() => AppLocalization.Format("Status_SubmoduleNotCheckedOut", subPath));
             return;
         }
 
@@ -2164,4 +2230,47 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         WorkingTreeTarget wt when wt.StagedOnly => "HEAD",
         _ => null
     };
+
+    private void SetLocalizedStatus(Func<string> factory)
+    {
+        _statusFactory = factory;
+        StatusMessage = factory();
+    }
+
+    private void RefreshCommitFilesHeader()
+    {
+        CommitFilesHeader = _commitRangeCount >= 2
+            ? AppLocalization.Format(
+                "Main_CommitFilesRangeHeader",
+                _commitRangeCount,
+                _commitRangeOldestShortSha,
+                _commitRangeNewestShortSha)
+            : AppLocalization.GetString("Main_CommitFilesSingleHeader");
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        OnPropertyChanged(nameof(StagedHeader));
+        OnPropertyChanged(nameof(UnstagedHeader));
+        OnPropertyChanged(nameof(CommentsHeader));
+        OnPropertyChanged(nameof(SymbolEngineLabel));
+        OnPropertyChanged(nameof(CompareFilesHeader));
+        OnPropertyChanged(nameof(StatusBranchText));
+        RefreshCommitFilesHeader();
+        UpdateWorkingTreeProgress();
+        UpdateCommitProgress();
+        UpdateCompareProgress();
+        UpdateStashProgress();
+        StatusMessage = _statusFactory();
+
+        foreach (var item in StagedFiles) item.RefreshLocalization();
+        foreach (var item in UnstagedFiles) item.RefreshLocalization();
+        foreach (var item in Commits) item.RefreshLocalization();
+        foreach (var item in CommitFiles) item.RefreshLocalization();
+        foreach (var item in CompareFiles) item.RefreshLocalization();
+        foreach (var item in StashFiles) item.RefreshLocalization();
+        foreach (var item in TargetComments) item.RefreshLocalization();
+        foreach (var tab in OpenTabs) tab.RefreshLocalization();
+        ActiveTab?.RefreshLocalization();
+    }
 }

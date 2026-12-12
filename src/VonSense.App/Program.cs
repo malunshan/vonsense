@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Media;
 
 namespace VonSense.App;
 
@@ -18,5 +19,28 @@ public static class Program
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
+            .With(CreateFontManagerOptions())
             .LogToTrace();
+
+    private static FontManagerOptions CreateFontManagerOptions()
+    {
+        // 统一绑定 CJK Unicode 区间到简体中文字体，避免英文系统或 en-US 模式下中文落入日/繁混排字体
+        var cjkRange = UnicodeRange.Parse("U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF");
+        string[] familyNames = OperatingSystem.IsWindows()
+            ? ["Microsoft YaHei UI", "Microsoft YaHei", "SimSun"]
+            : OperatingSystem.IsMacOS()
+                ? ["PingFang SC", "Hiragino Sans GB", "STHeiti"]
+                : ["Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei"];
+
+        return new FontManagerOptions
+        {
+            FontFallbacks = familyNames
+                .Select(name => new FontFallback
+                {
+                    FontFamily = new FontFamily(name),
+                    UnicodeRange = cjkRange
+                })
+                .ToArray()
+        };
+    }
 }

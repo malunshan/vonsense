@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using VonSense.App.Services;
 using VonSense.App.ViewModels;
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.App.Views;
@@ -25,7 +26,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        throw new InvalidOperationException("请使用带依赖注入的构造函数创建 MainWindow。");
+        throw new InvalidOperationException(AppLocalization.GetString("Error_MainWindowRequiresDI"));
     }
 
     public MainWindow(
@@ -51,10 +52,13 @@ public partial class MainWindow : Window
         _router = new KeybindingRouter(this, keybindings);
         RegisterShortcutHandlers();
         UpdateShortcutTooltips();
-        _keybindings.BindingsChanged += (_, _) => UpdateShortcutTooltips();
+        _keybindings.BindingsChanged += OnBindingsOrLanguageChanged;
+        AppLocalization.LanguageChanged += OnBindingsOrLanguageChanged;
 
         Closed += (_, _) =>
         {
+            _keybindings.BindingsChanged -= OnBindingsOrLanguageChanged;
+            AppLocalization.LanguageChanged -= OnBindingsOrLanguageChanged;
             _router.Dispose();
             _vm.Dispose();
         };
@@ -190,20 +194,22 @@ public partial class MainWindow : Window
         _router.RegisterAsync(AppCommandIds.AddReviewComment, () => _vm.AddReviewCommentOnCurrentViewCommand.ExecuteAsync(null));
     }
 
+    private void OnBindingsOrLanguageChanged(object? sender, EventArgs e) => UpdateShortcutTooltips();
+
     private void UpdateShortcutTooltips()
     {
-        string Tip(string label, string cmd) =>
-            $"{label} ({_keybindings.FormatForDisplay(_keybindings.GetGesture(cmd))})";
+        string Tip(string labelKey, string cmd) =>
+            $"{AppLocalization.GetString(labelKey)} ({_keybindings.FormatForDisplay(_keybindings.GetGesture(cmd))})";
 
-        ToolTip.SetTip(SidebarToggleBtn, Tip("折叠/展开侧边栏", AppCommandIds.ToggleSidebar));
-        ToolTip.SetTip(QuickOpenBtn, Tip("快速搜索文件 / @符号", AppCommandIds.QuickOpen));
-        ToolTip.SetTip(RefreshBtn, Tip("刷新仓库", AppCommandIds.RefreshRepo));
-        ToolTip.SetTip(SettingsBtn, Tip("打开设置与快捷键", AppCommandIds.OpenSettings));
-        ToolTip.SetTip(BackBtn, Tip("导航后退", AppCommandIds.NavigateBack));
-        ToolTip.SetTip(ForwardBtn, Tip("导航前进", AppCommandIds.NavigateForward));
-        ToolTip.SetTip(SourceViewBtn, Tip("仅看源码", AppCommandIds.ViewSource));
-        ToolTip.SetTip(DiffViewBtn, Tip("源码对比", AppCommandIds.ViewDiff));
-        ToolTip.SetTip(BlameViewBtn, Tip("Blame 查看", AppCommandIds.ViewBlame));
+        ToolTip.SetTip(SidebarToggleBtn, Tip("Main_TipToggleSidebar", AppCommandIds.ToggleSidebar));
+        ToolTip.SetTip(QuickOpenBtn, Tip("Main_TipQuickOpen", AppCommandIds.QuickOpen));
+        ToolTip.SetTip(RefreshBtn, Tip("Main_TipRefresh", AppCommandIds.RefreshRepo));
+        ToolTip.SetTip(SettingsBtn, Tip("Main_TipOpenSettings", AppCommandIds.OpenSettings));
+        ToolTip.SetTip(BackBtn, Tip("Main_TipNavBack", AppCommandIds.NavigateBack));
+        ToolTip.SetTip(ForwardBtn, Tip("Main_TipNavForward", AppCommandIds.NavigateForward));
+        ToolTip.SetTip(SourceViewBtn, Tip("Main_TipViewSource", AppCommandIds.ViewSource));
+        ToolTip.SetTip(DiffViewBtn, Tip("Main_TipViewDiff", AppCommandIds.ViewDiff));
+        ToolTip.SetTip(BlameViewBtn, Tip("Main_TipViewBlame", AppCommandIds.ViewBlame));
     }
 
     private void ApplyThemeAndFonts(AppSettings settings)
@@ -229,7 +235,7 @@ public partial class MainWindow : Window
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "选择 Git 仓库目录",
+            Title = AppLocalization.GetString("Main_PickRepoTitle"),
             AllowMultiple = false
         });
         return folders.FirstOrDefault()?.TryGetLocalPath();
@@ -269,8 +275,8 @@ public partial class MainWindow : Window
             Foreground = this.FindResource("FgPrimary") as IBrush
         };
 
-        var cancelBtn = new Button { Content = "取消", Classes = { "pill" } };
-        var okBtn = new Button { Content = "确认丢弃", Classes = { "primary" } };
+        var cancelBtn = new Button { Content = AppLocalization.GetString("Dialog_Cancel"), Classes = { "pill" } };
+        var okBtn = new Button { Content = AppLocalization.GetString("Dialog_ConfirmDiscard"), Classes = { "primary" } };
         cancelBtn.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
         okBtn.Click += (_, _) => { tcs.TrySetResult(true); dialog.Close(); };
 
@@ -460,12 +466,12 @@ public partial class MainWindow : Window
     {
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "导出 Review 文档",
+            Title = AppLocalization.GetString("Main_SaveReviewTitle"),
             SuggestedFileName = suggestedFileName,
             DefaultExtension = "md",
             FileTypeChoices =
             [
-                new FilePickerFileType("Markdown 文档") { Patterns = ["*.md"] }
+                new FilePickerFileType(AppLocalization.GetString("Main_MarkdownFileType")) { Patterns = ["*.md"] }
             ]
         });
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using VonSense.Core.Models;
 using VonSense.Storage;
@@ -5,6 +6,7 @@ using Xunit;
 
 namespace VonSense.Tests;
 
+[Collection("Localization")]
 public sealed class ReviewStorageAndExportTests : IDisposable
 {
     private readonly string _tempDir;
@@ -79,16 +81,29 @@ public sealed class ReviewStorageAndExportTests : IDisposable
         var target = new WorkingTreeTarget(false);
         string? Resolver(ReviewComment c) => c.Id == "1" ? "if (token == null) return false;" : "var t = GetToken();";
 
-        var md = ReviewExporter.ExportMarkdown("DemoRepo", target, comments, Resolver);
+        var zhCulture = CultureInfo.GetCultureInfo("zh-CN");
+        var md = ReviewExporter.ExportMarkdown("DemoRepo", target, comments, Resolver, zhCulture);
         Assert.Contains("# Code Review 报告 — DemoRepo", md);
         Assert.Contains("[Bug] L20-L22", md);
+        Assert.Contains("[细节] L30", md);
         Assert.Contains("```csharp", md);
         Assert.Contains("Token 未校验过期时间", md);
 
-        var prompt = ReviewExporter.ExportAiFixPrompt("DemoRepo", "feat/auth", target, comments, Resolver);
+        var prompt = ReviewExporter.ExportAiFixPrompt("DemoRepo", "feat/auth", target, comments, Resolver, zhCulture);
         Assert.Contains("DemoRepo", prompt);
         Assert.Contains("`src/Auth.cs:20-22`", prompt);
         Assert.Contains("Token 未校验过期时间", prompt);
+        Assert.Contains("## 待处理 Review 清单", prompt);
+
+        var enCulture = CultureInfo.GetCultureInfo("en-US");
+        var mdEn = ReviewExporter.ExportMarkdown("DemoRepo", target, comments, Resolver, enCulture);
+        Assert.Contains("# Code Review Report — DemoRepo", mdEn);
+        Assert.Contains("[Bug] L20-L22", mdEn);
+        Assert.Contains("[Nit] L30", mdEn);
+
+        var promptEn = ReviewExporter.ExportAiFixPrompt("DemoRepo", "feat/auth", target, comments, Resolver, enCulture);
+        Assert.Contains("## Review Checklist", promptEn);
+        Assert.Contains("`src/Auth.cs:20-22`", promptEn);
     }
 
     [Fact]

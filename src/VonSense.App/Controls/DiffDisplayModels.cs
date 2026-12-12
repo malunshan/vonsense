@@ -376,7 +376,8 @@ public sealed record DiffHunkHeaderRow(
 public sealed record DiffExpandGapRow(
     int GapIndex,
     int HiddenCount,
-    bool CanStepExpand) : DiffDisplayRow;
+    bool CanStepExpand,
+    string ExpandAllText) : DiffDisplayRow;
 
 public sealed record DiffUnifiedLineRow(
     string OldNumberText,

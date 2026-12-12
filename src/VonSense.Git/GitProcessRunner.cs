@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using VonSense.Core.Localization;
 
 namespace VonSense.Git;
 
@@ -14,7 +15,7 @@ public sealed record GitCommandResult(int ExitCode, string StdOut, string StdErr
             var msg = string.IsNullOrWhiteSpace(StdErr) ? StdOut : StdErr;
             throw new InvalidOperationException(
                 string.IsNullOrWhiteSpace(context)
-                    ? $"Git 命令执行失败 (ExitCode={ExitCode}): {msg.Trim()}"
+                    ? AppLocalization.Format("Git_CommandFailed", ExitCode, msg.Trim())
                     : $"{context}: {msg.Trim()}");
         }
     }
@@ -65,7 +66,7 @@ public sealed class GitProcessRunner
         using var process = new Process { StartInfo = psi };
         if (!process.Start())
         {
-            throw new InvalidOperationException($"无法启动 Git 进程: {_gitExecutable}");
+            throw new InvalidOperationException(AppLocalization.Format("Git_ProcessStartFailed", _gitExecutable));
         }
 
         if (stdinContent is not null)

@@ -19,6 +19,15 @@ public partial class SettingsWindow : Window
     {
         DataContext = vm;
         _parentRouter = parentRouter;
+        Closed += (_, _) =>
+        {
+            if (_parentRouter is not null)
+            {
+                _parentRouter.IsSuspended = false;
+            }
+
+            vm.Dispose();
+        };
     }
 
     private void OnRowGestureRecorded(object? sender, string canonicalGesture)

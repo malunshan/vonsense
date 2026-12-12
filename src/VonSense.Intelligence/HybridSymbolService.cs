@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 using VonSense.Intelligence.Lsp;
 
@@ -21,7 +22,7 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
         !_settings.Enabled
             ? "Tree-sitter"
             : string.IsNullOrEmpty(_activeLspName)
-                ? "Tree-sitter (LSP 待命)"
+                ? AppLocalization.GetString("Symbol_EngineLspStandby")
                 : $"Tree-sitter + LSP ({_activeLspName})";
 
     public void ConfigureLsp(LspSettings settings)

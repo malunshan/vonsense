@@ -9,6 +9,7 @@ using AvaloniaEdit.Rendering;
 using AvaloniaEdit.TextMate;
 using VonSense.App.Services;
 using VonSense.Core.Helpers;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.App.Controls;
@@ -20,6 +21,9 @@ public partial class BlameViewerControl : UserControl
     private SyntaxHighlightService? _syntaxService;
     private TextMate.Installation? _textMateInstallation;
     private string? _currentFilePath;
+    private IReadOnlyList<BlameTrailEntry> _lastTrail = [];
+    private string? _lastRevision;
+    private string? _lastTrailFilePath;
 
     public BlameViewerControl()
     {
@@ -118,6 +122,10 @@ public partial class BlameViewerControl : UserControl
         string? currentRevision,
         string? currentFilePath)
     {
+        _lastTrail = trail.Count == 0 ? [] : [.. trail];
+        _lastRevision = currentRevision;
+        _lastTrailFilePath = currentFilePath;
+
         if (trail.Count == 0)
         {
             ReblameBar.IsVisible = false;
@@ -127,14 +135,20 @@ public partial class BlameViewerControl : UserControl
 
         ReblameBar.IsVisible = true;
         var currentRevLabel = string.IsNullOrWhiteSpace(currentRevision)
-            ? "工作区"
+            ? AppLocalization.GetString("Blame_WorkingTreeShort")
             : (currentRevision.Length > 7 ? currentRevision[..7] : currentRevision);
         var currentFileName = string.IsNullOrWhiteSpace(currentFilePath)
             ? string.Empty
             : Path.GetFileName(currentFilePath);
-        var crumbs = trail.Select(t => $"{t.DisplayLabel} (L{t.FocusLine})")
+        var crumbs = trail.Select(t =>
+            {
+                var label = string.IsNullOrWhiteSpace(t.Revision)
+                    ? AppLocalization.GetString("Blame_WorkingTreeShort")
+                    : t.DisplayLabel;
+                return $"{label} (L{t.FocusLine})";
+            })
             .Append($"{currentRevLabel} · {currentFileName}");
-        ReblameBreadcrumbText.Text = $"追溯链路: {string.Join(" → ", crumbs)}";
+        ReblameBreadcrumbText.Text = AppLocalization.Format("Blame_BreadcrumbPrefix", string.Join(" → ", crumbs));
     }
 
     private void OnReblameBackClick(object? sender, RoutedEventArgs e) =>
@@ -243,8 +257,13 @@ public partial class BlameViewerControl : UserControl
             if (line is not null)
             {
                 var tip = line.IsUncommitted
-                    ? "工作区未提交修改"
-                    : $"{line.ShortSha} · {line.Author} · {line.AuthorTime.LocalDateTime:yyyy-MM-dd HH:mm}\n{line.Summary}\n(点击查看此提交 Diff)";
+                    ? AppLocalization.GetString("Blame_UncommittedSummary")
+                    : AppLocalization.Format(
+                        "Blame_TooltipCommit",
+                        line.ShortSha,
+                        line.Author,
+                        line.AuthorTime.LocalDateTime.ToString("yyyy-MM-dd HH:mm", AppLocalization.CurrentCulture),
+                        line.Summary);
                 ToolTip.SetTip(this, tip);
             }
             else
@@ -356,31 +375,34 @@ public partial class BlameViewerControl : UserControl
                     context.DrawLine(new Pen(borderBrush, 0.7), new Point(0, y), new Point(Bounds.Width - 4, y));
                 }
 
+                var culture = AppLocalization.CurrentCulture;
+                var shaText = info.IsUncommitted ? AppLocalization.GetString("Blame_WorkingTreeShort") : info.ShortSha;
                 var shaFt = new FormattedText(
-                    info.ShortSha,
-                    CultureInfo.CurrentCulture,
+                    shaText,
+                    culture,
                     FlowDirection.LeftToRight,
                     monoTypeface,
                     11.5,
                     info.IsUncommitted ? fgMuted : accentBrush);
                 context.DrawText(shaFt, new Point(6, y + Math.Max(0, (h - shaFt.Height) / 2)));
 
-                var authorText = TruncateAuthor(info.Author, 11);
+                var rawAuthor = info.IsUncommitted ? AppLocalization.GetString("Blame_UncommittedAuthor") : info.Author;
+                var authorText = TruncateAuthor(rawAuthor, 11);
                 var authorFt = new FormattedText(
                     authorText,
-                    CultureInfo.CurrentCulture,
+                    culture,
                     FlowDirection.LeftToRight,
                     uiTypeface,
                     11.5,
                     fgSecondary);
                 context.DrawText(authorFt, new Point(70, y + Math.Max(0, (h - authorFt.Height) / 2)));
 
-                var ageText = info.IsUncommitted ? string.Empty : FormatRelativeTime(info.AuthorTime);
+                var ageText = info.IsUncommitted ? string.Empty : AppLocalization.FormatRelativeTime(info.AuthorTime, includeMonths: true);
                 if (!string.IsNullOrEmpty(ageText))
                 {
                     var ageFt = new FormattedText(
                         ageText,
-                        CultureInfo.CurrentCulture,
+                        culture,
                         FlowDirection.LeftToRight,
                         uiTypeface,
                         11,
@@ -400,16 +422,28 @@ public partial class BlameViewerControl : UserControl
 
             return string.Concat(author.AsSpan(0, maxChars - 1), "…");
         }
+    }
 
-        private static string FormatRelativeTime(DateTimeOffset time)
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        AppLocalization.LanguageChanged -= OnLanguageChanged;
+        AppLocalization.LanguageChanged += OnLanguageChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        AppLocalization.LanguageChanged -= OnLanguageChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (_lastTrail.Count > 0)
         {
-            var span = DateTimeOffset.Now - time;
-            if (span.TotalMinutes < 1) return "刚刚";
-            if (span.TotalHours < 1) return $"{(int)span.TotalMinutes}分钟前";
-            if (span.TotalDays < 1) return $"{(int)span.TotalHours}小时前";
-            if (span.TotalDays < 30) return $"{(int)span.TotalDays}天前";
-            if (span.TotalDays < 365) return $"{(int)(span.TotalDays / 30)}月前";
-            return time.ToString("yyyy/MM");
+            SetReblameTrail(_lastTrail, _lastRevision, _lastTrailFilePath);
         }
+
+        _blameMargin.InvalidateVisual();
     }
 }

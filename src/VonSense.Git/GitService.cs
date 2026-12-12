@@ -1,5 +1,6 @@
 using System.Text;
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 using VonSense.Git.Parsers;
 
@@ -59,7 +60,7 @@ public sealed class GitService : IGitService
 
         await Task.WhenAll(statusTask, unstagedStatTask, stagedStatTask).ConfigureAwait(false);
 
-        statusTask.Result.EnsureSuccess("获取工作区状态失败");
+        statusTask.Result.EnsureSuccess(AppLocalization.GetString("Git_StatusFailed"));
 
         var numstat = new Dictionary<(string Path, bool IsStaged), (int Adds, int Dels)>();
         if (unstagedStatTask.Result.IsSuccess)
@@ -106,7 +107,7 @@ public sealed class GitService : IGitService
                 return [];
             }
 
-            res.EnsureSuccess("获取提交历史失败");
+            res.EnsureSuccess(AppLocalization.GetString("Git_LogFailed"));
         }
 
         return GitLogParser.Parse(res.StdOut);
@@ -127,7 +128,7 @@ public sealed class GitService : IGitService
             ct: ct);
 
         await Task.WhenAll(nameStatusTask, numstatTask).ConfigureAwait(false);
-        nameStatusTask.Result.EnsureSuccess($"读取提交 {sha} 变更文件失败");
+        nameStatusTask.Result.EnsureSuccess(AppLocalization.Format("Git_CommitFilesFailed", sha));
 
         var numstat = new Dictionary<(string Path, bool IsStaged), (int Adds, int Dels)>();
         if (numstatTask.Result.IsSuccess)
@@ -193,7 +194,7 @@ public sealed class GitService : IGitService
         args.Add(file.Path);
 
         var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess($"获取 {file.Path} Diff 失败");
+        res.EnsureSuccess(AppLocalization.Format("Git_FileDiffFailed", file.Path));
         return GitDiffParser.ParseSingleFile(res.StdOut, file);
     }
 
@@ -284,7 +285,7 @@ public sealed class GitService : IGitService
                 return new BlameDocument(repoPath, revision ?? "WORKING", filePath, []);
             }
 
-            res.EnsureSuccess($"获取 {filePath} Blame 失败");
+            res.EnsureSuccess(AppLocalization.Format("Git_BlameFailed", filePath));
         }
 
         return GitBlameParser.Parse(repoPath, revision ?? "WORKING", filePath, res.StdOut);
@@ -294,7 +295,7 @@ public sealed class GitService : IGitService
     {
         var args = new List<string> { "add", "-A", "--", file.Path };
         var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess($"暂存 {file.Path} 失败");
+        res.EnsureSuccess(AppLocalization.Format("Git_StageFileFailed", file.Path));
     }
 
     public async Task UnstageFileAsync(string repoPath, string filePath, CancellationToken ct = default)
@@ -306,7 +307,7 @@ public sealed class GitService : IGitService
             // 当仓库尚无任何 HEAD 提交时，git restore --staged 会失败，回退至 git rm --cached
             var fallback = await _runner.RunAsync(repoPath, ["rm", "--cached", "-q", "--", filePath], ct: ct)
                 .ConfigureAwait(false);
-            fallback.EnsureSuccess($"取消暂存 {filePath} 失败");
+            fallback.EnsureSuccess(AppLocalization.Format("Git_UnstageFileFailed", filePath));
         }
     }
 
@@ -325,7 +326,7 @@ public sealed class GitService : IGitService
 
         var res = await _runner.RunAsync(repoPath, ["restore", "--worktree", "--", file.Path], ct: ct)
             .ConfigureAwait(false);
-        res.EnsureSuccess($"丢弃 {file.Path} 更改失败");
+        res.EnsureSuccess(AppLocalization.Format("Git_DiscardFileFailed", file.Path));
     }
 
     public async Task StageHunkAsync(string repoPath, FileDiff fileDiff, DiffHunk hunk, CancellationToken ct = default)
@@ -333,7 +334,7 @@ public sealed class GitService : IGitService
         var patch = GitDiffParser.BuildHunkPatch(fileDiff, hunk);
         var res = await _runner.RunAsync(repoPath, ["apply", "--cached", "--whitespace=nowarn", "-"], patch, ct)
             .ConfigureAwait(false);
-        res.EnsureSuccess("暂存 Hunk 失败");
+        res.EnsureSuccess(AppLocalization.GetString("Git_StageHunkFailed"));
     }
 
     public async Task UnstageHunkAsync(string repoPath, FileDiff fileDiff, DiffHunk hunk, CancellationToken ct = default)
@@ -341,7 +342,7 @@ public sealed class GitService : IGitService
         var patch = GitDiffParser.BuildHunkPatch(fileDiff, hunk);
         var res = await _runner.RunAsync(repoPath, ["apply", "--cached", "-R", "--whitespace=nowarn", "-"], patch, ct)
             .ConfigureAwait(false);
-        res.EnsureSuccess("取消暂存 Hunk 失败");
+        res.EnsureSuccess(AppLocalization.GetString("Git_UnstageHunkFailed"));
     }
 
     public async Task DiscardHunkAsync(string repoPath, FileDiff fileDiff, DiffHunk hunk, CancellationToken ct = default)
@@ -349,14 +350,14 @@ public sealed class GitService : IGitService
         var patch = GitDiffParser.BuildHunkPatch(fileDiff, hunk);
         var res = await _runner.RunAsync(repoPath, ["apply", "-R", "--whitespace=nowarn", "-"], patch, ct)
             .ConfigureAwait(false);
-        res.EnsureSuccess("丢弃 Hunk 更改失败");
+        res.EnsureSuccess(AppLocalization.GetString("Git_DiscardHunkFailed"));
     }
 
     public async Task CommitAsync(string repoPath, string message, bool amend = false, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(message))
         {
-            throw new ArgumentException("提交说明不能为空。", nameof(message));
+            throw new ArgumentException(AppLocalization.GetString("Git_CommitMessageEmpty"), nameof(message));
         }
 
         var args = new List<string> { "commit", "-F", "-" };
@@ -366,7 +367,7 @@ public sealed class GitService : IGitService
         }
 
         var res = await _runner.RunAsync(repoPath, args, message, ct).ConfigureAwait(false);
-        res.EnsureSuccess("执行 Commit 失败");
+        res.EnsureSuccess(AppLocalization.GetString("Git_CommitFailed"));
     }
 
     public async Task<IReadOnlyList<string>> ListRepositoryFilesAsync(
@@ -431,7 +432,7 @@ public sealed class GitService : IGitService
             return [];
         }
 
-        res.EnsureSuccess("全局搜索仓库文本失败");
+        res.EnsureSuccess(AppLocalization.GetString("Git_SearchTextFailed"));
 
         var results = new List<TextSearchMatch>();
         var revPrefix = !string.IsNullOrWhiteSpace(revision) ? $"{revision}:" : null;
@@ -552,7 +553,7 @@ public sealed class GitService : IGitService
         {
             if (bytes[i] == 0)
             {
-                return "[二进制文件无法以文本预览]";
+                return AppLocalization.GetString("Git_BinaryPreviewUnavailable");
             }
         }
 
@@ -588,7 +589,7 @@ public sealed class GitService : IGitService
             ct: ct);
 
         await Task.WhenAll(nameStatusTask, numstatTask).ConfigureAwait(false);
-        nameStatusTask.Result.EnsureSuccess($"读取目标差异文件失败: {target.DisplayTitle}");
+        nameStatusTask.Result.EnsureSuccess(AppLocalization.Format("Git_TargetFilesFailed", target.DisplayTitle));
 
         var numstat = new Dictionary<(string Path, bool IsStaged), (int Adds, int Dels)>();
         if (numstatTask.Result.IsSuccess)
@@ -627,7 +628,7 @@ public sealed class GitService : IGitService
             repoPath,
             ["for-each-ref", "--format=%(HEAD)%00%(refname:short)%00%(refname)%00%(objectname)", "refs/heads", "refs/remotes"],
             ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess("读取分支列表失败");
+        res.EnsureSuccess(AppLocalization.GetString("Git_BranchesFailed"));
 
         if (string.IsNullOrWhiteSpace(res.StdOut))
         {
@@ -673,11 +674,11 @@ public sealed class GitService : IGitService
     {
         if (string.IsNullOrWhiteSpace(branchName))
         {
-            throw new ArgumentException("分支名称不能为空", nameof(branchName));
+            throw new ArgumentException(AppLocalization.GetString("Git_BranchNameEmpty"), nameof(branchName));
         }
 
         var res = await _runner.RunAsync(repoPath, ["switch", branchName], ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess($"切换分支 {branchName} 失败");
+        res.EnsureSuccess(AppLocalization.Format("Git_SwitchBranchFailed", branchName));
     }
 
     public async Task<IReadOnlyList<GitStash>> GetStashesAsync(
@@ -688,7 +689,7 @@ public sealed class GitService : IGitService
             repoPath,
             ["stash", "list", "--format=%gd%x00%gs%x00%cI"],
             ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess("读取 Stash 列表失败");
+        res.EnsureSuccess(AppLocalization.GetString("Git_StashesFailed"));
 
         if (string.IsNullOrWhiteSpace(res.StdOut))
         {
@@ -762,25 +763,25 @@ public sealed class GitService : IGitService
         }
 
         var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess("保存工作区到 Stash 失败");
+        res.EnsureSuccess(AppLocalization.GetString("Git_CreateStashFailed"));
     }
 
     public async Task ApplyStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
     {
         var res = await _runner.RunAsync(repoPath, ["stash", "apply", stashRef], ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess($"应用 {stashRef} 失败");
+        res.EnsureSuccess(AppLocalization.Format("Git_ApplyStashFailed", stashRef));
     }
 
     public async Task PopStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
     {
         var res = await _runner.RunAsync(repoPath, ["stash", "pop", stashRef], ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess($"弹出 {stashRef} 失败");
+        res.EnsureSuccess(AppLocalization.Format("Git_PopStashFailed", stashRef));
     }
 
     public async Task DropStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
     {
         var res = await _runner.RunAsync(repoPath, ["stash", "drop", stashRef], ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess($"删除 {stashRef} 失败");
+        res.EnsureSuccess(AppLocalization.Format("Git_DropStashFailed", stashRef));
     }
 
     public async Task<SubmoduleDiffSummary?> GetSubmoduleDiffSummaryAsync(
@@ -864,34 +865,8 @@ public sealed class GitService : IGitService
             }
         }
 
-        static string Short(string? sha) =>
-            string.IsNullOrEmpty(sha) ? "无" : (sha.Length > 7 ? sha[..7] : sha);
-
-        string summaryText;
-        if (oldSha is null)
-        {
-            summaryText = $"新增子模块 @ {Short(newSha)}";
-        }
-        else if (newSha is null)
-        {
-            summaryText = $"移除子模块 (原 {Short(oldSha)})";
-        }
-        else if (string.Equals(oldSha, newSha, StringComparison.Ordinal) && isDirty)
-        {
-            summaryText = $"子模块 {Short(newSha)} 存在未提交修改 (-dirty)";
-        }
-        else
-        {
-            summaryText = $"子模块提交变更: {Short(oldSha)} -> {Short(newSha)}" +
-                          (isDirty ? " (含未提交修改)" : string.Empty);
-        }
-
-        if (!isInitialized)
-        {
-            summaryText += "（本地未初始化子模块，无法展开内部提交）";
-        }
-
-        return new SubmoduleDiffSummary(file.Path, oldSha, newSha, isDirty, summaryText, commits);
+        var summaryText = AppLocalization.FormatSubmoduleSummary(oldSha, newSha, isDirty, isInitialized);
+        return new SubmoduleDiffSummary(file.Path, oldSha, newSha, isDirty, summaryText, commits, isInitialized);
     }
 
     private async Task<(string LeftRev, string RightRev)> TryResolveRevisionPairAsync(
@@ -926,7 +901,7 @@ public sealed class GitService : IGitService
                 return ($"{stash.StashRef}^1", stash.StashRef);
 
             default:
-                throw new NotSupportedException($"无法为审查目标解析修订范围: {target.GetType().Name}");
+                throw new NotSupportedException(AppLocalization.Format("Git_UnsupportedReviewTarget", target.GetType().Name));
         }
     }
 

@@ -1,8 +1,11 @@
+using VonSense.Core.Localization;
+using VonSense.Core.Models;
 using VonSense.Git.Parsers;
 using Xunit;
 
 namespace VonSense.Tests;
 
+[Collection("Localization")]
 public class GitBlameParserTests
 {
     [Fact]
@@ -29,14 +32,28 @@ public class GitBlameParserTests
             "filename src/Foo.cs\n" +
             "\tclass Bar {}\n";
 
-        var doc = GitBlameParser.Parse("/repo", "HEAD", "src/Foo.cs", porcelain);
+        var previousMode = AppLocalization.CurrentMode;
+        try
+        {
+            AppLocalization.SetLanguage(AppLanguageMode.ZhCn);
+            var doc = GitBlameParser.Parse("/repo", "HEAD", "src/Foo.cs", porcelain);
 
-        Assert.Equal(3, doc.Lines.Count);
-        Assert.Equal("Alice", doc.Lines[0].Author);
-        Assert.Equal("Alice", doc.Lines[1].Author);
-        Assert.Equal("Initial implementation", doc.Lines[1].Summary);
-        Assert.False(doc.Lines[0].IsUncommitted);
-        Assert.True(doc.Lines[2].IsUncommitted);
-        Assert.Equal("工作区", doc.Lines[2].ShortSha);
+            Assert.Equal(3, doc.Lines.Count);
+            Assert.Equal("Alice", doc.Lines[0].Author);
+            Assert.Equal("Alice", doc.Lines[1].Author);
+            Assert.Equal("Initial implementation", doc.Lines[1].Summary);
+            Assert.False(doc.Lines[0].IsUncommitted);
+            Assert.True(doc.Lines[2].IsUncommitted);
+            Assert.Equal("工作区", doc.Lines[2].ShortSha);
+
+            AppLocalization.SetLanguage(AppLanguageMode.EnUs);
+            var docEn = GitBlameParser.Parse("/repo", "HEAD", "src/Foo.cs", porcelain);
+            Assert.Equal("Working", docEn.Lines[2].ShortSha);
+            Assert.Equal("Uncommitted", docEn.Lines[2].Author);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousMode);
+        }
     }
 }

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.App.Views;
@@ -27,7 +28,9 @@ public partial class ReviewCommentDialog : Window
         ReviewSeverity severity = ReviewSeverity.Suggestion,
         string initialBody = "")
     {
-        var sideText = side == DiffSide.Left ? "旧版左侧" : "新版右侧";
+        var sideText = side == DiffSide.Left
+            ? AppLocalization.GetString("Comment_SideLeft")
+            : AppLocalization.GetString("Comment_SideRight");
         FileInfoText.Text = $"{filePath}  ·  {sideText}";
 
         StartLineInput.Value = Math.Max(1, startLine);

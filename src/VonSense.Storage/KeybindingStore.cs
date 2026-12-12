@@ -1,33 +1,40 @@
 using System.Text.Json;
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.Storage;
 
 public sealed class KeybindingStore : IKeybindingService
 {
+    private sealed record KeybindingTemplate(
+        string CommandId,
+        string NameKey,
+        string CategoryKey,
+        string DefaultGesture);
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    private static readonly IReadOnlyList<KeybindingDefinition> DefaultDefinitions =
+    private static readonly IReadOnlyList<KeybindingTemplate> DefaultTemplates =
     [
-        new(AppCommandIds.ViewSource, "切换到「仅看源码」视图", "视图切换", "Primary+1", "Primary+1"),
-        new(AppCommandIds.ViewDiff, "切换到「源码对比」视图", "视图切换", "Primary+2", "Primary+2"),
-        new(AppCommandIds.ViewBlame, "切换到「Blame」视图", "视图切换", "Primary+3", "Primary+3"),
-        new(AppCommandIds.ToggleDiffLayout, "切换左右分栏 / 单栏内联对比", "Diff 对比", "Primary+Shift+D", "Primary+Shift+D"),
-        new(AppCommandIds.ToggleWhitespace, "切换忽略空白字符 (-w)", "Diff 对比", "Primary+Shift+W", "Primary+Shift+W"),
-        new(AppCommandIds.NextHunk, "跳转到下一个 Diff 变更块", "Diff 对比", "Alt+Down", "Alt+Down"),
-        new(AppCommandIds.PrevHunk, "跳转到上一个 Diff 变更块", "Diff 对比", "Alt+Up", "Alt+Up"),
-        new(AppCommandIds.JumpDiffToSource, "从当前 Diff 行跳转到完整源码", "Diff 对比", "Primary+G", "Primary+G"),
-        new(AppCommandIds.NavigateBack, "导航后退", "导航", "Alt+Left", "Alt+Left"),
-        new(AppCommandIds.NavigateForward, "导航前进", "导航", "Alt+Right", "Alt+Right"),
-        new(AppCommandIds.FindInFile, "页内查找代码", "代码查看", "Primary+F", "Primary+F"),
-        new(AppCommandIds.GoToDefinition, "跳转到符号定义", "代码查看", "F12", "F12"),
-        new(AppCommandIds.AddReviewComment, "添加行内 Review 批注", "代码查看", "Primary+Shift+C", "Primary+Shift+C"),
-        new(AppCommandIds.QuickOpen, "全局快速搜索文件 / @符号", "导航", "Primary+P", "Primary+P"),
-        new(AppCommandIds.ToggleSidebar, "折叠 / 展开左侧边栏", "窗口与 Git", "Primary+B", "Primary+B"),
-        new(AppCommandIds.RefreshRepo, "刷新仓库状态", "窗口与 Git", "F5", "F5"),
-        new(AppCommandIds.OpenSettings, "打开设置（含快捷键）", "窗口与 Git", "Primary+Comma", "Primary+Comma"),
-        new(AppCommandIds.CloseTab, "关闭当前代码标签页", "窗口与 Git", "Primary+W", "Primary+W")
+        new(AppCommandIds.ViewSource, "Keybinding_CmdViewSource", "Keybinding_CatViewSwitch", "Primary+1"),
+        new(AppCommandIds.ViewDiff, "Keybinding_CmdViewDiff", "Keybinding_CatViewSwitch", "Primary+2"),
+        new(AppCommandIds.ViewBlame, "Keybinding_CmdViewBlame", "Keybinding_CatViewSwitch", "Primary+3"),
+        new(AppCommandIds.ToggleDiffLayout, "Keybinding_CmdToggleDiffLayout", "Keybinding_CatDiff", "Primary+Shift+D"),
+        new(AppCommandIds.ToggleWhitespace, "Keybinding_CmdToggleWhitespace", "Keybinding_CatDiff", "Primary+Shift+W"),
+        new(AppCommandIds.NextHunk, "Keybinding_CmdNextHunk", "Keybinding_CatDiff", "Alt+Down"),
+        new(AppCommandIds.PrevHunk, "Keybinding_CmdPrevHunk", "Keybinding_CatDiff", "Alt+Up"),
+        new(AppCommandIds.JumpDiffToSource, "Keybinding_CmdJumpDiffToSource", "Keybinding_CatDiff", "Primary+G"),
+        new(AppCommandIds.NavigateBack, "Keybinding_CmdNavigateBack", "Keybinding_CatNavigation", "Alt+Left"),
+        new(AppCommandIds.NavigateForward, "Keybinding_CmdNavigateForward", "Keybinding_CatNavigation", "Alt+Right"),
+        new(AppCommandIds.FindInFile, "Keybinding_CmdFindInFile", "Keybinding_CatCodeView", "Primary+F"),
+        new(AppCommandIds.GoToDefinition, "Keybinding_CmdGoToDefinition", "Keybinding_CatCodeView", "F12"),
+        new(AppCommandIds.AddReviewComment, "Keybinding_CmdAddReviewComment", "Keybinding_CatCodeView", "Primary+Shift+C"),
+        new(AppCommandIds.QuickOpen, "Keybinding_CmdQuickOpen", "Keybinding_CatNavigation", "Primary+P"),
+        new(AppCommandIds.ToggleSidebar, "Keybinding_CmdToggleSidebar", "Keybinding_CatWindowGit", "Primary+B"),
+        new(AppCommandIds.RefreshRepo, "Keybinding_CmdRefreshRepo", "Keybinding_CatWindowGit", "F5"),
+        new(AppCommandIds.OpenSettings, "Keybinding_CmdOpenSettings", "Keybinding_CatWindowGit", "Primary+Comma"),
+        new(AppCommandIds.CloseTab, "Keybinding_CmdCloseTab", "Keybinding_CatWindowGit", "Primary+W")
     ];
 
     private readonly AppPaths _paths;
@@ -46,16 +53,7 @@ public sealed class KeybindingStore : IKeybindingService
     {
         lock (_sync)
         {
-            var result = new List<KeybindingDefinition>(DefaultDefinitions.Count);
-            foreach (var def in DefaultDefinitions)
-            {
-                var current = _overrides.TryGetValue(def.CommandId, out var custom)
-                    ? custom
-                    : def.DefaultGesture;
-                result.Add(def with { CurrentGesture = current });
-            }
-
-            return result;
+            return GetAllUnsafe();
         }
     }
 
@@ -68,11 +66,11 @@ public sealed class KeybindingStore : IKeybindingService
                 return custom;
             }
 
-            foreach (var def in DefaultDefinitions)
+            foreach (var tpl in DefaultTemplates)
             {
-                if (string.Equals(def.CommandId, commandId, StringComparison.Ordinal))
+                if (string.Equals(tpl.CommandId, commandId, StringComparison.Ordinal))
                 {
-                    return def.DefaultGesture;
+                    return tpl.DefaultGesture;
                 }
             }
 
@@ -130,8 +128,8 @@ public sealed class KeybindingStore : IKeybindingService
         var canonical = NormalizeGesture(normalizedGesture);
         lock (_sync)
         {
-            var targetDef = DefaultDefinitions.FirstOrDefault(d => d.CommandId == commandId)
-                ?? throw new ArgumentException($"未知命令 ID: {commandId}", nameof(commandId));
+            var targetDef = DefaultTemplates.FirstOrDefault(d => d.CommandId == commandId)
+                ?? throw new ArgumentException(AppLocalization.Format("Error_UnknownCommandId", commandId), nameof(commandId));
 
             if (clearConflict && !string.IsNullOrEmpty(canonical))
             {
@@ -191,7 +189,7 @@ public sealed class KeybindingStore : IKeybindingService
     {
         if (string.IsNullOrWhiteSpace(gesture))
         {
-            return "未绑定";
+            return AppLocalization.GetString("Keybinding_Unbound");
         }
 
         var isMac = OperatingSystem.IsMacOS();
@@ -323,13 +321,18 @@ public sealed class KeybindingStore : IKeybindingService
 
     private IReadOnlyList<KeybindingDefinition> GetAllUnsafe()
     {
-        var result = new List<KeybindingDefinition>(DefaultDefinitions.Count);
-        foreach (var def in DefaultDefinitions)
+        var result = new List<KeybindingDefinition>(DefaultTemplates.Count);
+        foreach (var tpl in DefaultTemplates)
         {
-            var current = _overrides.TryGetValue(def.CommandId, out var custom)
+            var current = _overrides.TryGetValue(tpl.CommandId, out var custom)
                 ? custom
-                : def.DefaultGesture;
-            result.Add(def with { CurrentGesture = current });
+                : tpl.DefaultGesture;
+            result.Add(new KeybindingDefinition(
+                tpl.CommandId,
+                AppLocalization.GetString(tpl.NameKey),
+                AppLocalization.GetString(tpl.CategoryKey),
+                tpl.DefaultGesture,
+                current));
         }
 
         return result;

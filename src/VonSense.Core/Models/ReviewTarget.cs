@@ -1,3 +1,6 @@
+using System.Globalization;
+using VonSense.Core.Localization;
+
 namespace VonSense.Core.Models;
 
 /// <summary>
@@ -7,21 +10,29 @@ public abstract record ReviewTarget
 {
     public abstract string TargetKey { get; }
     public abstract string DisplayTitle { get; }
+
+    public virtual string GetDisplayTitle(CultureInfo? culture = null) => DisplayTitle;
 }
 
 public sealed record WorkingTreeTarget(bool StagedOnly = false) : ReviewTarget
 {
     public override string TargetKey => StagedOnly ? "working-tree:staged" : "working-tree:unstaged";
-    public override string DisplayTitle => StagedOnly ? "工作区（已暂存）" : "工作区（未暂存）";
+    public override string DisplayTitle => GetDisplayTitle();
+
+    public override string GetDisplayTitle(CultureInfo? culture = null) => StagedOnly
+        ? AppLocalization.GetString("Target_WorkingTreeStaged", culture)
+        : AppLocalization.GetString("Target_WorkingTreeUnstaged", culture);
 }
 
 public sealed record SingleCommitTarget(string Sha, string? ShortTitle = null) : ReviewTarget
 {
     public override string TargetKey => $"commit:{Sha}";
 
-    public override string DisplayTitle =>
+    public override string DisplayTitle => GetDisplayTitle();
+
+    public override string GetDisplayTitle(CultureInfo? culture = null) =>
         string.IsNullOrWhiteSpace(ShortTitle)
-            ? $"提交 {ShortSha}"
+            ? AppLocalization.FormatForCulture(culture ?? AppLocalization.CurrentCulture, "Target_CommitShort", ShortSha)
             : $"{ShortSha} {ShortTitle}";
 
     public string ShortSha => Sha.Length > 7 ? Sha[..7] : Sha;

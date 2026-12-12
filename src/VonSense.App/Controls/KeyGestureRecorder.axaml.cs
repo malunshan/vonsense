@@ -4,13 +4,14 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using VonSense.App.Services;
+using VonSense.Core.Localization;
 
 namespace VonSense.App.Controls;
 
 public partial class KeyGestureRecorder : UserControl
 {
     public static readonly StyledProperty<string> DisplayGestureProperty =
-        AvaloniaProperty.Register<KeyGestureRecorder, string>(nameof(DisplayGesture), "未绑定");
+        AvaloniaProperty.Register<KeyGestureRecorder, string>(nameof(DisplayGesture), string.Empty);
 
     private bool _isRecording;
 
@@ -110,13 +111,30 @@ public partial class KeyGestureRecorder : UserControl
     {
         if (_isRecording)
         {
-            DisplayText.Text = "请按下新快捷键 (Esc取消 / Backspace清空)";
+            DisplayText.Text = AppLocalization.GetString("Keybinding_PressNewShortcut");
             CaptureButton.BorderBrush = this.FindResource("AccentBrush") as IBrush ?? Brushes.DodgerBlue;
         }
         else
         {
-            DisplayText.Text = string.IsNullOrWhiteSpace(DisplayGesture) ? "未绑定" : DisplayGesture;
+            DisplayText.Text = string.IsNullOrWhiteSpace(DisplayGesture)
+                ? AppLocalization.GetString("Keybinding_Unbound")
+                : DisplayGesture;
             CaptureButton.BorderBrush = this.FindResource("BorderSubtle") as IBrush ?? Brushes.Gray;
         }
     }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        AppLocalization.LanguageChanged -= OnLanguageChanged;
+        AppLocalization.LanguageChanged += OnLanguageChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        AppLocalization.LanguageChanged -= OnLanguageChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => UpdateVisual();
 }

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.Git.Parsers;
@@ -127,8 +128,8 @@ public static partial class GitBlameParser
         foreach (var entry in entries)
         {
             var isUncommitted = string.Equals(entry.Sha, UncommittedSha, StringComparison.Ordinal);
-            var shortSha = isUncommitted ? "工作区" : (entry.Sha.Length > 7 ? entry.Sha[..7] : entry.Sha);
-            var author = isUncommitted ? "未提交" : entry.Meta.Author;
+            var shortSha = isUncommitted ? AppLocalization.GetString("Blame_WorkingTreeShort") : (entry.Sha.Length > 7 ? entry.Sha[..7] : entry.Sha);
+            var author = isUncommitted ? AppLocalization.GetString("Blame_UncommittedAuthor") : entry.Meta.Author;
             var offset = TimeSpan.FromMinutes(entry.Meta.TzOffsetMinutes);
             var authorTime = entry.Meta.AuthorTimeUnix > 0
                 ? DateTimeOffset.FromUnixTimeSeconds(entry.Meta.AuthorTimeUnix).ToOffset(offset)
@@ -151,7 +152,7 @@ public static partial class GitBlameParser
                 ShortSha: shortSha,
                 Author: author,
                 AuthorTime: authorTime,
-                Summary: isUncommitted ? "工作区未提交修改" : entry.Meta.Summary,
+                Summary: isUncommitted ? AppLocalization.GetString("Blame_UncommittedSummary") : entry.Meta.Summary,
                 OriginalFilePath: entry.Meta.Filename,
                 OriginalLineNumber: entry.OrigLine,
                 Content: entry.Content,

@@ -4,6 +4,8 @@ using Avalonia.Markup.Xaml;
 using VonSense.App.Services;
 using VonSense.App.ViewModels;
 using VonSense.App.Views;
+using VonSense.Core.Localization;
+using VonSense.Core.Models;
 using VonSense.Git;
 using VonSense.Intelligence;
 using VonSense.Storage;
@@ -23,12 +25,26 @@ public partial class App : Application
         {
             var paths = new AppPaths();
             var storage = new SqliteStorage(paths);
+
+            AppSettings initialSettings;
+            try
+            {
+                initialSettings = Task.Run(() => storage.GetSettingsAsync()).GetAwaiter().GetResult();
+            }
+            catch
+            {
+                initialSettings = AppSettings.Default;
+            }
+
+            AppLocalization.SetLanguage(initialSettings.Language);
+
             var keybindings = new KeybindingStore(paths);
             var git = new GitService();
             var symbols = new HybridSymbolService(git);
             var syntax = new SyntaxHighlightService();
 
             var mainVm = new MainWindowViewModel(git, storage, keybindings, symbols);
+            mainVm.ApplySettings(initialSettings);
             var mainWindow = new MainWindow(mainVm, keybindings, storage, syntax);
             desktop.MainWindow = mainWindow;
             desktop.ShutdownRequested += (_, _) => symbols.Dispose();

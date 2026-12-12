@@ -2,28 +2,29 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:VonSense.App.ViewModels"
         xmlns:controls="clr-namespace:VonSense.App.Controls"
+        xmlns:loc="clr-namespace:VonSense.App.Localization"
         x:Class="VonSense.App.Views.SettingsWindow"
         x:DataType="vm:SettingsWindowViewModel"
-        Title="VonSense 设置"
-        Width="780"
-        Height="560"
-        MinWidth="640"
-        MinHeight="460"
+        Title="{loc:Tr Settings_Title}"
+        Width="800"
+        Height="580"
+        MinWidth="660"
+        MinHeight="480"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource BgCanvas}"
         Foreground="{DynamicResource FgPrimary}">
   <Grid RowDefinitions="*,Auto">
     <TabControl Grid.Row="0" Margin="14,10,14,6">
       <!-- 快捷键自定义 -->
-      <TabItem Header="快捷键设置">
+      <TabItem Header="{loc:Tr Settings_TabKeybindings}">
         <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,10,0,0" RowSpacing="10">
           <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <TextBox Grid.Column="0"
-                     Watermark="搜索命令名称、分类或 ID..."
+                     Watermark="{loc:Tr Settings_SearchKeybindingsWatermark}"
                      Text="{Binding KeybindingSearchQuery}" />
             <Button Grid.Column="1"
                     Classes="pill"
-                    Content="恢复全部默认"
+                    Content="{loc:Tr Settings_ResetAllKeybindings}"
                     Command="{Binding ResetAllKeybindingsCommand}" />
           </Grid>
 
@@ -43,11 +44,11 @@
                          Text="{Binding ConflictMessage}" />
               <Button Grid.Column="1"
                       Classes="primary"
-                      Content="覆盖原绑定"
+                      Content="{loc:Tr Settings_OverwriteBinding}"
                       Command="{Binding ConfirmOverwriteConflictCommand}" />
               <Button Grid.Column="2"
                       Classes="pill"
-                      Content="取消"
+                      Content="{loc:Tr Settings_Cancel}"
                       Command="{Binding CancelConflictCommand}" />
             </Grid>
           </Border>
@@ -60,7 +61,7 @@
                    CornerRadius="6">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:KeybindingRowViewModel">
-                <Grid ColumnDefinitions="90,*,230,70" ColumnSpacing="10" Margin="4,4">
+                <Grid ColumnDefinitions="112,*,230,74" ColumnSpacing="10" Margin="4,4">
                   <Border Grid.Column="0"
                           VerticalAlignment="Center"
                           Background="{DynamicResource BgElevated}"
@@ -68,6 +69,7 @@
                           Padding="6,2">
                     <TextBlock FontSize="11"
                                HorizontalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource FgSecondary}"
                                Text="{Binding Category}" />
                   </Border>
@@ -89,7 +91,7 @@
                           VerticalAlignment="Center"
                           HorizontalAlignment="Center"
                           IsEnabled="{Binding IsCustomized}"
-                          Content="重置"
+                          Content="{loc:Tr Settings_Reset}"
                           Click="OnResetRowClick" />
                 </Grid>
               </DataTemplate>
@@ -98,31 +100,43 @@
 
           <TextBlock Grid.Row="3"
                      FontSize="12"
+                     TextWrapping="Wrap"
                      Foreground="{DynamicResource FgMuted}"
-                     Text="提示：点击快捷键胶囊后直接按下新组合键即可修改（实时生效，Esc 取消，Backspace 清空）。" />
+                     Text="{loc:Tr Settings_KeybindingHint}" />
         </Grid>
       </TabItem>
 
       <!-- 常规与外观 -->
-      <TabItem Header="常规与外观">
+      <TabItem Header="{loc:Tr Settings_TabGeneral}">
         <ScrollViewer Margin="0,12,0,0">
-          <StackPanel Spacing="14" MaxWidth="540" HorizontalAlignment="Left">
+          <StackPanel Spacing="14" MaxWidth="560" HorizontalAlignment="Left">
             <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="界面主题" />
-              <ComboBox ItemsSource="{Binding ThemeModes}"
-                        SelectedItem="{Binding SelectedTheme}"
-                        Width="220" />
+              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_InterfaceLanguage}" />
+              <ComboBox ItemsSource="{Binding LanguageOptions}"
+                        SelectedItem="{Binding SelectedLanguageOption}"
+                        Width="260" />
+              <TextBlock FontSize="11.5"
+                         Foreground="{DynamicResource FgMuted}"
+                         TextWrapping="Wrap"
+                         Text="{loc:Tr Settings_LanguageHint}" />
             </StackPanel>
 
             <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="默认代码对比布局" />
-              <ComboBox ItemsSource="{Binding DiffLayouts}"
-                        SelectedItem="{Binding SelectedDefaultDiffLayout}"
-                        Width="220" />
+              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_Theme}" />
+              <ComboBox ItemsSource="{Binding ThemeOptions}"
+                        SelectedItem="{Binding SelectedThemeOption}"
+                        Width="260" />
             </StackPanel>
 
             <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="代码字体族 (FontFamily)" />
+              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_DefaultDiffLayout}" />
+              <ComboBox ItemsSource="{Binding DiffLayoutOptions}"
+                        SelectedItem="{Binding SelectedDiffLayoutOption}"
+                        Width="260" />
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_CodeFontFamily}" />
               <TextBox Text="{Binding CodeFontFamily}" Width="440" />
               <ItemsControl ItemsSource="{Binding FontPresets}">
                 <ItemsControl.ItemsPanel>
@@ -144,7 +158,7 @@
             </StackPanel>
 
             <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="代码字号 (px)" />
+              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_CodeFontSize}" />
               <NumericUpDown Value="{Binding CodeFontSize}"
                              Minimum="10"
                              Maximum="24"
@@ -154,9 +168,9 @@
             </StackPanel>
 
             <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="自定义 Git 可执行文件路径（留空则使用系统 PATH 中的 git）" />
+              <TextBlock FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Text="{loc:Tr Settings_CustomGitPath}" />
               <TextBox Text="{Binding CustomGitPath}"
-                       Watermark="例如: C:\Program Files\Git\cmd\git.exe 或 /usr/bin/git"
+                       Watermark="{loc:Tr Settings_CustomGitWatermark}"
                        Width="440" />
             </StackPanel>
 
@@ -166,15 +180,15 @@
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                 <StackPanel Grid.Column="0" Spacing="4">
-                  <TextBlock FontSize="13" FontWeight="SemiBold" Text="Diff 差异配色方案" />
+                  <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_DiffPaletteSection}" />
                   <ComboBox ItemsSource="{Binding DiffPresetOptions}"
                             SelectedItem="{Binding SelectedDiffPresetOption}"
-                            Width="240" />
+                            Width="260" />
                 </StackPanel>
                 <Button Grid.Column="1"
                         Classes="pill"
                         VerticalAlignment="Bottom"
-                        Content="恢复柔和默认"
+                        Content="{loc:Tr Settings_ResetDiffSoft}"
                         Command="{Binding ResetDiffColorsToSoftCommand}" />
               </Grid>
 
@@ -182,7 +196,7 @@
               <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                 <Border Grid.Column="0" Background="#12151B" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8">
                   <StackPanel Spacing="2">
-                    <TextBlock FontSize="11" Foreground="#9DA7B3" Text="暗色主题预览" Margin="0,0,0,2" />
+                    <TextBlock FontSize="11" Foreground="#9DA7B3" Text="{loc:Tr Settings_PreviewDark}" Margin="0,0,0,2" />
                     <Border Background="{Binding PreviewDarkDeletedBg}" Padding="6,2" CornerRadius="3">
                       <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#E6EDF3" Text="- var count = " />
@@ -206,7 +220,7 @@
 
                 <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8">
                   <StackPanel Spacing="2">
-                    <TextBlock FontSize="11" Foreground="#57606A" Text="亮色主题预览" Margin="0,0,0,2" />
+                    <TextBlock FontSize="11" Foreground="#57606A" Text="{loc:Tr Settings_PreviewLight}" Margin="0,0,0,2" />
                     <Border Background="{Binding PreviewLightDeletedBg}" Padding="6,2" CornerRadius="3">
                       <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#1F2328" Text="- var count = " />
@@ -231,45 +245,45 @@
 
               <!-- 自定义 Hex 色值网格 -->
               <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
-                <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="暗色 新增行" />
+                <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkAddedLine}" />
                 <Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
                   <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkAddedBg}" />
                   <TextBox Grid.Column="1" Text="{Binding DarkAddedBg}" />
                 </Grid>
-                <TextBlock Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="亮色 新增行" />
+                <TextBlock Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightAddedLine}" />
                 <Grid Grid.Row="0" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
                   <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightAddedBg}" />
                   <TextBox Grid.Column="1" Text="{Binding LightAddedBg}" />
                 </Grid>
 
-                <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="暗色 新增词" />
+                <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkAddedWord}" />
                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
                   <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkAddedWordBg}" />
                   <TextBox Grid.Column="1" Text="{Binding DarkAddedWordBg}" />
                 </Grid>
-                <TextBlock Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="亮色 新增词" />
+                <TextBlock Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightAddedWord}" />
                 <Grid Grid.Row="1" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
                   <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightAddedWordBg}" />
                   <TextBox Grid.Column="1" Text="{Binding LightAddedWordBg}" />
                 </Grid>
 
-                <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="暗色 删除行" />
+                <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkDeletedLine}" />
                 <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
                   <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkDeletedBg}" />
                   <TextBox Grid.Column="1" Text="{Binding DarkDeletedBg}" />
                 </Grid>
-                <TextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="亮色 删除行" />
+                <TextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightDeletedLine}" />
                 <Grid Grid.Row="2" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
                   <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightDeletedBg}" />
                   <TextBox Grid.Column="1" Text="{Binding LightDeletedBg}" />
                 </Grid>
 
-                <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="暗色 删除词" />
+                <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkDeletedWord}" />
                 <Grid Grid.Row="3" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
                   <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkDeletedWordBg}" />
                   <TextBox Grid.Column="1" Text="{Binding DarkDeletedWordBg}" />
                 </Grid>
-                <TextBlock Grid.Row="3" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="亮色 删除词" />
+                <TextBlock Grid.Row="3" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightDeletedWord}" />
                 <Grid Grid.Row="3" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
                   <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightDeletedWordBg}" />
                   <TextBox Grid.Column="1" Text="{Binding LightDeletedWordBg}" />
@@ -278,7 +292,7 @@
             </StackPanel>
 
             <Button Classes="primary"
-                    Content="保存外观与 Diff 配色"
+                    Content="{loc:Tr Settings_SaveAppearance}"
                     HorizontalAlignment="Left"
                     Command="{Binding SaveAppearanceCommand}" />
           </StackPanel>
@@ -286,17 +300,17 @@
       </TabItem>
 
       <!-- Tab 3: 代码智能 (LSP) -->
-      <TabItem Header="代码智能 (LSP)">
+      <TabItem Header="{loc:Tr Settings_TabLsp}">
         <ScrollViewer>
           <StackPanel Spacing="14" Margin="4,12">
             <CheckBox IsChecked="{Binding LspEnabled}"
                       FontWeight="SemiBold"
-                      Content="启用本地 LSP 语言服务器增强（工作区模式下 F12 / Ctrl+Click 优先调用）" />
+                      Content="{loc:Tr Settings_EnableLsp}" />
 
             <TextBlock FontSize="12"
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource FgSecondary}"
-                       Text="说明：请填写已加入 PATH 的命令名或完整可执行文件路径。历史提交、分支对比或服务器不可用时将自动回落至内置 Tree-sitter 引擎（支持 C++20 .cppm 模块与多语言索引）。" />
+                       Text="{loc:Tr Settings_LspDescription}" />
 
             <Border Background="{DynamicResource BgHeader}"
                     BorderBrush="{DynamicResource BorderSubtle}"
@@ -307,9 +321,9 @@
                     RowDefinitions="Auto,Auto,Auto,Auto,Auto"
                     ColumnSpacing="10"
                     RowSpacing="10">
-                <TextBlock Grid.Row="0" Grid.Column="0" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="语言 / 扩展名" />
-                <TextBlock Grid.Row="0" Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="可执行命令 / 路径" />
-                <TextBlock Grid.Row="0" Grid.Column="2" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="启动参数" />
+                <TextBlock Grid.Row="0" Grid.Column="0" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderLang}" />
+                <TextBlock Grid.Row="0" Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderCmd}" />
+                <TextBlock Grid.Row="0" Grid.Column="2" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderArgs}" />
 
                 <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Text="C / C++ (.cppm/.h)" />
                 <TextBox Grid.Row="1" Grid.Column="1" Watermark="clangd" Text="{Binding LspCppCommand}" />
@@ -317,7 +331,7 @@
 
                 <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Text="C# (.cs)" />
                 <TextBox Grid.Row="2" Grid.Column="1" Watermark="csharp-ls" Text="{Binding LspCSharpCommand}" />
-                <TextBox Grid.Row="2" Grid.Column="2" Watermark="可选参数" Text="{Binding LspCSharpArgs}" />
+                <TextBox Grid.Row="2" Grid.Column="2" Watermark="{loc:Tr Settings_LspOptionalArgsWatermark}" Text="{Binding LspCSharpArgs}" />
 
                 <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Python (.py)" />
                 <TextBox Grid.Row="3" Grid.Column="1" Watermark="pyright-langserver" Text="{Binding LspPythonCommand}" />
@@ -331,10 +345,10 @@
 
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Classes="primary"
-                      Content="保存代码智能设置"
+                      Content="{loc:Tr Settings_SaveLsp}"
                       Command="{Binding SaveLspCommand}" />
               <Button Classes="pill"
-                      Content="恢复默认 LSP 命令"
+                      Content="{loc:Tr Settings_ResetLspDefaults}"
                       Command="{Binding ResetLspDefaultsCommand}" />
             </StackPanel>
           </StackPanel>
@@ -356,7 +370,7 @@
                    Text="{Binding StatusMessage}" />
         <Button Grid.Column="1"
                 Classes="pill"
-                Content="完成"
+                Content="{loc:Tr Settings_Done}"
                 Click="OnCloseClick" />
       </Grid>
     </Border>

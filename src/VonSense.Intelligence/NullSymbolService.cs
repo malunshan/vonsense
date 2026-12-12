@@ -1,4 +1,5 @@
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.Intelligence;
@@ -33,7 +34,7 @@ public sealed class NullSymbolService : ISymbolService
         return Task.FromResult<IReadOnlyList<SymbolLocation>>([]);
     }
 
-    public string ActiveEngineLabel => "禁用";
+    public string ActiveEngineLabel => AppLocalization.GetString("Symbol_EngineDisabled");
 
     public void ConfigureLsp(LspSettings settings)
     {

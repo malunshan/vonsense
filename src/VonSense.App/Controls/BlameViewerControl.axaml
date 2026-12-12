@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ae="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
+             xmlns:loc="clr-namespace:VonSense.App.Localization"
              x:Class="VonSense.App.Controls.BlameViewerControl">
   <Grid RowDefinitions="Auto,*" Background="{DynamicResource BgCanvas}">
     <!-- Re-blame Parent 追溯面包屑条 -->
@@ -16,13 +17,13 @@
                 Classes="pill"
                 FontSize="11.5"
                 Padding="8,2"
-                Content="← 返回上一层"
+                Content="{loc:Tr Blame_BackParentBtn}"
                 Click="OnReblameBackClick" />
         <Button Grid.Column="1"
                 Classes="subtle"
                 FontSize="11.5"
                 Padding="8,2"
-                Content="重置到初始视图"
+                Content="{loc:Tr Blame_ResetBtn}"
                 Click="OnReblameResetClick" />
         <TextBlock x:Name="ReblameBreadcrumbText"
                    Grid.Column="2"
@@ -46,10 +47,10 @@
                    VerticalScrollBarVisibility="Auto">
       <ae:TextEditor.ContextMenu>
         <ContextMenu>
-          <MenuItem Header="追溯此提交之前 (Re-blame Parent)" Click="OnReblameParentMenuClick" />
-          <MenuItem Header="查看此提交 Diff" Click="OnOpenBlameCommitMenuClick" />
+          <MenuItem Header="{loc:Tr Blame_CtxReblameParent}" Click="OnReblameParentMenuClick" />
+          <MenuItem Header="{loc:Tr Blame_CtxViewCommitDiff}" Click="OnOpenBlameCommitMenuClick" />
           <Separator />
-          <MenuItem Header="全局快搜选中文本" Click="OnGlobalSearchMenuClick" />
+          <MenuItem Header="{loc:Tr Blame_CtxGlobalSearch}" Click="OnGlobalSearchMenuClick" />
         </ContextMenu>
       </ae:TextEditor.ContextMenu>
     </ae:TextEditor>
@@ -62,7 +63,7 @@
                  VerticalAlignment="Center"
                  FontSize="14"
                  Foreground="{DynamicResource FgMuted}"
-                 Text="当前文件暂无 Git Blame 历史（如未跟踪新文件或二进制文件）" />
+                 Text="{loc:Tr Blame_EmptyOverlay}" />
     </Border>
   </Grid>
 </UserControl>

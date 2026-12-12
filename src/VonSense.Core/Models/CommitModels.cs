@@ -41,4 +41,9 @@ public sealed record SubmoduleDiffSummary(
     string? NewSha,
     bool IsDirty,
     string SummaryText,
-    IReadOnlyList<string>? Commits = null);
+    IReadOnlyList<string>? Commits = null,
+    bool IsInitialized = true)
+{
+    public string GetLocalizedSummaryText() =>
+        Localization.AppLocalization.FormatSubmoduleSummary(OldSha, NewSha, IsDirty, IsInitialized);
+}

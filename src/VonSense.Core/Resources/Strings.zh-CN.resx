@@ -1,0 +1,449 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- 主窗口 -->
+  <data name="Main_OpenRepo" xml:space="preserve"><value>打开仓库</value></data>
+  <data name="Main_Recent" xml:space="preserve"><value>最近 ▾</value></data>
+  <data name="Main_SwitchBranchHeader" xml:space="preserve"><value>切换本地分支 (git switch)</value></data>
+  <data name="Main_ModeWorkingTree" xml:space="preserve"><value>工作区</value></data>
+  <data name="Main_ModeHistoryLog" xml:space="preserve"><value>提交历史 Log</value></data>
+  <data name="Main_ModeBranchCompare" xml:space="preserve"><value>分支对比</value></data>
+  <data name="Main_ModeStash" xml:space="preserve"><value>Stash</value></data>
+  <data name="Main_QuickOpenBtn" xml:space="preserve"><value>🔍 快搜</value></data>
+  <data name="Main_ExportReviewBtn" xml:space="preserve"><value>导出 Review ▾</value></data>
+  <data name="Main_ExportCopyMarkdown" xml:space="preserve"><value>复制 Markdown 报告</value></data>
+  <data name="Main_ExportSaveMarkdown" xml:space="preserve"><value>保存 Markdown 报告 (.md)</value></data>
+  <data name="Main_ExportCopyAiPrompt" xml:space="preserve"><value>复制 AI 修复 Prompt</value></data>
+  <data name="Main_ExportSaveAiPrompt" xml:space="preserve"><value>保存 AI 修复 Prompt (.md)</value></data>
+  <data name="Main_RefreshBtn" xml:space="preserve"><value>⟳ 刷新</value></data>
+  <data name="Main_ToggleThemeTip" xml:space="preserve"><value>切换暗/亮主题</value></data>
+  <data name="Main_SettingsBtn" xml:space="preserve"><value>⚙ 设置 / 快捷键</value></data>
+  <data name="Main_NewRepoTabTip" xml:space="preserve"><value>在新标签页打开仓库</value></data>
+  <data name="Main_AddRepoTab" xml:space="preserve"><value>+ 仓库</value></data>
+  <data name="Main_WelcomeSubtitle" xml:space="preserve"><value>跨平台原生 Git 代码审查工具 — 工作区 Diff · Log 追溯 · 源码/对比/Blame 瞬切</value></data>
+  <data name="Main_OpenLocalGitRepo" xml:space="preserve"><value>打开本地 Git 仓库...</value></data>
+  <data name="Main_RecentRepositories" xml:space="preserve"><value>最近打开的仓库</value></data>
+  <data name="Main_MarkReviewedTip" xml:space="preserve"><value>标记已审查</value></data>
+  <data name="Main_DiscardWorkingChangesTip" xml:space="preserve"><value>丢弃工作区更改</value></data>
+  <data name="Main_CommitDrawerHeader" xml:space="preserve"><value>▾ 提交更改 (Commit)</value></data>
+  <data name="Main_CommitMessageWatermark" xml:space="preserve"><value>输入提交说明...</value></data>
+  <data name="Main_Amend" xml:space="preserve"><value>Amend</value></data>
+  <data name="Main_CommitBtn" xml:space="preserve"><value>提交 Commit</value></data>
+  <data name="Main_SearchCommitsWatermark" xml:space="preserve"><value>搜索提交信息...</value></data>
+  <data name="Main_SearchBtn" xml:space="preserve"><value>搜</value></data>
+  <data name="Main_MultiCommitHint" xml:space="preserve"><value>提示：按住 Ctrl / Shift 多选提交可查看聚合范围 Diff</value></data>
+  <data name="Main_CompareBaseBranch" xml:space="preserve"><value>基准分支 (Base / Left)</value></data>
+  <data name="Main_CompareTargetBranch" xml:space="preserve"><value>对比目标分支 (Target / Right)</value></data>
+  <data name="Main_CompareThreeDot" xml:space="preserve"><value>使用 Merge-Base 三点对比 (...)</value></data>
+  <data name="Main_CompareRunBtn" xml:space="preserve"><value>生成分支差异对比</value></data>
+  <data name="Main_CompareFilesCount" xml:space="preserve"><value>差异文件 ({0})</value></data>
+  <data name="Main_StashMessageWatermark" xml:space="preserve"><value>Stash 备注信息（可选）...</value></data>
+  <data name="Main_StashIncludeUntracked" xml:space="preserve"><value>含未跟踪 (-u)</value></data>
+  <data name="Main_StashSaveBtn" xml:space="preserve"><value>保存 Stash</value></data>
+  <data name="Main_StashApplyBtn" xml:space="preserve"><value>Apply</value></data>
+  <data name="Main_StashPopBtn" xml:space="preserve"><value>Pop</value></data>
+  <data name="Main_StashDropBtn" xml:space="preserve"><value>Drop</value></data>
+  <data name="Main_StashFilesHeader" xml:space="preserve"><value>Stash 内含文件（含未跟踪）</value></data>
+  <data name="Main_ViewSourceBtn" xml:space="preserve"><value>源码</value></data>
+  <data name="Main_ViewDiffBtn" xml:space="preserve"><value>对比</value></data>
+  <data name="Main_ViewBlameBtn" xml:space="preserve"><value>Blame</value></data>
+  <data name="Main_ToggleDiffLayoutBtn" xml:space="preserve"><value>分栏/单栏</value></data>
+  <data name="Main_IgnoreWhitespaceBtn" xml:space="preserve"><value>-w 忽略空白</value></data>
+  <data name="Main_PrevHunkBtn" xml:space="preserve"><value>↑ 块</value></data>
+  <data name="Main_NextHunkBtn" xml:space="preserve"><value>↓ 块</value></data>
+  <data name="Main_JumpToSourceBtn" xml:space="preserve"><value>跳转源码</value></data>
+  <data name="Main_EmptyTabHint" xml:space="preserve"><value>从左侧选择变更文件或历史提交开始 Review</value></data>
+  <data name="Main_AddCommentBtn" xml:space="preserve"><value>+ 添加批注</value></data>
+  <data name="Main_EditBtn" xml:space="preserve"><value>编辑</value></data>
+  <data name="Main_DeleteBtn" xml:space="preserve"><value>删除</value></data>
+  <data name="Main_StatusBranch" xml:space="preserve"><value>分支: {0}</value></data>
+  <data name="Main_StagedHeader" xml:space="preserve"><value>已暂存更改 ({0})</value></data>
+  <data name="Main_UnstagedHeader" xml:space="preserve"><value>未暂存与未跟踪 ({0})</value></data>
+  <data name="Main_CommentsHeader" xml:space="preserve"><value>批注 ({0})</value></data>
+  <data name="Main_SymbolEngineLabel" xml:space="preserve"><value>符号引擎: {0}</value></data>
+  <data name="Main_CommitFilesSingleHeader" xml:space="preserve"><value>本次提交变更文件</value></data>
+  <data name="Main_CommitFilesRangeHeader" xml:space="preserve"><value>区间聚合 ({0} 个提交: {1}..{2})</value></data>
+  <data name="Main_ReviewedProgress" xml:space="preserve"><value>已审查 {0} / {1}</value></data>
+  <data name="Main_TipToggleSidebar" xml:space="preserve"><value>折叠/展开侧边栏</value></data>
+  <data name="Main_TipQuickOpen" xml:space="preserve"><value>快速搜索文件 / @符号</value></data>
+  <data name="Main_TipRefresh" xml:space="preserve"><value>刷新仓库</value></data>
+  <data name="Main_TipOpenSettings" xml:space="preserve"><value>打开设置与快捷键</value></data>
+  <data name="Main_TipNavBack" xml:space="preserve"><value>导航后退</value></data>
+  <data name="Main_TipNavForward" xml:space="preserve"><value>导航前进</value></data>
+  <data name="Main_TipViewSource" xml:space="preserve"><value>仅看源码</value></data>
+  <data name="Main_TipViewDiff" xml:space="preserve"><value>源码对比</value></data>
+  <data name="Main_TipViewBlame" xml:space="preserve"><value>Blame 查看</value></data>
+  <data name="Main_PickRepoTitle" xml:space="preserve"><value>选择 Git 仓库目录</value></data>
+  <data name="Main_SaveReviewTitle" xml:space="preserve"><value>导出 Review 文档</value></data>
+  <data name="Main_MarkdownFileType" xml:space="preserve"><value>Markdown 文档</value></data>
+  <data name="Main_FileStageTip" xml:space="preserve"><value>暂存文件</value></data>
+  <data name="Main_FileUnstageTip" xml:space="preserve"><value>取消暂存</value></data>
+
+  <!-- 状态与弹窗 -->
+  <data name="Status_Ready" xml:space="preserve"><value>就绪</value></data>
+  <data name="Status_InvalidGitRepo" xml:space="preserve"><value>所选目录不是有效的 Git 仓库: {0}</value></data>
+  <data name="Status_RepoOpened" xml:space="preserve"><value>已打开仓库 {0}</value></data>
+  <data name="Status_OpenRepoFailed" xml:space="preserve"><value>打开仓库失败: {0}</value></data>
+  <data name="Status_RepoRefreshed" xml:space="preserve"><value>已刷新仓库状态</value></data>
+  <data name="Status_LoadLogFailed" xml:space="preserve"><value>加载提交历史失败: {0}</value></data>
+  <data name="Status_LoadCommitRangeFailed" xml:space="preserve"><value>加载提交区间变更失败: {0}</value></data>
+  <data name="Status_LoadCommitFilesFailed" xml:space="preserve"><value>读取提交文件失败: {0}</value></data>
+  <data name="Status_ThemeSwitchedDark" xml:space="preserve"><value>已切换为暗色主题</value></data>
+  <data name="Status_ThemeSwitchedLight" xml:space="preserve"><value>已切换为亮色主题</value></data>
+  <data name="Status_LoadViewFailed" xml:space="preserve"><value>加载视图失败: {0}</value></data>
+  <data name="Status_FileStaged" xml:space="preserve"><value>已暂存 {0}</value></data>
+  <data name="Status_FileUnstaged" xml:space="preserve"><value>已取消暂存 {0}</value></data>
+  <data name="Status_FileDiscarded" xml:space="preserve"><value>已丢弃 {0} 更改</value></data>
+  <data name="Status_HunkStaged" xml:space="preserve"><value>已暂存选定 Hunk</value></data>
+  <data name="Status_HunkUnstaged" xml:space="preserve"><value>已取消暂存选定 Hunk</value></data>
+  <data name="Status_HunkDiscarded" xml:space="preserve"><value>已丢弃选定 Hunk 更改</value></data>
+  <data name="Status_CommitSuccess" xml:space="preserve"><value>Commit 提交成功</value></data>
+  <data name="Status_CommitFailed" xml:space="preserve"><value>提交失败: {0}</value></data>
+  <data name="Status_OperationFailed" xml:space="preserve"><value>操作失败: {0}</value></data>
+  <data name="Status_GoToDefHint" xml:space="preserve"><value>提示：在代码中按 Ctrl+Click（或在源码/Diff选中符号按 F12）跳转定义</value></data>
+  <data name="Status_ResolvingSymbol" xml:space="preserve"><value>正在解析符号「{0}」...</value></data>
+  <data name="Status_SymbolNotFound" xml:space="preserve"><value>未找到符号「{0}」的定义</value></data>
+  <data name="Status_JumpedToSymbol" xml:space="preserve"><value>已跳转至 {0}:{1}</value></data>
+  <data name="Status_FoundMultipleSymbols" xml:space="preserve"><value>找到 {0} 处「{1}」定义</value></data>
+  <data name="Status_CommentSaved" xml:space="preserve"><value>已保存行内 Review 批注</value></data>
+  <data name="Status_CommentUpdated" xml:space="preserve"><value>已更新 Review 批注</value></data>
+  <data name="Status_CommentDeleted" xml:space="preserve"><value>已删除 Review 批注</value></data>
+  <data name="Status_NoCommentsToExport" xml:space="preserve"><value>当前审查范围暂无批注可导出</value></data>
+  <data name="Status_ExportedToFile" xml:space="preserve"><value>已导出至 {0}</value></data>
+  <data name="Status_ExportCancelled" xml:space="preserve"><value>已取消导出</value></data>
+  <data name="Status_CopiedAiPrompt" xml:space="preserve"><value>已复制 AI 修复 Prompt 到剪贴板</value></data>
+  <data name="Status_CopiedMarkdown" xml:space="preserve"><value>已复制 Markdown 报告到剪贴板</value></data>
+  <data name="Status_SwitchedRepo" xml:space="preserve"><value>已切换至仓库 {0}</value></data>
+  <data name="Status_LoadBranchesFailed" xml:space="preserve"><value>读取分支列表失败: {0}</value></data>
+  <data name="Status_SwitchedBranch" xml:space="preserve"><value>已切换至分支 {0}</value></data>
+  <data name="Status_SwitchBranchFailed" xml:space="preserve"><value>切换分支失败: {0}</value></data>
+  <data name="Status_ComparedBranches" xml:space="preserve"><value>已对比 {0}（{1} 个变更文件）</value></data>
+  <data name="Status_NoBranchDiff" xml:space="preserve"><value>{0} 无文件差异</value></data>
+  <data name="Status_BranchCompareFailed" xml:space="preserve"><value>分支对比失败: {0}</value></data>
+  <data name="Status_LoadStashesFailed" xml:space="preserve"><value>加载 Stash 列表失败: {0}</value></data>
+  <data name="Status_LoadStashFilesFailed" xml:space="preserve"><value>读取 {0} 文件失败: {1}</value></data>
+  <data name="Status_StashSaved" xml:space="preserve"><value>已保存工作区更改至 Stash</value></data>
+  <data name="Status_StashSaveFailed" xml:space="preserve"><value>保存 Stash 失败: {0}</value></data>
+  <data name="Status_StashApplied" xml:space="preserve"><value>已应用 {0}</value></data>
+  <data name="Status_StashPopped" xml:space="preserve"><value>已弹出并应用 {0}</value></data>
+  <data name="Status_StashDropped" xml:space="preserve"><value>已删除 {0}</value></data>
+  <data name="Status_StashDropFailed" xml:space="preserve"><value>删除 {0} 失败: {1}</value></data>
+  <data name="Status_BlameUncommittedNoParent" xml:space="preserve"><value>工作区未提交行尚无历史父版本</value></data>
+  <data name="Status_BlameNoEarlierParent" xml:space="preserve"><value>提交 {0} 已是引入该行的最早版本，无更早父提交</value></data>
+  <data name="Status_ReblamedToParent" xml:space="preserve"><value>已追溯至父提交 {0}</value></data>
+  <data name="Status_SubmoduleNotCheckedOut" xml:space="preserve"><value>子模块目录尚未检出或不存在: {0}</value></data>
+
+  <data name="Dialog_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Dialog_ConfirmDiscard" xml:space="preserve"><value>确认丢弃</value></data>
+  <data name="Dialog_ConfirmDiscardTitle" xml:space="preserve"><value>确认丢弃更改</value></data>
+  <data name="Dialog_ConfirmDeleteUntracked" xml:space="preserve"><value>确定要永久删除未跟踪文件「{0}」吗？此操作无法撤销。</value></data>
+  <data name="Dialog_ConfirmDiscardFile" xml:space="preserve"><value>确定要丢弃「{0}」工作区中的全部未暂存修改吗？此操作无法撤销。</value></data>
+  <data name="Dialog_ConfirmDiscardHunkTitle" xml:space="preserve"><value>确认丢弃 Hunk</value></data>
+  <data name="Dialog_ConfirmDiscardHunkMsg" xml:space="preserve"><value>确定要丢弃此变更块的工作区修改吗？此操作无法撤销。</value></data>
+  <data name="Dialog_ConfirmDropStashTitle" xml:space="preserve"><value>确认删除 Stash</value></data>
+  <data name="Dialog_ConfirmDropStashMsg" xml:space="preserve"><value>确定要永久删除「{0}: {1}」吗？此操作无法撤销。</value></data>
+
+  <!-- 设置窗口 -->
+  <data name="Settings_Title" xml:space="preserve"><value>VonSense 设置</value></data>
+  <data name="Settings_TabKeybindings" xml:space="preserve"><value>快捷键设置</value></data>
+  <data name="Settings_SearchKeybindingsWatermark" xml:space="preserve"><value>搜索命令名称、分类或 ID...</value></data>
+  <data name="Settings_ResetAllKeybindings" xml:space="preserve"><value>恢复全部默认</value></data>
+  <data name="Settings_OverwriteBinding" xml:space="preserve"><value>覆盖原绑定</value></data>
+  <data name="Settings_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Settings_Reset" xml:space="preserve"><value>重置</value></data>
+  <data name="Settings_KeybindingHint" xml:space="preserve"><value>提示：点击快捷键胶囊后直接按下新组合键即可修改（实时生效，Esc 取消，Backspace 清空）。</value></data>
+  <data name="Settings_TabGeneral" xml:space="preserve"><value>常规与外观</value></data>
+  <data name="Settings_InterfaceLanguage" xml:space="preserve"><value>界面语言</value></data>
+  <data name="Settings_LanguageSystem" xml:space="preserve"><value>跟随系统 ({0})</value></data>
+  <data name="Settings_LanguageNativeZhCn" xml:space="preserve"><value>简体中文</value></data>
+  <data name="Settings_LanguageNativeEnUs" xml:space="preserve"><value>English</value></data>
+  <data name="Settings_LanguageHint" xml:space="preserve"><value>选择后立即在所有窗口生效并自动保存。</value></data>
+  <data name="Settings_Theme" xml:space="preserve"><value>界面主题</value></data>
+  <data name="Settings_ThemeSystem" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="Settings_ThemeDark" xml:space="preserve"><value>暗色</value></data>
+  <data name="Settings_ThemeLight" xml:space="preserve"><value>浅色</value></data>
+  <data name="Settings_DefaultDiffLayout" xml:space="preserve"><value>默认代码对比布局</value></data>
+  <data name="Settings_DiffLayoutSplit" xml:space="preserve"><value>左右分栏</value></data>
+  <data name="Settings_DiffLayoutUnified" xml:space="preserve"><value>单栏内联</value></data>
+  <data name="Settings_CodeFontFamily" xml:space="preserve"><value>代码字体族 (FontFamily)</value></data>
+  <data name="Settings_CodeFontSize" xml:space="preserve"><value>代码字号 (px)</value></data>
+  <data name="Settings_CustomGitPath" xml:space="preserve"><value>自定义 Git 可执行文件路径（留空则使用系统 PATH 中的 git）</value></data>
+  <data name="Settings_CustomGitWatermark" xml:space="preserve"><value>例如: C:\Program Files\Git\cmd\git.exe 或 /usr/bin/git</value></data>
+  <data name="Settings_DiffPaletteSection" xml:space="preserve"><value>Diff 差异配色方案</value></data>
+  <data name="Settings_ResetDiffSoft" xml:space="preserve"><value>恢复柔和默认</value></data>
+  <data name="Settings_PreviewDark" xml:space="preserve"><value>暗色主题预览</value></data>
+  <data name="Settings_PreviewLight" xml:space="preserve"><value>亮色主题预览</value></data>
+  <data name="Settings_ColorDarkAddedLine" xml:space="preserve"><value>暗色 新增行</value></data>
+  <data name="Settings_ColorLightAddedLine" xml:space="preserve"><value>亮色 新增行</value></data>
+  <data name="Settings_ColorDarkAddedWord" xml:space="preserve"><value>暗色 新增词</value></data>
+  <data name="Settings_ColorLightAddedWord" xml:space="preserve"><value>亮色 新增词</value></data>
+  <data name="Settings_ColorDarkDeletedLine" xml:space="preserve"><value>暗色 删除行</value></data>
+  <data name="Settings_ColorLightDeletedLine" xml:space="preserve"><value>亮色 删除行</value></data>
+  <data name="Settings_ColorDarkDeletedWord" xml:space="preserve"><value>暗色 删除词</value></data>
+  <data name="Settings_ColorLightDeletedWord" xml:space="preserve"><value>亮色 删除词</value></data>
+  <data name="Settings_SaveAppearance" xml:space="preserve"><value>保存外观与 Diff 配色</value></data>
+  <data name="Settings_TabLsp" xml:space="preserve"><value>代码智能 (LSP)</value></data>
+  <data name="Settings_EnableLsp" xml:space="preserve"><value>启用本地 LSP 语言服务器增强（工作区模式下 F12 / Ctrl+Click 优先调用）</value></data>
+  <data name="Settings_LspDescription" xml:space="preserve"><value>说明：请填写已加入 PATH 的命令名或完整可执行文件路径。历史提交、分支对比或服务器不可用时将自动回落至内置 Tree-sitter 引擎（支持 C++20 .cppm 模块与多语言索引）。</value></data>
+  <data name="Settings_LspHeaderLang" xml:space="preserve"><value>语言 / 扩展名</value></data>
+  <data name="Settings_LspHeaderCmd" xml:space="preserve"><value>可执行命令 / 路径</value></data>
+  <data name="Settings_LspHeaderArgs" xml:space="preserve"><value>启动参数</value></data>
+  <data name="Settings_LspOptionalArgsWatermark" xml:space="preserve"><value>可选参数</value></data>
+  <data name="Settings_SaveLsp" xml:space="preserve"><value>保存代码智能设置</value></data>
+  <data name="Settings_ResetLspDefaults" xml:space="preserve"><value>恢复默认 LSP 命令</value></data>
+  <data name="Settings_Done" xml:space="preserve"><value>完成</value></data>
+  <data name="Settings_DiffPresetSoft" xml:space="preserve"><value>柔和护眼（默认）</value></data>
+  <data name="Settings_DiffPresetColorBlind" xml:space="preserve"><value>色盲友好（蓝 / 橙）</value></data>
+  <data name="Settings_DiffPresetHighContrast" xml:space="preserve"><value>高对比清晰</value></data>
+  <data name="Settings_DiffPresetCustom" xml:space="preserve"><value>自定义配色</value></data>
+  <data name="Settings_ConflictMessage" xml:space="preserve"><value>快捷键 {0} 已被「{1}」占用，是否覆盖？</value></data>
+  <data name="Settings_StatusKeybindingUpdated" xml:space="preserve"><value>已更新「{0}」快捷键（立即生效）</value></data>
+  <data name="Settings_StatusKeybindingReset" xml:space="preserve"><value>已恢复「{0}」默认快捷键</value></data>
+  <data name="Settings_StatusKeybindingOverwritten" xml:space="preserve"><value>已覆盖并更新「{0}」快捷键（立即生效）</value></data>
+  <data name="Settings_StatusKeybindingsResetAll" xml:space="preserve"><value>已恢复全部默认快捷键</value></data>
+  <data name="Settings_StatusDiffResetSoft" xml:space="preserve"><value>已重置为柔和护眼默认配色（点击保存生效）</value></data>
+  <data name="Settings_StatusAppearanceSaved" xml:space="preserve"><value>外观、字体与 Diff 配色已保存并即时生效</value></data>
+  <data name="Settings_StatusLspSavedEnabled" xml:space="preserve"><value>代码智能 (LSP) 设置已保存并启用</value></data>
+  <data name="Settings_StatusLspSavedTreeSitterOnly" xml:space="preserve"><value>代码智能设置已保存（仅使用 Tree-sitter）</value></data>
+  <data name="Settings_StatusLspReset" xml:space="preserve"><value>已重置各语言 LSP 默认命令（点击保存生效）</value></data>
+  <data name="Settings_StatusLanguageChanged" xml:space="preserve"><value>界面语言已切换并保存</value></data>
+  <data name="Settings_StatusLanguageSaveFailed" xml:space="preserve"><value>保存语言设置失败: {0}</value></data>
+
+  <!-- Diff 视图 -->
+  <data name="Diff_SubmoduleBadge" xml:space="preserve"><value>子模块</value></data>
+  <data name="Diff_OpenSubmoduleBtn" xml:space="preserve"><value>在新标签页打开子模块</value></data>
+  <data name="Diff_CtxCopySelected" xml:space="preserve"><value>复制选中文本</value></data>
+  <data name="Diff_CtxGlobalSearch" xml:space="preserve"><value>全局快搜选中文本</value></data>
+  <data name="Diff_CtxJumpToSource" xml:space="preserve"><value>跳转到完整源码（对应行）</value></data>
+  <data name="Diff_CtxJumpLeftToSource" xml:space="preserve"><value>跳到左侧（旧版）源码行</value></data>
+  <data name="Diff_CtxAddComment" xml:space="preserve"><value>在此行添加 Review 批注...</value></data>
+  <data name="Diff_StageHunk" xml:space="preserve"><value>暂存块</value></data>
+  <data name="Diff_UnstageHunk" xml:space="preserve"><value>取消暂存块</value></data>
+  <data name="Diff_DiscardHunk" xml:space="preserve"><value>丢弃块</value></data>
+  <data name="Diff_ExpandTop20" xml:space="preserve"><value>↑ 展开 20 行</value></data>
+  <data name="Diff_ExpandBottom20" xml:space="preserve"><value>↓ 展开 20 行</value></data>
+  <data name="Diff_ExpandAllLines" xml:space="preserve"><value>展开全部隐藏行 ({0} 行)</value></data>
+  <data name="Diff_EditComment" xml:space="preserve"><value>编辑</value></data>
+  <data name="Diff_DeleteComment" xml:space="preserve"><value>删除</value></data>
+  <data name="Diff_InfoSelectFile" xml:space="preserve"><value>从左侧选择文件开始审查</value></data>
+  <data name="Diff_InfoBinaryFile" xml:space="preserve"><value>二进制文件（{0}），暂不支持文本 Diff 对比</value></data>
+  <data name="Diff_InfoNoTextChanges" xml:space="preserve"><value>该文件在此视图下无文本差异（或仅存在权限 / 空行变更）</value></data>
+  <data name="Diff_OldSideSuffix" xml:space="preserve"><value> (旧版)</value></data>
+
+  <!-- 源码视图 -->
+  <data name="Source_CtxGoToDef" xml:space="preserve"><value>跳转到符号定义 (F12)</value></data>
+  <data name="Source_CtxGlobalSearch" xml:space="preserve"><value>全局快搜选中文本</value></data>
+  <data name="Source_CtxAddComment" xml:space="preserve"><value>添加 Review 批注...</value></data>
+  <data name="Source_FindWatermark" xml:space="preserve"><value>页内查找...</value></data>
+  <data name="Source_FindPrevTip" xml:space="preserve"><value>上一个 (Shift+Enter)</value></data>
+  <data name="Source_FindNextTip" xml:space="preserve"><value>下一个 (Enter)</value></data>
+  <data name="Source_FindCloseTip" xml:space="preserve"><value>关闭 (Esc)</value></data>
+  <data name="Source_EmptyOverlay" xml:space="preserve"><value>该文件在此版本下为空或不存在</value></data>
+
+  <!-- Blame 视图与解析 -->
+  <data name="Blame_BackParentBtn" xml:space="preserve"><value>← 返回上一层</value></data>
+  <data name="Blame_ResetBtn" xml:space="preserve"><value>重置到初始视图</value></data>
+  <data name="Blame_CtxReblameParent" xml:space="preserve"><value>追溯此提交之前 (Re-blame Parent)</value></data>
+  <data name="Blame_CtxViewCommitDiff" xml:space="preserve"><value>查看此提交 Diff</value></data>
+  <data name="Blame_CtxGlobalSearch" xml:space="preserve"><value>全局快搜选中文本</value></data>
+  <data name="Blame_EmptyOverlay" xml:space="preserve"><value>当前文件暂无 Git Blame 历史（如未跟踪新文件或二进制文件）</value></data>
+  <data name="Blame_WorkingTreeShort" xml:space="preserve"><value>工作区</value></data>
+  <data name="Blame_UncommittedAuthor" xml:space="preserve"><value>未提交</value></data>
+  <data name="Blame_UncommittedSummary" xml:space="preserve"><value>工作区未提交修改</value></data>
+  <data name="Blame_BreadcrumbPrefix" xml:space="preserve"><value>追溯链路: {0}</value></data>
+  <data name="Blame_TooltipCommit" xml:space="preserve"><value>{0} · {1} · {2}
+{3}
+(点击查看此提交 Diff)</value></data>
+
+  <!-- 快搜浮层 -->
+  <data name="QuickOpen_Watermark" xml:space="preserve"><value>输入文件名，@符号名，或 #全局代码文本...</value></data>
+  <data name="QuickOpen_HintDefault" xml:space="preserve"><value>提示：直接输入搜文件 · @ 搜符号定义 · # 搜全局代码文本（Enter 跳转，Esc 关闭）</value></data>
+  <data name="QuickOpen_HintCandidates" xml:space="preserve"><value>「{1}」找到 {0} 处定义，请选择目标位置（Enter 跳转，Esc 取消）：</value></data>
+  <data name="QuickOpen_HintTextPrompt" xml:space="preserve"><value>提示：请在 # 后输入要全局搜索的代码文本...</value></data>
+  <data name="QuickOpen_HintTextSearching" xml:space="preserve"><value>正在全局搜索「{0}」...</value></data>
+  <data name="QuickOpen_HintTextEmpty" xml:space="preserve"><value>未在仓库中搜索到「{0}」</value></data>
+  <data name="QuickOpen_HintTextMatches" xml:space="preserve"><value>全局搜索「{0}」命中 {1} 处（Enter 跳转，Esc 关闭）</value></data>
+  <data name="QuickOpen_BadgeDef" xml:space="preserve"><value>定义</value></data>
+  <data name="QuickOpen_BadgeText" xml:space="preserve"><value>文本</value></data>
+  <data name="QuickOpen_BadgeSymbol" xml:space="preserve"><value>符号</value></data>
+  <data name="QuickOpen_BadgeFile" xml:space="preserve"><value>文件</value></data>
+
+  <!-- Review 批注弹窗与严重级别 -->
+  <data name="Comment_DialogTitle" xml:space="preserve"><value>添加 / 编辑 Review 批注</value></data>
+  <data name="Comment_StartLine" xml:space="preserve"><value>起始行</value></data>
+  <data name="Comment_EndLine" xml:space="preserve"><value>结束行</value></data>
+  <data name="Comment_Severity" xml:space="preserve"><value>严重级别</value></data>
+  <data name="Comment_SeverityBug" xml:space="preserve"><value>Bug</value></data>
+  <data name="Comment_SeveritySuggestion" xml:space="preserve"><value>建议</value></data>
+  <data name="Comment_SeverityQuestion" xml:space="preserve"><value>疑问</value></data>
+  <data name="Comment_SeverityNit" xml:space="preserve"><value>细节</value></data>
+  <data name="Comment_Body" xml:space="preserve"><value>批注内容</value></data>
+  <data name="Comment_BodyWatermark" xml:space="preserve"><value>输入审查意见（支持导出为 Markdown 与 AI 修复 Prompt）...</value></data>
+  <data name="Comment_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Comment_Save" xml:space="preserve"><value>保存批注</value></data>
+  <data name="Comment_SideLeft" xml:space="preserve"><value>旧版左侧</value></data>
+  <data name="Comment_SideRight" xml:space="preserve"><value>新版右侧</value></data>
+
+  <!-- 快捷键 -->
+  <data name="Keybinding_Unbound" xml:space="preserve"><value>未绑定</value></data>
+  <data name="Keybinding_PressNewShortcut" xml:space="preserve"><value>请按下新快捷键 (Esc取消 / Backspace清空)</value></data>
+  <data name="Keybinding_CatViewSwitch" xml:space="preserve"><value>视图切换</value></data>
+  <data name="Keybinding_CatDiff" xml:space="preserve"><value>Diff 对比</value></data>
+  <data name="Keybinding_CatNavigation" xml:space="preserve"><value>导航</value></data>
+  <data name="Keybinding_CatCodeView" xml:space="preserve"><value>代码查看</value></data>
+  <data name="Keybinding_CatWindowGit" xml:space="preserve"><value>窗口与 Git</value></data>
+  <data name="Keybinding_CmdViewSource" xml:space="preserve"><value>切换到「仅看源码」视图</value></data>
+  <data name="Keybinding_CmdViewDiff" xml:space="preserve"><value>切换到「源码对比」视图</value></data>
+  <data name="Keybinding_CmdViewBlame" xml:space="preserve"><value>切换到「Blame」视图</value></data>
+  <data name="Keybinding_CmdToggleDiffLayout" xml:space="preserve"><value>切换左右分栏 / 单栏内联对比</value></data>
+  <data name="Keybinding_CmdToggleWhitespace" xml:space="preserve"><value>切换忽略空白字符 (-w)</value></data>
+  <data name="Keybinding_CmdNextHunk" xml:space="preserve"><value>跳转到下一个 Diff 变更块</value></data>
+  <data name="Keybinding_CmdPrevHunk" xml:space="preserve"><value>跳转到上一个 Diff 变更块</value></data>
+  <data name="Keybinding_CmdJumpDiffToSource" xml:space="preserve"><value>从当前 Diff 行跳转到完整源码</value></data>
+  <data name="Keybinding_CmdNavigateBack" xml:space="preserve"><value>导航后退</value></data>
+  <data name="Keybinding_CmdNavigateForward" xml:space="preserve"><value>导航前进</value></data>
+  <data name="Keybinding_CmdFindInFile" xml:space="preserve"><value>页内查找代码</value></data>
+  <data name="Keybinding_CmdGoToDefinition" xml:space="preserve"><value>跳转到符号定义</value></data>
+  <data name="Keybinding_CmdAddReviewComment" xml:space="preserve"><value>添加行内 Review 批注</value></data>
+  <data name="Keybinding_CmdQuickOpen" xml:space="preserve"><value>全局快速搜索文件 / @符号</value></data>
+  <data name="Keybinding_CmdToggleSidebar" xml:space="preserve"><value>折叠 / 展开左侧边栏</value></data>
+  <data name="Keybinding_CmdRefreshRepo" xml:space="preserve"><value>刷新仓库状态</value></data>
+  <data name="Keybinding_CmdOpenSettings" xml:space="preserve"><value>打开设置（含快捷键）</value></data>
+  <data name="Keybinding_CmdCloseTab" xml:space="preserve"><value>关闭当前代码标签页</value></data>
+
+  <!-- 审查目标 -->
+  <data name="Target_WorkingTreeStaged" xml:space="preserve"><value>工作区（已暂存）</value></data>
+  <data name="Target_WorkingTreeUnstaged" xml:space="preserve"><value>工作区（未暂存）</value></data>
+  <data name="Target_CommitShort" xml:space="preserve"><value>提交 {0}</value></data>
+
+  <!-- 导出模板 -->
+  <data name="Export_MdTitle" xml:space="preserve"><value># Code Review 报告 — {0}</value></data>
+  <data name="Export_MdScope" xml:space="preserve"><value>- **审查范围**：{0}</value></data>
+  <data name="Export_MdGeneratedAt" xml:space="preserve"><value>- **生成时间**：{0}</value></data>
+  <data name="Export_MdTotalComments" xml:space="preserve"><value>- **批注总数**：{0}</value></data>
+  <data name="Export_MdNoComments" xml:space="preserve"><value>&gt; 当前审查范围暂无批注。</value></data>
+  <data name="Export_MdOldSideTag" xml:space="preserve"><value>（旧版）</value></data>
+  <data name="Export_PromptIntro" xml:space="preserve"><value>请根据以下在项目 **{0}**（分支 `{1}`，审查范围 `{2}`）中记录的 Code Review 意见，逐条检查并修复对应代码问题。</value></data>
+  <data name="Export_PromptRequirementsTitle" xml:space="preserve"><value>修复要求：</value></data>
+  <data name="Export_PromptReq1" xml:space="preserve"><value>1. 优先处理标记为 `[{0}]` 的问题，其次处理 `[{1}]`、`[{2}]` 与 `[{3}]`。</value></data>
+  <data name="Export_PromptReq2" xml:space="preserve"><value>2. 保持现有接口兼容与代码风格一致；对 `[{0}]` 项请评估是否存在潜在逻辑缺陷，若有请直接修正并简要说明。</value></data>
+  <data name="Export_PromptReq3" xml:space="preserve"><value>3. 修改完成后请验证相关构建与测试。</value></data>
+  <data name="Export_PromptListHeading" xml:space="preserve"><value>## 待处理 Review 清单</value></data>
+  <data name="Export_PromptEmpty" xml:space="preserve"><value>（当前暂无批注）</value></data>
+  <data name="Export_PromptOldSideNote" xml:space="preserve"><value>（参考旧版位置）</value></data>
+  <data name="Export_PromptCommentLabel" xml:space="preserve"><value>- **审查意见**：{0}</value></data>
+  <data name="Export_PromptSnippetLabel" xml:space="preserve"><value>- **对应代码片段**：</value></data>
+
+  <!-- Git 层 -->
+  <data name="Git_CommandFailed" xml:space="preserve"><value>Git 命令执行失败 (ExitCode={0}): {1}</value></data>
+  <data name="Git_ProcessStartFailed" xml:space="preserve"><value>无法启动 Git 进程: {0}</value></data>
+  <data name="Git_StatusFailed" xml:space="preserve"><value>获取工作区状态失败</value></data>
+  <data name="Git_LogFailed" xml:space="preserve"><value>获取提交历史失败</value></data>
+  <data name="Git_CommitFilesFailed" xml:space="preserve"><value>读取提交 {0} 变更文件失败</value></data>
+  <data name="Git_FileDiffFailed" xml:space="preserve"><value>获取 {0} Diff 失败</value></data>
+  <data name="Git_BlameFailed" xml:space="preserve"><value>获取 {0} Blame 失败</value></data>
+  <data name="Git_StageFileFailed" xml:space="preserve"><value>暂存 {0} 失败</value></data>
+  <data name="Git_UnstageFileFailed" xml:space="preserve"><value>取消暂存 {0} 失败</value></data>
+  <data name="Git_DiscardFileFailed" xml:space="preserve"><value>丢弃 {0} 更改失败</value></data>
+  <data name="Git_StageHunkFailed" xml:space="preserve"><value>暂存 Hunk 失败</value></data>
+  <data name="Git_UnstageHunkFailed" xml:space="preserve"><value>取消暂存 Hunk 失败</value></data>
+  <data name="Git_DiscardHunkFailed" xml:space="preserve"><value>丢弃 Hunk 更改失败</value></data>
+  <data name="Git_CommitMessageEmpty" xml:space="preserve"><value>提交说明不能为空。</value></data>
+  <data name="Git_CommitFailed" xml:space="preserve"><value>执行 Commit 失败</value></data>
+  <data name="Git_SearchTextFailed" xml:space="preserve"><value>全局搜索仓库文本失败</value></data>
+  <data name="Git_BinaryPreviewUnavailable" xml:space="preserve"><value>[二进制文件无法以文本预览]</value></data>
+  <data name="Git_TargetFilesFailed" xml:space="preserve"><value>读取目标差异文件失败: {0}</value></data>
+  <data name="Git_BranchesFailed" xml:space="preserve"><value>读取分支列表失败</value></data>
+  <data name="Git_BranchNameEmpty" xml:space="preserve"><value>分支名称不能为空</value></data>
+  <data name="Git_SwitchBranchFailed" xml:space="preserve"><value>切换分支 {0} 失败</value></data>
+  <data name="Git_StashesFailed" xml:space="preserve"><value>读取 Stash 列表失败</value></data>
+  <data name="Git_CreateStashFailed" xml:space="preserve"><value>保存工作区到 Stash 失败</value></data>
+  <data name="Git_ApplyStashFailed" xml:space="preserve"><value>应用 {0} 失败</value></data>
+  <data name="Git_PopStashFailed" xml:space="preserve"><value>弹出 {0} 失败</value></data>
+  <data name="Git_DropStashFailed" xml:space="preserve"><value>删除 {0} 失败</value></data>
+  <data name="Git_SubmoduleNone" xml:space="preserve"><value>无</value></data>
+  <data name="Git_SubmoduleAdded" xml:space="preserve"><value>新增子模块 @ {0}</value></data>
+  <data name="Git_SubmoduleRemoved" xml:space="preserve"><value>移除子模块 (原 {0})</value></data>
+  <data name="Git_SubmoduleDirtyOnly" xml:space="preserve"><value>子模块 {0} 存在未提交修改 (-dirty)</value></data>
+  <data name="Git_SubmoduleChanged" xml:space="preserve"><value>子模块提交变更: {0} -&gt; {1}</value></data>
+  <data name="Git_SubmoduleChangedDirtySuffix" xml:space="preserve"><value> (含未提交修改)</value></data>
+  <data name="Git_SubmoduleNotInitializedSuffix" xml:space="preserve"><value>（本地未初始化子模块，无法展开内部提交）</value></data>
+  <data name="Git_UnsupportedReviewTarget" xml:space="preserve"><value>无法为审查目标解析修订范围: {0}</value></data>
+
+  <!-- 符号引擎 -->
+  <data name="Symbol_EngineLspStandby" xml:space="preserve"><value>Tree-sitter (LSP 待命)</value></data>
+  <data name="Symbol_EngineDisabled" xml:space="preserve"><value>禁用</value></data>
+  <data name="Lsp_ProcessStartFailed" xml:space="preserve"><value>无法启动 LSP 进程: {0}</value></data>
+  <data name="Lsp_JumpPreview" xml:space="preserve"><value>LSP 跳转: {0}:{1}</value></data>
+  <data name="Lsp_ConnectionClosed" xml:space="preserve"><value>LSP 连接已关闭</value></data>
+  <data name="Lsp_ErrorFallback" xml:space="preserve"><value>LSP 返回错误</value></data>
+
+  <!-- 相对时间 -->
+  <data name="Time_JustNow" xml:space="preserve"><value>刚刚</value></data>
+  <data name="Time_MinutesAgo" xml:space="preserve"><value>{0}分钟前</value></data>
+  <data name="Time_HoursAgo" xml:space="preserve"><value>{0}小时前</value></data>
+  <data name="Time_DaysAgo" xml:space="preserve"><value>{0}天前</value></data>
+  <data name="Time_MonthsAgo" xml:space="preserve"><value>{0}月前</value></data>
+
+  <!-- 错误 -->
+  <data name="Error_UnknownCommandId" xml:space="preserve"><value>未知命令 ID: {0}</value></data>
+  <data name="Error_MainWindowRequiresDI" xml:space="preserve"><value>请使用带依赖注入的构造函数创建 MainWindow。</value></data>
+</root>

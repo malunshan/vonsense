@@ -40,7 +40,8 @@ public sealed record AppSettings(
     DiffLayoutMode DefaultDiffLayout,
     string CustomGitPath,
     DiffColorPaletteConfig? DiffColors = null,
-    LspSettings? Lsp = null)
+    LspSettings? Lsp = null,
+    AppLanguageMode Language = AppLanguageMode.System)
 {
     public DiffColorPaletteConfig EffectiveDiffColors => DiffColors ?? DiffColorPaletteConfig.DefaultSoft;
 
@@ -53,7 +54,8 @@ public sealed record AppSettings(
         DefaultDiffLayout: DiffLayoutMode.Split,
         CustomGitPath: string.Empty,
         DiffColors: DiffColorPaletteConfig.DefaultSoft,
-        Lsp: LspSettings.Default);
+        Lsp: LspSettings.Default,
+        Language: AppLanguageMode.System);
 }
 
 public enum DiffColorPreset

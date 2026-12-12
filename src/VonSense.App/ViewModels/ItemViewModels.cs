@@ -1,6 +1,7 @@
 using System.Windows.Input;
 using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.App.ViewModels;
@@ -32,7 +33,14 @@ public sealed partial class FileChangeItemViewModel : ObservableObject
     public bool IsStaged => Model.IsStaged;
     public bool CanDiscard => !Model.IsStaged;
     public string PrimaryActionLabel => Model.IsStaged ? "−" : "+";
-    public string PrimaryActionTip => Model.IsStaged ? "取消暂存" : "暂存文件";
+    public string PrimaryActionTip => Model.IsStaged
+        ? AppLocalization.GetString("Main_FileUnstageTip")
+        : AppLocalization.GetString("Main_FileStageTip");
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(PrimaryActionTip));
+    }
 
     [ObservableProperty]
     private bool _isReviewed;
@@ -75,26 +83,21 @@ public sealed partial class FileChangeItemViewModel : ObservableObject
     public ICommand? DiscardCommand { get; }
 }
 
-public sealed class CommitItemViewModel(GitCommit model)
+public sealed class CommitItemViewModel(GitCommit model) : ObservableObject
 {
     public GitCommit Model { get; } = model;
     public string Sha => Model.Sha;
     public string ShortSha => Model.ShortSha;
     public string Subject => Model.Subject;
     public string AuthorName => Model.AuthorName;
-    public string RelativeDate => FormatRelative(Model.AuthorDate);
+    public string RelativeDate => AppLocalization.FormatRelativeTime(Model.AuthorDate);
     public string DecorationsText => Model.Decorations.Count > 0 ? string.Join(", ", Model.Decorations) : string.Empty;
     public bool HasDecorations => Model.Decorations.Count > 0;
     public Thickness LaneMargin => new(Math.Min(4, Model.GraphColumn) * 12.0, 0, 0, 0);
 
-    private static string FormatRelative(DateTimeOffset dt)
+    public void RefreshLocalization()
     {
-        var span = DateTimeOffset.Now - dt;
-        if (span.TotalMinutes < 1) return "刚刚";
-        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes}分钟前";
-        if (span.TotalDays < 1) return $"{(int)span.TotalHours}小时前";
-        if (span.TotalDays < 30) return $"{(int)span.TotalDays}天前";
-        return dt.LocalDateTime.ToString("yyyy-MM-dd");
+        OnPropertyChanged(nameof(RelativeDate));
     }
 }
 
@@ -141,7 +144,7 @@ public sealed partial class KeybindingRowViewModel : ObservableObject
     }
 }
 
-public sealed class ReviewCommentItemViewModel(ReviewComment model)
+public sealed class ReviewCommentItemViewModel(ReviewComment model) : ObservableObject
 {
     public ReviewComment Model { get; } = model;
     public string Id => Model.Id;
@@ -152,14 +155,12 @@ public sealed class ReviewCommentItemViewModel(ReviewComment model)
         ? $"L{Model.StartLine}"
         : $"L{Model.StartLine}-L{Model.EndLine}";
 
-    public string SeverityLabel => Model.Severity switch
+    public string SeverityLabel => AppLocalization.FormatSeverity(Model.Severity);
+
+    public void RefreshLocalization()
     {
-        ReviewSeverity.Bug => "Bug",
-        ReviewSeverity.Suggestion => "建议",
-        ReviewSeverity.Question => "疑问",
-        ReviewSeverity.Nit => "细节",
-        _ => "建议"
-    };
+        OnPropertyChanged(nameof(SeverityLabel));
+    }
 
     public Avalonia.Media.IBrush SeverityBrush => Model.Severity switch
     {

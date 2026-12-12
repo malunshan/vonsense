@@ -3,6 +3,7 @@
         xmlns:vm="clr-namespace:VonSense.App.ViewModels"
         xmlns:core="clr-namespace:VonSense.Core.Models;assembly=VonSense.Core"
         xmlns:controls="clr-namespace:VonSense.App.Controls"
+        xmlns:loc="clr-namespace:VonSense.App.Localization"
         x:Class="VonSense.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding RepoDisplayName, StringFormat='VonSense — {0}'}"
@@ -46,10 +47,10 @@
                      Margin="2,0,8,0"
                      Text="VonSense" />
           <Button Classes="pill"
-                  Content="打开仓库"
+                  Content="{loc:Tr Main_OpenRepo}"
                   Command="{Binding BrowseAndOpenRepositoryCommand}" />
           <Button Classes="subtle"
-                  Content="最近 ▾"
+                  Content="{loc:Tr Main_Recent}"
                   IsVisible="{Binding HasRecentRepos}">
             <Button.Flyout>
               <Flyout Placement="BottomEdgeAlignedLeft">
@@ -88,7 +89,7 @@
             <Button.Flyout>
               <Flyout Placement="BottomEdgeAlignedLeft">
                 <StackPanel Spacing="6" MinWidth="220" MaxHeight="360">
-                  <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="切换本地分支 (git switch)" />
+                  <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_SwitchBranchHeader}" />
                   <ScrollViewer MaxHeight="300">
                     <ItemsControl ItemsSource="{Binding LocalBranches}">
                       <ItemsControl.ItemTemplate>
@@ -131,22 +132,22 @@
             <Button Classes="subtle"
                     Classes.primary="{Binding IsWorkingTreeMode}"
                     Padding="12,4"
-                    Content="工作区"
+                    Content="{loc:Tr Main_ModeWorkingTree}"
                     Command="{Binding SwitchToWorkingTreeCommand}" />
             <Button Classes="subtle"
                     Classes.primary="{Binding IsHistoryLogMode}"
                     Padding="12,4"
-                    Content="提交历史 Log"
+                    Content="{loc:Tr Main_ModeHistoryLog}"
                     Command="{Binding SwitchToHistoryLogCommand}" />
             <Button Classes="subtle"
                     Classes.primary="{Binding IsBranchCompareMode}"
                     Padding="12,4"
-                    Content="分支对比"
+                    Content="{loc:Tr Main_ModeBranchCompare}"
                     Command="{Binding SwitchToBranchCompareCommand}" />
             <Button Classes="subtle"
                     Classes.primary="{Binding IsStashMode}"
                     Padding="12,4"
-                    Content="Stash"
+                    Content="{loc:Tr Main_ModeStash}"
                     Command="{Binding SwitchToStashCommand}" />
           </StackPanel>
         </Border>
@@ -156,7 +157,7 @@
           <Button x:Name="QuickOpenBtn"
                   Classes="subtle"
                   IsVisible="{Binding HasRepo}"
-                  Content="🔍 快搜"
+                  Content="{loc:Tr Main_QuickOpenBtn}"
                   Command="{Binding OpenQuickOpenCommand}" />
           <Button Classes="subtle"
                   Classes.primary="{Binding IsCommentsDrawerVisible}"
@@ -165,19 +166,19 @@
                   Command="{Binding ToggleCommentsDrawerCommand}" />
           <Button Classes="subtle"
                   IsVisible="{Binding HasRepo}"
-                  Content="导出 Review ▾">
+                  Content="{loc:Tr Main_ExportReviewBtn}">
             <Button.Flyout>
               <Flyout Placement="BottomEdgeAlignedRight">
-                <StackPanel Spacing="4" Width="210">
+                <StackPanel Spacing="4" MinWidth="220">
                   <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="复制 Markdown 报告" Command="{Binding ExportMarkdownCopyCommand}" />
+                          Content="{loc:Tr Main_ExportCopyMarkdown}" Command="{Binding ExportMarkdownCopyCommand}" />
                   <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="保存 Markdown 报告 (.md)" Command="{Binding ExportMarkdownSaveCommand}" />
+                          Content="{loc:Tr Main_ExportSaveMarkdown}" Command="{Binding ExportMarkdownSaveCommand}" />
                   <Separator />
                   <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="复制 AI 修复 Prompt" Command="{Binding ExportAiPromptCopyCommand}" />
+                          Content="{loc:Tr Main_ExportCopyAiPrompt}" Command="{Binding ExportAiPromptCopyCommand}" />
                   <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="保存 AI 修复 Prompt (.md)" Command="{Binding ExportAiPromptSaveCommand}" />
+                          Content="{loc:Tr Main_ExportSaveAiPrompt}" Command="{Binding ExportAiPromptSaveCommand}" />
                 </StackPanel>
               </Flyout>
             </Button.Flyout>
@@ -185,15 +186,15 @@
           <Button x:Name="RefreshBtn"
                   Classes="subtle"
                   IsVisible="{Binding HasRepo}"
-                  Content="⟳ 刷新"
+                  Content="{loc:Tr Main_RefreshBtn}"
                   Command="{Binding RefreshAllCommand}" />
           <Button Classes="subtle"
                   Content="☀/🌙"
-                  ToolTip.Tip="切换暗/亮主题"
+                  ToolTip.Tip="{loc:Tr Main_ToggleThemeTip}"
                   Command="{Binding ToggleThemeCommand}" />
           <Button x:Name="SettingsBtn"
                   Classes="pill"
-                  Content="⚙ 设置 / 快捷键"
+                  Content="{loc:Tr Main_SettingsBtn}"
                   Command="{Binding OpenSettingsCommand}" />
         </StackPanel>
       </Grid>
@@ -252,8 +253,8 @@
                 Classes="subtle"
                 VerticalAlignment="Center"
                 Padding="8,2"
-                ToolTip.Tip="在新标签页打开仓库"
-                Content="+ 仓库"
+                ToolTip.Tip="{loc:Tr Main_NewRepoTabTip}"
+                Content="{loc:Tr Main_AddRepoTab}"
                 Command="{Binding BrowseAndOpenRepositoryCommand}" />
       </Grid>
     </Border>
@@ -272,8 +273,9 @@
           <StackPanel Spacing="4">
             <TextBlock FontSize="24" FontWeight="Bold" Text="VonSense" />
             <TextBlock FontSize="13"
+                       TextWrapping="Wrap"
                        Foreground="{DynamicResource FgSecondary}"
-                       Text="跨平台原生 Git 代码审查工具 — 工作区 Diff · Log 追溯 · 源码/对比/Blame 瞬切" />
+                       Text="{loc:Tr Main_WelcomeSubtitle}" />
           </StackPanel>
 
           <Button Classes="primary"
@@ -281,14 +283,14 @@
                   HorizontalContentAlignment="Center"
                   Padding="0,9"
                   FontSize="14"
-                  Content="打开本地 Git 仓库..."
+                  Content="{loc:Tr Main_OpenLocalGitRepo}"
                   Command="{Binding BrowseAndOpenRepositoryCommand}" />
 
           <StackPanel Spacing="6" IsVisible="{Binding HasRecentRepos}">
             <TextBlock FontSize="12"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource FgMuted}"
-                       Text="最近打开的仓库" />
+                       Text="{loc:Tr Main_RecentRepositories}" />
             <ItemsControl ItemsSource="{Binding RecentRepos}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="core:RecentRepoItem">
@@ -355,7 +357,7 @@
                                     MinHeight="0"
                                     Padding="0"
                                     Margin="0,0,2,0"
-                                    ToolTip.Tip="标记已审查" />
+                                    ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                           <TextBlock Grid.Column="1"
                                      FontFamily="Consolas, monospace"
                                      FontSize="12"
@@ -414,7 +416,7 @@
                                     MinHeight="0"
                                     Padding="0"
                                     Margin="0,0,2,0"
-                                    ToolTip.Tip="标记已审查" />
+                                    ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                           <TextBlock Grid.Column="1"
                                      FontFamily="Consolas, monospace"
                                      FontSize="12"
@@ -450,7 +452,7 @@
                                   Padding="5,1"
                                   FontSize="11"
                                   Foreground="{DynamicResource DangerBrush}"
-                                  ToolTip.Tip="丢弃工作区更改"
+                                  ToolTip.Tip="{loc:Tr Main_DiscardWorkingChangesTip}"
                                   Content="✕"
                                   Command="{Binding DiscardCommand}"
                                   CommandParameter="{Binding}" />
@@ -474,24 +476,24 @@
                         HorizontalContentAlignment="Left"
                         Padding="4,2"
                         Command="{Binding ToggleCommitDrawerCommand}">
-                  <TextBlock FontSize="12" FontWeight="SemiBold" Text="▾ 提交更改 (Commit)" />
+                  <TextBlock FontSize="12" FontWeight="SemiBold" Text="{loc:Tr Main_CommitDrawerHeader}" />
                 </Button>
                 <StackPanel Spacing="6" IsVisible="{Binding IsCommitDrawerExpanded}">
                   <TextBox Height="66"
                            AcceptsReturn="True"
                            TextWrapping="Wrap"
-                           Watermark="输入提交说明..."
+                           Watermark="{loc:Tr Main_CommitMessageWatermark}"
                            Text="{Binding CommitMessage}" />
                   <Grid ColumnDefinitions="Auto,*">
                     <CheckBox Grid.Column="0"
                               FontSize="12"
-                              Content="Amend"
+                              Content="{loc:Tr Main_Amend}"
                               IsChecked="{Binding IsAmend}" />
                     <Button Grid.Column="1"
                             Classes="primary"
                             HorizontalAlignment="Right"
                             IsEnabled="{Binding CanCommit}"
-                            Content="提交 Commit"
+                            Content="{loc:Tr Main_CommitBtn}"
                             Command="{Binding CommitCommand}" />
                   </Grid>
                 </StackPanel>
@@ -503,19 +505,20 @@
           <Grid IsVisible="{Binding IsHistoryLogMode}" RowDefinitions="Auto,Auto,*,Auto,220">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,8,8,2" ColumnSpacing="4">
               <TextBox Grid.Column="0"
-                       Watermark="搜索提交信息..."
+                       Watermark="{loc:Tr Main_SearchCommitsWatermark}"
                        Text="{Binding LogSearchQuery}"
                        KeyDown="OnLogSearchKeyDown" />
               <Button Grid.Column="1"
                       Classes="pill"
-                      Content="搜"
+                      Content="{loc:Tr Main_SearchBtn}"
                       Command="{Binding LoadLogCommand}" />
             </Grid>
             <TextBlock Grid.Row="1"
                        Margin="10,0,8,4"
                        FontSize="10.5"
+                       TextWrapping="Wrap"
                        Foreground="{DynamicResource FgMuted}"
-                       Text="提示：按住 Ctrl / Shift 多选提交可查看聚合范围 Diff" />
+                       Text="{loc:Tr Main_MultiCommitHint}" />
 
             <ListBox x:Name="CommitsListBox"
                      Grid.Row="2"
@@ -594,7 +597,7 @@
                                 MinHeight="0"
                                 Padding="0"
                                 Margin="0,0,2,0"
-                                ToolTip.Tip="标记已审查" />
+                                ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                       <TextBlock Grid.Column="1"
                                  FontFamily="Consolas, monospace"
                                  FontSize="12"
@@ -620,7 +623,7 @@
           <Grid IsVisible="{Binding IsBranchCompareMode}" RowDefinitions="Auto,*">
             <StackPanel Grid.Row="0" Margin="8" Spacing="8">
               <StackPanel Spacing="3">
-                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="基准分支 (Base / Left)" />
+                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_CompareBaseBranch}" />
                 <ComboBox HorizontalAlignment="Stretch"
                           ItemsSource="{Binding AllBranches}"
                           SelectedItem="{Binding CompareBaseBranch}">
@@ -633,7 +636,7 @@
               </StackPanel>
 
               <StackPanel Spacing="3">
-                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="对比目标分支 (Target / Right)" />
+                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_CompareTargetBranch}" />
                 <ComboBox HorizontalAlignment="Stretch"
                           ItemsSource="{Binding AllBranches}"
                           SelectedItem="{Binding CompareTargetBranch}">
@@ -647,12 +650,12 @@
 
               <CheckBox FontSize="12"
                         IsChecked="{Binding CompareThreeDot}"
-                        Content="使用 Merge-Base 三点对比 (...)" />
+                        Content="{loc:Tr Main_CompareThreeDot}" />
 
               <Button Classes="primary"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center"
-                      Content="生成分支差异对比"
+                      Content="{loc:Tr Main_CompareRunBtn}"
                       Command="{Binding RunBranchCompareCommand}" />
 
               <Grid ColumnDefinitions="*,Auto">
@@ -660,7 +663,7 @@
                            FontSize="11"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource FgSecondary}"
-                           Text="{Binding CompareFiles.Count, StringFormat='差异文件 ({0})'}" />
+                           Text="{Binding CompareFilesHeader}" />
                 <TextBlock Grid.Column="1"
                            FontSize="11"
                            FontWeight="SemiBold"
@@ -684,7 +687,7 @@
                               MinHeight="0"
                               Padding="0"
                               Margin="0,0,2,0"
-                              ToolTip.Tip="标记已审查" />
+                              ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                     <TextBlock Grid.Column="1"
                                FontFamily="Consolas, monospace"
                                FontSize="12"
@@ -708,16 +711,16 @@
           <!-- Stash 管理边栏 -->
           <Grid IsVisible="{Binding IsStashMode}" RowDefinitions="Auto,*,Auto,220">
             <StackPanel Grid.Row="0" Margin="8" Spacing="6">
-              <TextBox Watermark="Stash 备注信息（可选）..." Text="{Binding NewStashMessage}" />
+              <TextBox Watermark="{loc:Tr Main_StashMessageWatermark}" Text="{Binding NewStashMessage}" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <CheckBox Grid.Column="0"
                           FontSize="11.5"
-                          Content="含未跟踪 (-u)"
+                          Content="{loc:Tr Main_StashIncludeUntracked}"
                           IsChecked="{Binding StashIncludeUntracked}" />
                 <Button Grid.Column="1"
                         Classes="primary"
                         Padding="10,4"
-                        Content="保存 Stash"
+                        Content="{loc:Tr Main_StashSaveBtn}"
                         Command="{Binding CreateStashCommand}" />
               </Grid>
             </StackPanel>
@@ -754,20 +757,20 @@
                       <Button Classes="pill"
                               FontSize="10.5"
                               Padding="6,1"
-                              Content="Apply"
+                              Content="{loc:Tr Main_StashApplyBtn}"
                               Command="{Binding ApplyCommand}"
                               CommandParameter="{Binding}" />
                       <Button Classes="pill"
                               FontSize="10.5"
                               Padding="6,1"
-                              Content="Pop"
+                              Content="{loc:Tr Main_StashPopBtn}"
                               Command="{Binding PopCommand}"
                               CommandParameter="{Binding}" />
                       <Button Classes="subtle"
                               FontSize="10.5"
                               Padding="6,1"
                               Foreground="{DynamicResource DangerBrush}"
-                              Content="Drop"
+                              Content="{loc:Tr Main_StashDropBtn}"
                               Command="{Binding DropCommand}"
                               CommandParameter="{Binding}" />
                     </StackPanel>
@@ -784,7 +787,7 @@
                            FontSize="11"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource FgSecondary}"
-                           Text="Stash 内含文件（含未跟踪）" />
+                           Text="{loc:Tr Main_StashFilesHeader}" />
                 <TextBlock Grid.Column="1"
                            FontSize="11"
                            FontWeight="SemiBold"
@@ -806,7 +809,7 @@
                                 MinHeight="0"
                                 Padding="0"
                                 Margin="0,0,2,0"
-                                ToolTip.Tip="标记已审查" />
+                                ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                       <TextBlock Grid.Column="1"
                                  FontFamily="Consolas, monospace"
                                  FontSize="12"
@@ -917,7 +920,7 @@
                       Padding="6,1">
                 <TextBlock FontSize="11"
                            Foreground="{DynamicResource FgSecondary}"
-                           Text="{Binding ActiveTab.Target.DisplayTitle}" />
+                           Text="{Binding ActiveTab.TargetDisplayTitle}" />
               </Border>
             </StackPanel>
 
@@ -935,21 +938,21 @@
                         Classes.primary="{Binding IsSourceView}"
                         Padding="12,3"
                         FontSize="12"
-                        Content="源码"
+                        Content="{loc:Tr Main_ViewSourceBtn}"
                         Command="{Binding SetViewSourceCommand}" />
                 <Button x:Name="DiffViewBtn"
                         Classes="subtle"
                         Classes.primary="{Binding IsDiffView}"
                         Padding="12,3"
                         FontSize="12"
-                        Content="对比"
+                        Content="{loc:Tr Main_ViewDiffBtn}"
                         Command="{Binding SetViewDiffCommand}" />
                 <Button x:Name="BlameViewBtn"
                         Classes="subtle"
                         Classes.primary="{Binding IsBlameView}"
                         Padding="12,3"
                         FontSize="12"
-                        Content="Blame"
+                        Content="{loc:Tr Main_ViewBlameBtn}"
                         Command="{Binding SetViewBlameCommand}" />
               </StackPanel>
             </Border>
@@ -964,28 +967,28 @@
               <Button Classes="pill"
                       FontSize="11.5"
                       Padding="8,2"
-                      Content="分栏/单栏"
+                      Content="{loc:Tr Main_ToggleDiffLayoutBtn}"
                       Command="{Binding ToggleDiffLayoutCommand}" />
               <Button Classes="pill"
                       Classes.primary="{Binding IgnoreWhitespace}"
                       FontSize="11.5"
                       Padding="8,2"
-                      Content="-w 忽略空白"
+                      Content="{loc:Tr Main_IgnoreWhitespaceBtn}"
                       Command="{Binding ToggleWhitespaceCommand}" />
               <Button Classes="subtle"
                       FontSize="11.5"
                       Padding="6,2"
-                      Content="↑ 块"
+                      Content="{loc:Tr Main_PrevHunkBtn}"
                       Command="{Binding JumpToPrevHunkCommand}" />
               <Button Classes="subtle"
                       FontSize="11.5"
                       Padding="6,2"
-                      Content="↓ 块"
+                      Content="{loc:Tr Main_NextHunkBtn}"
                       Command="{Binding JumpToNextHunkCommand}" />
               <Button Classes="pill"
                       FontSize="11.5"
                       Padding="8,2"
-                      Content="跳转源码"
+                      Content="{loc:Tr Main_JumpToSourceBtn}"
                       Command="{Binding JumpDiffToSourceCommand}" />
             </StackPanel>
           </Grid>
@@ -1005,7 +1008,7 @@
                        VerticalAlignment="Center"
                        FontSize="14"
                        Foreground="{DynamicResource FgMuted}"
-                       Text="从左侧选择变更文件或历史提交开始 Review" />
+                       Text="{loc:Tr Main_EmptyTabHint}" />
           </Grid>
 
           <!-- 右侧 Review 批注总览抽屉 -->
@@ -1026,7 +1029,7 @@
                              Text="{Binding CommentsHeader}" />
                   <Button Grid.Column="1" Classes="pill" FontSize="11" Padding="8,2"
                           IsVisible="{Binding HasActiveTab}"
-                          Content="+ 添加批注"
+                          Content="{loc:Tr Main_AddCommentBtn}"
                           Command="{Binding AddReviewCommentOnCurrentViewCommand}" />
                 </Grid>
               </Border>
@@ -1051,8 +1054,8 @@
                         <TextBlock FontSize="12" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource FgPrimary}" Text="{Binding Body}" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
-                          <Button Classes="subtle" FontSize="11" Padding="6,1" Content="编辑" Click="OnDrawerEditCommentClick" />
-                          <Button Classes="subtle" FontSize="11" Padding="6,1" Foreground="{DynamicResource DangerBrush}" Content="删除" Click="OnDrawerDeleteCommentClick" />
+                          <Button Classes="subtle" FontSize="11" Padding="6,1" Content="{loc:Tr Main_EditBtn}" Click="OnDrawerEditCommentClick" />
+                          <Button Classes="subtle" FontSize="11" Padding="6,1" Foreground="{DynamicResource DangerBrush}" Content="{loc:Tr Main_DeleteBtn}" Click="OnDrawerDeleteCommentClick" />
                         </StackPanel>
                       </StackPanel>
                     </Border>
@@ -1078,7 +1081,7 @@
                    FontSize="11.5"
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource AccentBrush}"
-                   Text="{Binding CurrentBranch, StringFormat='分支: {0}'}" />
+                   Text="{Binding StatusBranchText}" />
         <TextBlock Grid.Column="1"
                    IsVisible="{Binding BranchAheadBehind, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                    Margin="8,0,0,0"

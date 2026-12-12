@@ -45,7 +45,18 @@ public sealed partial class CodeTabViewModel : ObservableObject
 
     public string Title => File.DisplayName;
     public string FullPath => File.Path;
+    public string TargetDisplayTitle => Target.DisplayTitle;
     public FontStyle TabFontStyle => IsPreview ? FontStyle.Italic : FontStyle.Normal;
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(TargetDisplayTitle));
+    }
+
+    partial void OnTargetChanged(ReviewTarget value)
+    {
+        OnPropertyChanged(nameof(TargetDisplayTitle));
+    }
 
     partial void OnFileChanged(FileChangeItem value)
     {

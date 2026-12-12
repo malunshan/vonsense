@@ -20,6 +20,13 @@ public enum AppThemeMode
     Light
 }
 
+public enum AppLanguageMode
+{
+    System,
+    ZhCn,
+    EnUs
+}
+
 public sealed record NavigationLocation(
     ReviewTarget Target,
     string FilePath,

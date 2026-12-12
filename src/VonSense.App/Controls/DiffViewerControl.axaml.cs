@@ -7,6 +7,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using VonSense.App.Services;
 using VonSense.Core.Helpers;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.App.Controls;
@@ -40,6 +41,7 @@ public partial class DiffViewerControl : UserControl
     private DiffSelectionRange? _selection;
     private bool _isDraggingSelection;
     private (int RowIndex, int CharOffset, DiffSide Side)? _lastCaretLocation;
+    private SubmoduleDiffSummary? _submoduleSummary;
 
     public static readonly StyledProperty<FontFamily> CodeFontFamilyProperty =
         AvaloniaProperty.Register<DiffViewerControl, FontFamily>(
@@ -130,6 +132,7 @@ public partial class DiffViewerControl : UserControl
 
     public void SetSubmoduleSummary(SubmoduleDiffSummary? summary)
     {
+        _submoduleSummary = summary;
         if (summary is null)
         {
             SubmoduleBanner.IsVisible = false;
@@ -140,7 +143,7 @@ public partial class DiffViewerControl : UserControl
         }
 
         SubmoduleBanner.IsVisible = true;
-        SubmoduleSummaryText.Text = summary.SummaryText;
+        SubmoduleSummaryText.Text = summary.GetLocalizedSummaryText();
         if (summary.Commits is { Count: > 0 })
         {
             SubmoduleCommitsText.Text = string.Join('\n', summary.Commits);
@@ -379,7 +382,7 @@ public partial class DiffViewerControl : UserControl
 
         if (_fileDiff is null)
         {
-            InfoOverlayText.Text = "从左侧选择文件开始审查";
+            InfoOverlayText.Text = AppLocalization.GetString("Diff_InfoSelectFile");
             InfoOverlay.IsVisible = true;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
@@ -388,7 +391,7 @@ public partial class DiffViewerControl : UserControl
 
         if (_fileDiff.IsBinary)
         {
-            InfoOverlayText.Text = $"二进制文件（{_fileDiff.FilePath}），暂不支持文本 Diff 对比";
+            InfoOverlayText.Text = AppLocalization.Format("Diff_InfoBinaryFile", _fileDiff.FilePath);
             InfoOverlay.IsVisible = true;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
@@ -397,7 +400,7 @@ public partial class DiffViewerControl : UserControl
 
         if (_fileDiff.Hunks.Count == 0)
         {
-            InfoOverlayText.Text = "该文件在此视图下无文本差异（或仅存在权限 / 空行变更）";
+            InfoOverlayText.Text = AppLocalization.GetString("Diff_InfoNoTextChanges");
             InfoOverlay.IsVisible = true;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
@@ -511,7 +514,11 @@ public partial class DiffViewerControl : UserControl
 
         if (gap.Remaining > 0)
         {
-            rows.Add(new DiffExpandGapRow(gapIndex, gap.Remaining, gap.Remaining > 20));
+            rows.Add(new DiffExpandGapRow(
+                gapIndex,
+                gap.Remaining,
+                gap.Remaining > 20,
+                AppLocalization.Format("Diff_ExpandAllLines", gap.Remaining)));
         }
 
         var tailStartOffset = gap.TotalCount - gap.TailExpanded;
@@ -639,14 +646,7 @@ public partial class DiffViewerControl : UserControl
 
     private DiffInlineCommentRow CreateInlineCommentRow(ReviewComment c, DiffPalette palette)
     {
-        var label = c.Severity switch
-        {
-            ReviewSeverity.Bug => "Bug",
-            ReviewSeverity.Suggestion => "建议",
-            ReviewSeverity.Question => "疑问",
-            ReviewSeverity.Nit => "细节",
-            _ => "建议"
-        };
+        var label = AppLocalization.FormatSeverity(c.Severity);
 
         var brush = c.Severity switch
         {
@@ -660,7 +660,7 @@ public partial class DiffViewerControl : UserControl
         var range = c.StartLine == c.EndLine ? $"L{c.StartLine}" : $"L{c.StartLine}-L{c.EndLine}";
         if (c.Side == DiffSide.Left)
         {
-            range += " (旧版)";
+            range += AppLocalization.GetString("Diff_OldSideSuffix");
         }
 
         return new DiffInlineCommentRow(c, label, brush, range);
@@ -1268,4 +1268,27 @@ public partial class DiffViewerControl : UserControl
         IBrush AccentFg,
         IBrush WarningFg,
         IBrush DangerFg);
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        AppLocalization.LanguageChanged -= OnLanguageChanged;
+        AppLocalization.LanguageChanged += OnLanguageChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        AppLocalization.LanguageChanged -= OnLanguageChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (_submoduleSummary is not null)
+        {
+            SubmoduleSummaryText.Text = _submoduleSummary.GetLocalizedSummaryText();
+        }
+
+        RebuildRows();
+    }
 }

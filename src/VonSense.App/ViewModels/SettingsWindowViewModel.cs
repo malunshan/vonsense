@@ -3,23 +3,44 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.App.ViewModels;
+
+public sealed record LanguageOption(AppLanguageMode Mode, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
+public sealed record ThemeOption(AppThemeMode Theme, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
+public sealed record DiffLayoutOption(DiffLayoutMode Layout, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
 
 public sealed record DiffPresetOption(DiffColorPreset Preset, string DisplayName)
 {
     public override string ToString() => DisplayName;
 }
 
-public sealed partial class SettingsWindowViewModel : ObservableObject
+public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposable
 {
     private readonly IKeybindingService _keybindingService;
     private readonly IAppStorage _storage;
     private readonly Action<AppSettings> _applySettingsCallback;
 
+    private AppSettings _lastSavedSettings;
     private KeybindingRowViewModel? _pendingConflictRow;
     private string? _pendingConflictGesture;
+    private Func<string> _statusFactory = () => string.Empty;
+    private Func<string>? _conflictMessageFactory;
+    private bool _suppressPresetSync;
+    private bool _suppressOptionSync;
 
     [ObservableProperty]
     private string _keybindingSearchQuery = string.Empty;
@@ -31,7 +52,13 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     private string _conflictMessage = string.Empty;
 
     [ObservableProperty]
-    private AppThemeMode _selectedTheme;
+    private LanguageOption _selectedLanguageOption = null!;
+
+    [ObservableProperty]
+    private ThemeOption _selectedThemeOption = null!;
+
+    [ObservableProperty]
+    private DiffLayoutOption _selectedDiffLayoutOption = null!;
 
     [ObservableProperty]
     private string _codeFontFamily;
@@ -40,16 +67,13 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     private double _codeFontSize;
 
     [ObservableProperty]
-    private DiffLayoutMode _selectedDefaultDiffLayout;
-
-    [ObservableProperty]
     private string _customGitPath;
 
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
     [ObservableProperty]
-    private DiffPresetOption _selectedDiffPresetOption;
+    private DiffPresetOption _selectedDiffPresetOption = null!;
 
     [ObservableProperty]
     private string _darkAddedBg = string.Empty;
@@ -102,8 +126,6 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     [ObservableProperty]
     private string _lspTypeScriptArgs = "--stdio";
 
-    private bool _suppressPresetSync;
-
     public SettingsWindowViewModel(
         IKeybindingService keybindingService,
         IAppStorage storage,
@@ -113,16 +135,14 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
         _keybindingService = keybindingService;
         _storage = storage;
         _applySettingsCallback = applySettingsCallback;
+        _lastSavedSettings = currentSettings;
 
-        _selectedTheme = currentSettings.Theme;
         _codeFontFamily = currentSettings.CodeFontFamily;
         _codeFontSize = currentSettings.CodeFontSize;
-        _selectedDefaultDiffLayout = currentSettings.DefaultDiffLayout;
         _customGitPath = currentSettings.CustomGitPath;
 
         var palette = currentSettings.EffectiveDiffColors;
-        _selectedDiffPresetOption = DiffPresetOptions.FirstOrDefault(o => o.Preset == palette.Preset)
-                                    ?? DiffPresetOptions[0];
+        RebuildLocalizedOptions(currentSettings.Language, currentSettings.Theme, currentSettings.DefaultDiffLayout, palette.Preset);
         ApplyColorStrings(palette.Dark, palette.Light);
 
         var lsp = currentSettings.EffectiveLsp;
@@ -137,15 +157,18 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
         _lspTypeScriptArgs = lsp.TypeScript.Arguments;
 
         ReloadKeybindings();
+        AppLocalization.LanguageChanged += OnLanguageChanged;
     }
 
     public ObservableCollection<KeybindingRowViewModel> FilteredKeybindings { get; } = [];
 
-    public IReadOnlyList<AppThemeMode> ThemeModes { get; } =
-        [AppThemeMode.System, AppThemeMode.Dark, AppThemeMode.Light];
+    public IReadOnlyList<LanguageOption> LanguageOptions { get; private set; } = [];
 
-    public IReadOnlyList<DiffLayoutMode> DiffLayouts { get; } =
-        [DiffLayoutMode.Split, DiffLayoutMode.Unified];
+    public IReadOnlyList<ThemeOption> ThemeOptions { get; private set; } = [];
+
+    public IReadOnlyList<DiffLayoutOption> DiffLayoutOptions { get; private set; } = [];
+
+    public IReadOnlyList<DiffPresetOption> DiffPresetOptions { get; private set; } = [];
 
     public IReadOnlyList<string> FontPresets { get; } =
     [
@@ -156,6 +179,22 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     ];
 
     partial void OnKeybindingSearchQueryChanged(string value) => ReloadKeybindings();
+
+    partial void OnSelectedLanguageOptionChanged(LanguageOption value)
+    {
+        if (_suppressOptionSync || value is null)
+        {
+            return;
+        }
+
+        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusLanguageChanged"));
+        AppLocalization.SetLanguage(value.Mode);
+
+        var updated = _lastSavedSettings with { Language = value.Mode };
+        _lastSavedSettings = updated;
+        _applySettingsCallback(updated);
+        _ = PersistLanguageAsync(updated);
+    }
 
     public void ReloadKeybindings()
     {
@@ -187,8 +226,16 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
         {
             _pendingConflictRow = row;
             _pendingConflictGesture = canonicalGesture;
-            var display = _keybindingService.FormatForDisplay(canonicalGesture);
-            ConflictMessage = $"快捷键 {display} 已被「{conflict.DisplayName}」占用，是否覆盖？";
+            var conflictCommandId = conflict.CommandId;
+            _conflictMessageFactory = () =>
+            {
+                var display = _keybindingService.FormatForDisplay(canonicalGesture);
+                var conflictName = _keybindingService.GetAll()
+                    .FirstOrDefault(d => string.Equals(d.CommandId, conflictCommandId, StringComparison.Ordinal))
+                    ?.DisplayName ?? conflict.DisplayName;
+                return AppLocalization.Format("Settings_ConflictMessage", display, conflictName);
+            };
+            ConflictMessage = _conflictMessageFactory();
             HasConflict = true;
             return;
         }
@@ -196,7 +243,8 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
         ClearConflictState();
         _keybindingService.SetBinding(row.CommandId, canonicalGesture, clearConflict: false);
         ReloadKeybindings();
-        StatusMessage = $"已更新「{row.DisplayName}」快捷键（立即生效）";
+        var commandId = row.CommandId;
+        SetLocalizedStatus(() => AppLocalization.Format("Settings_StatusKeybindingUpdated", ResolveCommandDisplayName(commandId, row.DisplayName)));
     }
 
     private void OnResetRow(KeybindingRowViewModel row)
@@ -204,7 +252,8 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
         ClearConflictState();
         _keybindingService.ResetBinding(row.CommandId);
         ReloadKeybindings();
-        StatusMessage = $"已恢复「{row.DisplayName}」默认快捷键";
+        var commandId = row.CommandId;
+        SetLocalizedStatus(() => AppLocalization.Format("Settings_StatusKeybindingReset", ResolveCommandDisplayName(commandId, row.DisplayName)));
     }
 
     [RelayCommand]
@@ -216,8 +265,9 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
             return;
         }
 
-        _keybindingService.SetBinding(_pendingConflictRow.CommandId, _pendingConflictGesture, clearConflict: true);
-        StatusMessage = $"已覆盖并更新「{_pendingConflictRow.DisplayName}」快捷键（立即生效）";
+        var row = _pendingConflictRow;
+        _keybindingService.SetBinding(row.CommandId, _pendingConflictGesture, clearConflict: true);
+        SetLocalizedStatus(() => AppLocalization.Format("Settings_StatusKeybindingOverwritten", ResolveCommandDisplayName(row.CommandId, row.DisplayName)));
         ClearConflictState();
         ReloadKeybindings();
     }
@@ -235,7 +285,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
         ClearConflictState();
         _keybindingService.ResetAll();
         ReloadKeybindings();
-        StatusMessage = "已恢复全部默认快捷键";
+        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusKeybindingsResetAll"));
     }
 
     [RelayCommand]
@@ -243,14 +293,6 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     {
         CodeFontFamily = preset;
     }
-
-    public IReadOnlyList<DiffPresetOption> DiffPresetOptions { get; } =
-    [
-        new(DiffColorPreset.Soft, "柔和护眼（默认）"),
-        new(DiffColorPreset.ColorBlindFriendly, "色盲友好（蓝 / 橙）"),
-        new(DiffColorPreset.HighContrast, "高对比清晰"),
-        new(DiffColorPreset.Custom, "自定义配色")
-    ];
 
     public IBrush PreviewDarkAddedBg => ParseSwatch(DarkAddedBg, "#172A21");
     public IBrush PreviewDarkAddedWordBg => ParseSwatch(DarkAddedWordBg, "#244D38");
@@ -263,7 +305,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
 
     partial void OnSelectedDiffPresetOptionChanged(DiffPresetOption value)
     {
-        if (_suppressPresetSync || value.Preset == DiffColorPreset.Custom)
+        if (_suppressOptionSync || _suppressPresetSync || value is null || value.Preset == DiffColorPreset.Custom)
         {
             return;
         }
@@ -295,7 +337,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
             _suppressPresetSync = false;
         }
 
-        StatusMessage = "已重置为柔和护眼默认配色（点击保存生效）";
+        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusDiffResetSoft"));
     }
 
     [RelayCommand]
@@ -303,8 +345,9 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     {
         var updated = BuildUpdatedSettings();
         await _storage.SaveSettingsAsync(updated);
+        _lastSavedSettings = updated;
         _applySettingsCallback(updated);
-        StatusMessage = "外观、字体与 Diff 配色已保存并即时生效";
+        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusAppearanceSaved"));
     }
 
     [RelayCommand]
@@ -312,10 +355,11 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     {
         var updated = BuildUpdatedSettings();
         await _storage.SaveSettingsAsync(updated);
+        _lastSavedSettings = updated;
         _applySettingsCallback(updated);
-        StatusMessage = updated.EffectiveLsp.Enabled
-            ? "代码智能 (LSP) 设置已保存并启用"
-            : "代码智能设置已保存（仅使用 Tree-sitter）";
+        var enabled = updated.EffectiveLsp.Enabled;
+        SetLocalizedStatus(() => AppLocalization.GetString(
+            enabled ? "Settings_StatusLspSavedEnabled" : "Settings_StatusLspSavedTreeSitterOnly"));
     }
 
     [RelayCommand]
@@ -330,16 +374,21 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
         LspPythonArgs = def.Python.Arguments;
         LspTypeScriptCommand = def.TypeScript.Command;
         LspTypeScriptArgs = def.TypeScript.Arguments;
-        StatusMessage = "已重置各语言 LSP 默认命令（点击保存生效）";
+        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusLspReset"));
+    }
+
+    public void Dispose()
+    {
+        AppLocalization.LanguageChanged -= OnLanguageChanged;
     }
 
     private AppSettings BuildUpdatedSettings()
     {
         return new AppSettings(
-            SelectedTheme,
+            SelectedThemeOption?.Theme ?? _lastSavedSettings.Theme,
             string.IsNullOrWhiteSpace(CodeFontFamily) ? AppSettings.Default.CodeFontFamily : CodeFontFamily.Trim(),
             Math.Clamp(CodeFontSize, 10, 24),
-            SelectedDefaultDiffLayout,
+            SelectedDiffLayoutOption?.Layout ?? _lastSavedSettings.DefaultDiffLayout,
             CustomGitPath.Trim(),
             BuildDiffColorConfig(),
             new LspSettings(
@@ -347,8 +396,99 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
                 new LspServerConfig(LspCppCommand.Trim(), LspCppArgs.Trim()),
                 new LspServerConfig(LspCSharpCommand.Trim(), LspCSharpArgs.Trim()),
                 new LspServerConfig(LspPythonCommand.Trim(), LspPythonArgs.Trim()),
-                new LspServerConfig(LspTypeScriptCommand.Trim(), LspTypeScriptArgs.Trim())));
+                new LspServerConfig(LspTypeScriptCommand.Trim(), LspTypeScriptArgs.Trim())),
+            SelectedLanguageOption?.Mode ?? _lastSavedSettings.Language);
     }
+
+    private async Task PersistLanguageAsync(AppSettings updated)
+    {
+        try
+        {
+            await _storage.SaveSettingsAsync(updated);
+        }
+        catch (Exception ex)
+        {
+            var errMsg = ex.Message;
+            SetLocalizedStatus(() => AppLocalization.Format("Settings_StatusLanguageSaveFailed", errMsg));
+        }
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        var currentLang = SelectedLanguageOption?.Mode ?? _lastSavedSettings.Language;
+        var currentTheme = SelectedThemeOption?.Theme ?? _lastSavedSettings.Theme;
+        var currentLayout = SelectedDiffLayoutOption?.Layout ?? _lastSavedSettings.DefaultDiffLayout;
+        var currentPreset = SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft;
+
+        RebuildLocalizedOptions(currentLang, currentTheme, currentLayout, currentPreset);
+        ReloadKeybindings();
+        StatusMessage = _statusFactory();
+        if (HasConflict && _conflictMessageFactory is not null)
+        {
+            ConflictMessage = _conflictMessageFactory();
+        }
+    }
+
+    private void RebuildLocalizedOptions(
+        AppLanguageMode languageMode,
+        AppThemeMode themeMode,
+        DiffLayoutMode diffLayout,
+        DiffColorPreset diffPreset)
+    {
+        _suppressOptionSync = true;
+        try
+        {
+            LanguageOptions =
+            [
+                new(AppLanguageMode.System, AppLocalization.Format("Settings_LanguageSystem", AppLocalization.SystemDetectedNativeName)),
+                new(AppLanguageMode.ZhCn, AppLocalization.GetString("Settings_LanguageNativeZhCn")),
+                new(AppLanguageMode.EnUs, AppLocalization.GetString("Settings_LanguageNativeEnUs"))
+            ];
+            ThemeOptions =
+            [
+                new(AppThemeMode.System, AppLocalization.GetString("Settings_ThemeSystem")),
+                new(AppThemeMode.Dark, AppLocalization.GetString("Settings_ThemeDark")),
+                new(AppThemeMode.Light, AppLocalization.GetString("Settings_ThemeLight"))
+            ];
+            DiffLayoutOptions =
+            [
+                new(DiffLayoutMode.Split, AppLocalization.GetString("Settings_DiffLayoutSplit")),
+                new(DiffLayoutMode.Unified, AppLocalization.GetString("Settings_DiffLayoutUnified"))
+            ];
+            DiffPresetOptions =
+            [
+                new(DiffColorPreset.Soft, AppLocalization.GetString("Settings_DiffPresetSoft")),
+                new(DiffColorPreset.ColorBlindFriendly, AppLocalization.GetString("Settings_DiffPresetColorBlind")),
+                new(DiffColorPreset.HighContrast, AppLocalization.GetString("Settings_DiffPresetHighContrast")),
+                new(DiffColorPreset.Custom, AppLocalization.GetString("Settings_DiffPresetCustom"))
+            ];
+
+            OnPropertyChanged(nameof(LanguageOptions));
+            OnPropertyChanged(nameof(ThemeOptions));
+            OnPropertyChanged(nameof(DiffLayoutOptions));
+            OnPropertyChanged(nameof(DiffPresetOptions));
+
+            SelectedLanguageOption = LanguageOptions.FirstOrDefault(o => o.Mode == languageMode) ?? LanguageOptions[0];
+            SelectedThemeOption = ThemeOptions.FirstOrDefault(o => o.Theme == themeMode) ?? ThemeOptions[0];
+            SelectedDiffLayoutOption = DiffLayoutOptions.FirstOrDefault(o => o.Layout == diffLayout) ?? DiffLayoutOptions[0];
+            SelectedDiffPresetOption = DiffPresetOptions.FirstOrDefault(o => o.Preset == diffPreset) ?? DiffPresetOptions[0];
+        }
+        finally
+        {
+            _suppressOptionSync = false;
+        }
+    }
+
+    private void SetLocalizedStatus(Func<string> factory)
+    {
+        _statusFactory = factory;
+        StatusMessage = factory();
+    }
+
+    private string ResolveCommandDisplayName(string commandId, string fallback) =>
+        _keybindingService.GetAll()
+            .FirstOrDefault(d => string.Equals(d.CommandId, commandId, StringComparison.Ordinal))
+            ?.DisplayName ?? fallback;
 
     private void ApplyColorStrings(DiffThemeColors dark, DiffThemeColors light)
     {
@@ -407,7 +547,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     {
         var soft = DiffColorPaletteConfig.DefaultSoft;
         return new DiffColorPaletteConfig(
-            SelectedDiffPresetOption.Preset,
+            SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft,
             new DiffThemeColors(
                 NormalizeHexOrFallback(DarkAddedBg, soft.Dark.AddedBg),
                 NormalizeHexOrFallback(DarkAddedWordBg, soft.Dark.AddedWordBg),
@@ -432,6 +572,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject
     {
         _pendingConflictRow = null;
         _pendingConflictGesture = null;
+        _conflictMessageFactory = null;
         HasConflict = false;
         ConflictMessage = string.Empty;
     }

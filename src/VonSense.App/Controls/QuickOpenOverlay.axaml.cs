@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
 namespace VonSense.App.Controls;
@@ -43,7 +44,7 @@ public partial class QuickOpenOverlay : UserControl
         _textSearchAsync = textSearchAsync;
 
         QueryBox.IsVisible = true;
-        HintLabel.Text = "提示：直接输入搜文件 · @ 搜符号定义 · # 搜全局代码文本（Enter 跳转，Esc 关闭）";
+        HintLabel.Text = AppLocalization.GetString("QuickOpen_HintDefault");
         IsVisible = true;
 
         _suppressTextChanged = true;
@@ -73,10 +74,10 @@ public partial class QuickOpenOverlay : UserControl
     {
         _candidatePickerMode = true;
         QueryBox.IsVisible = false;
-        HintLabel.Text = $"「{symbolName}」找到 {candidates.Count} 处定义，请选择目标位置（Enter 跳转，Esc 取消）：";
+        HintLabel.Text = AppLocalization.Format("QuickOpen_HintCandidates", candidates.Count, symbolName);
 
         var entries = candidates.Select(c => new QuickOpenEntry(
-            KindBadge: "定义",
+            KindBadge: AppLocalization.GetString("QuickOpen_BadgeDef"),
             Title: string.IsNullOrWhiteSpace(c.SignaturePreview) ? c.SymbolName : c.SignaturePreview,
             Subtitle: c.FilePath,
             RightMeta: $"L{c.LineNumber}",
@@ -124,7 +125,7 @@ public partial class QuickOpenOverlay : UserControl
             var textQuery = q[1..].Trim();
             if (string.IsNullOrEmpty(textQuery) || _textSearchAsync is null)
             {
-                HintLabel.Text = "提示：请在 # 后输入要全局搜索的代码文本...";
+                HintLabel.Text = AppLocalization.GetString("QuickOpen_HintTextPrompt");
                 ResultList.ItemsSource = Array.Empty<QuickOpenEntry>();
                 return;
             }
@@ -138,7 +139,7 @@ public partial class QuickOpenOverlay : UserControl
                 }
             }
 
-            HintLabel.Text = $"正在全局搜索「{textQuery}」...";
+            HintLabel.Text = AppLocalization.Format("QuickOpen_HintTextSearching", textQuery);
             var matches = await _textSearchAsync(textQuery);
             if (gen != _searchGeneration)
             {
@@ -146,11 +147,11 @@ public partial class QuickOpenOverlay : UserControl
             }
 
             HintLabel.Text = matches.Count == 0
-                ? $"未在仓库中搜索到「{textQuery}」"
-                : $"全局搜索「{textQuery}」命中 {matches.Count} 处（Enter 跳转，Esc 关闭）";
+                ? AppLocalization.Format("QuickOpen_HintTextEmpty", textQuery)
+                : AppLocalization.Format("QuickOpen_HintTextMatches", textQuery, matches.Count);
 
             var textEntries = matches.Select(m => new QuickOpenEntry(
-                KindBadge: "文本",
+                KindBadge: AppLocalization.GetString("QuickOpen_BadgeText"),
                 Title: m.LineText,
                 Subtitle: m.FilePath,
                 RightMeta: $"L{m.LineNumber}",
@@ -166,7 +167,7 @@ public partial class QuickOpenOverlay : UserControl
             return;
         }
 
-        HintLabel.Text = "提示：直接输入搜文件 · @ 搜符号定义 · # 搜全局代码文本（Enter 跳转，Esc 关闭）";
+        HintLabel.Text = AppLocalization.GetString("QuickOpen_HintDefault");
 
         if (q.StartsWith('@'))
         {
@@ -184,7 +185,7 @@ public partial class QuickOpenOverlay : UserControl
             }
 
             var entries = symbols.Select(s => new QuickOpenEntry(
-                KindBadge: "符号",
+                KindBadge: AppLocalization.GetString("QuickOpen_BadgeSymbol"),
                 Title: s.SymbolName,
                 Subtitle: string.IsNullOrWhiteSpace(s.SignaturePreview) ? s.FilePath : $"{s.FilePath}  ·  {s.SignaturePreview}",
                 RightMeta: $"L{s.LineNumber}",
@@ -210,7 +211,7 @@ public partial class QuickOpenOverlay : UserControl
         var matchedFiles = matchedStream
             .Take(60)
             .Select(f => new QuickOpenEntry(
-                KindBadge: "文件",
+                KindBadge: AppLocalization.GetString("QuickOpen_BadgeFile"),
                 Title: Path.GetFileName(f),
                 Subtitle: f,
                 RightMeta: string.Empty,

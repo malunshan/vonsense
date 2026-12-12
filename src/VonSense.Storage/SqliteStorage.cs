@@ -205,7 +205,12 @@ public sealed class SqliteStorage : IAppStorage
             }
         }
 
-        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings);
+        var language = map.TryGetValue("language", out var rawLang) &&
+                       Enum.TryParse<AppLanguageMode>(rawLang, ignoreCase: true, out var parsedLang)
+            ? parsedLang
+            : defaults.Language;
+
+        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings, language);
     }
 
     public async Task SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
@@ -224,7 +229,8 @@ public sealed class SqliteStorage : IAppStorage
             ("default_diff_layout", settings.DefaultDiffLayout.ToString()),
             ("custom_git_path", settings.CustomGitPath),
             ("diff_color_palette", paletteJson),
-            ("lsp_settings", lspJson)
+            ("lsp_settings", lspJson),
+            ("language", settings.Language.ToString())
         };
 
         foreach (var (key, value) in pairs)

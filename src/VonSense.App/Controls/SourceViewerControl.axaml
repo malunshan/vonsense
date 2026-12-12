@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ae="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
+             xmlns:loc="clr-namespace:VonSense.App.Localization"
              x:Class="VonSense.App.Controls.SourceViewerControl">
   <Grid Background="{DynamicResource BgCanvas}">
     <ae:TextEditor x:Name="Editor"
@@ -15,10 +16,10 @@
                    VerticalScrollBarVisibility="Auto">
       <ae:TextEditor.ContextMenu>
         <ContextMenu>
-          <MenuItem Header="跳转到符号定义 (F12)" Click="OnGoToDefinitionMenuClick" />
-          <MenuItem Header="全局快搜选中文本" Click="OnGlobalSearchMenuClick" />
+          <MenuItem Header="{loc:Tr Source_CtxGoToDef}" Click="OnGoToDefinitionMenuClick" />
+          <MenuItem Header="{loc:Tr Source_CtxGlobalSearch}" Click="OnGlobalSearchMenuClick" />
           <Separator />
-          <MenuItem Header="添加 Review 批注..." Click="OnAddCommentMenuClick" />
+          <MenuItem Header="{loc:Tr Source_CtxAddComment}" Click="OnAddCommentMenuClick" />
         </ContextMenu>
       </ae:TextEditor.ContextMenu>
     </ae:TextEditor>
@@ -37,7 +38,7 @@
       <StackPanel Orientation="Horizontal" Spacing="6">
         <TextBox x:Name="FindInput"
                  Width="200"
-                 Watermark="页内查找..."
+                 Watermark="{loc:Tr Source_FindWatermark}"
                  KeyDown="OnFindInputKeyDown"
                  TextChanged="OnFindInputTextChanged" />
         <TextBlock x:Name="FindCountText"
@@ -47,9 +48,9 @@
                    FontSize="12"
                    Foreground="{DynamicResource FgSecondary}"
                    Text="0 / 0" />
-        <Button Classes="subtle" Content="↑" ToolTip.Tip="上一个 (Shift+Enter)" Click="OnFindPrevClick" />
-        <Button Classes="subtle" Content="↓" ToolTip.Tip="下一个 (Enter)" Click="OnFindNextClick" />
-        <Button Classes="subtle" Content="✕" ToolTip.Tip="关闭 (Esc)" Click="OnFindCloseClick" />
+        <Button Classes="subtle" Content="↑" ToolTip.Tip="{loc:Tr Source_FindPrevTip}" Click="OnFindPrevClick" />
+        <Button Classes="subtle" Content="↓" ToolTip.Tip="{loc:Tr Source_FindNextTip}" Click="OnFindNextClick" />
+        <Button Classes="subtle" Content="✕" ToolTip.Tip="{loc:Tr Source_FindCloseTip}" Click="OnFindCloseClick" />
       </StackPanel>
     </Border>
 
@@ -60,7 +61,7 @@
                  VerticalAlignment="Center"
                  FontSize="14"
                  Foreground="{DynamicResource FgMuted}"
-                 Text="该文件在此版本下为空或不存在" />
+                 Text="{loc:Tr Source_EmptyOverlay}" />
     </Border>
   </Grid>
 </UserControl>

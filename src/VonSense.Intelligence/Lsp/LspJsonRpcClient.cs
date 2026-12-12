@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using VonSense.Core.Interfaces;
+using VonSense.Core.Localization;
 
 namespace VonSense.Intelligence.Lsp;
 
@@ -54,7 +55,7 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
         if (!process.Start())
         {
             process.Dispose();
-            throw new InvalidOperationException($"无法启动 LSP 进程: {command}");
+            throw new InvalidOperationException(AppLocalization.Format("Lsp_ProcessStartFailed", command));
         }
 
         // 排空 stderr，防止子进程输出日志写满缓冲区导致阻塞
@@ -313,7 +314,7 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
             lineZero + 1,
             charZero + 1,
             symbolName,
-            $"LSP 跳转: {resolvedPath}:{lineZero + 1}");
+            AppLocalization.Format("Lsp_JumpPreview", resolvedPath, lineZero + 1));
         return true;
     }
 
@@ -387,7 +388,7 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
         }
         finally
         {
-            FailAllPending(new IOException("LSP 连接已关闭"));
+            FailAllPending(new IOException(AppLocalization.GetString("Lsp_ConnectionClosed")));
         }
     }
 
@@ -448,9 +449,10 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
 
         if (root.TryGetProperty("error", out var errorProp) && errorProp.ValueKind != JsonValueKind.Null)
         {
+            var fallback = AppLocalization.GetString("Lsp_ErrorFallback");
             var msg = errorProp.TryGetProperty("message", out var msgProp)
-                ? msgProp.GetString() ?? "LSP 返回错误"
-                : "LSP 返回错误";
+                ? msgProp.GetString() ?? fallback
+                : fallback;
             tcs.TrySetException(new InvalidOperationException(msg));
             return;
         }
