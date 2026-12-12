@@ -1,0 +1,164 @@
+#if VONSENSE_BUNDLED_NATIVE
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
+using VonSense.App.Services;
+using VonSense.Intelligence;
+
+namespace VonSense.App;
+
+internal static class NativeDependencies
+{
+    private const string Prefix = "VonSense.Native.";
+
+    public static void Load()
+    {
+        var localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolderOption.Create);
+        if (!Path.IsPathFullyQualified(localData))
+        {
+            throw new DirectoryNotFoundException("LocalApplicationData is unavailable.");
+        }
+
+        var cache = Path.Combine(localData, "VonSense", "native");
+        var resources = typeof(NativeDependencies).Assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (resources.Length == 0)
+        {
+            throw new InvalidDataException("The native library bundle is missing.");
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            // Unix 的 dlopen 不保证能通过短名称找到已加载的库。把同一组库放在同一目录，
+            // 让 Native AOT 的 P/Invoke 和 TreeSitter 自己的加载器都能按绝对路径查找。
+            var bundleId = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', resources)));
+            var directory = Path.Combine(cache, Convert.ToHexString(bundleId));
+            Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            LoadFromCache(directory, resources);
+            AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", directory + Path.DirectorySeparatorChar);
+            return;
+        }
+
+        // 避免同时启动的进程在 Windows 加载 DLL 时互相覆盖缓存。
+        using var mutex = new Mutex(false, @"Local\VonSense.NativeDependencies");
+        try
+        {
+            if (!mutex.WaitOne(TimeSpan.FromSeconds(30)))
+            {
+                throw new TimeoutException("Timed out waiting for the VonSense native library cache.");
+            }
+        }
+        catch (AbandonedMutexException)
+        {
+            // 已接管异常退出进程的锁，继续校验缓存。
+        }
+
+        try
+        {
+            LoadFromCache(cache, resources);
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
+    private static void LoadFromCache(string cache, string[] resources)
+    {
+        var assembly = typeof(NativeDependencies).Assembly;
+        foreach (var resource in resources)
+        {
+            var hash = resource.Substring(Prefix.Length, SHA256.HashSizeInBytes * 2);
+            var name = resource[(Prefix.Length + hash.Length + 1)..];
+            var directory = OperatingSystem.IsWindows() ? Path.Combine(cache, hash) : cache;
+            var path = Path.Combine(directory, name);
+            if (TryLoad(path, hash))
+            {
+                continue;
+            }
+
+            Directory.CreateDirectory(directory);
+            using var source = assembly.GetManifestResourceStream(resource)!;
+            Extract(source, path);
+            if (!TryLoad(path, hash))
+            {
+                throw new InvalidDataException($"Native library verification failed: {name}");
+            }
+        }
+    }
+
+    private static bool TryLoad(string path, string hash)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        // 校验到加载期间保持只读共享，防止文件被覆盖或替换。
+        using var file = File.OpenRead(path);
+        if (Convert.ToHexString(SHA256.HashData(file)) != hash)
+        {
+            return false;
+        }
+
+        // TreeSitter 也会按文件名动态加载语法库。预加载绝对路径，无需修改 PATH。
+        NativeLibrary.Load(path);
+        return true;
+    }
+
+    private static void Extract(Stream source, string path)
+    {
+        // 写入中断时不留下半个 DLL。
+        var temp = path + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                source.CopyTo(output);
+            }
+
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    // 对发布产物执行无界面检查，覆盖原生库按名称加载和语法解析失败时静默回退的路径。
+    public static void Verify()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+
+        var syntax = new SyntaxHighlightService();
+        if (syntax.TokenizeLines("Probe.cs", ["public class Probe {}"])[0].Count == 0)
+        {
+            throw new InvalidOperationException("TextMate tokenization failed.");
+        }
+
+        (string Extension, string Text)[] samples =
+        [
+            ("c", "int Probe() { return 0; }"),
+            ("cpp", "class Probe {};"),
+            ("cs", "public class Probe {}"),
+            ("py", "def Probe():\n    pass\n"),
+            ("js", "function Probe() {}"),
+            ("ts", "function Probe() {}"),
+            ("tsx", "function Probe() { return <div/>; }")
+        ];
+        foreach (var (extension, text) in samples)
+        {
+            var symbols = TreeSitterSymbolExtractor.ExtractSymbols($"Probe.{extension}", text);
+            if (!symbols.Any(symbol => symbol.SymbolName == "Probe"))
+            {
+                throw new InvalidOperationException($"Tree-sitter failed for .{extension}.");
+            }
+        }
+    }
+}
+#endif

@@ -1,0 +1,67 @@
+name: Native AOT
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { profile: WinX64,     rid: win-x64,     runner: windows-2022 }
+          - { profile: WinArm64,   rid: win-arm64,   runner: windows-11-arm }
+          - { profile: LinuxX64,   rid: linux-x64,   runner: ubuntu-24.04 }
+          - { profile: LinuxArm64, rid: linux-arm64, runner: ubuntu-24.04-arm }
+          - { profile: OsxX64,     rid: osx-x64,     runner: macos-15-intel }
+          - { profile: OsxArm64,   rid: osx-arm64,   runner: macos-15 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+      - name: Select .NET 9 SDK
+        run: dotnet new globaljson --sdk-version 9.0.100 --roll-forward latestFeature
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang binutils zlib1g-dev libfontconfig1
+      - name: Publish
+        run: dotnet publish src/VonSense.App -c Release -p:PublishProfile=${{ matrix.profile }} --disable-build-servers -m:1
+      - name: Verify and package Windows executable
+        if: runner.os == 'Windows'
+        working-directory: bin/publish/${{ matrix.rid }}
+        shell: pwsh
+        run: |
+          if (@(Get-ChildItem -Force).Count -ne 1) { throw "Expected one executable" }
+          $process = Start-Process -FilePath .\VonSense.App.exe -ArgumentList '--verify-native' -WindowStyle Hidden -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Native checks failed with exit code $($process.ExitCode)" }
+          Compress-Archive -LiteralPath VonSense.App.exe -DestinationPath "$env:RUNNER_TEMP/VonSense-${{ matrix.rid }}.zip"
+      - name: Verify and package Linux executable
+        if: runner.os == 'Linux'
+        working-directory: bin/publish/${{ matrix.rid }}
+        run: |
+          test "$(ls -A)" = VonSense
+          ./VonSense --verify-native
+          tar -czf "$RUNNER_TEMP/VonSense-${{ matrix.rid }}.tar.gz" VonSense
+      - name: Verify and package macOS application
+        if: runner.os == 'macOS'
+        working-directory: bin/publish/${{ matrix.rid }}
+        run: |
+          test "$(ls -A)" = VonSense.app
+          ./VonSense.app/Contents/MacOS/VonSense --verify-native
+          ditto -c -k --keepParent VonSense.app "$RUNNER_TEMP/VonSense-${{ matrix.rid }}.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/VonSense-${{ matrix.rid }}.*
+          archive: false
+          if-no-files-found: error

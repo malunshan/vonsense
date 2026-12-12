@@ -10,6 +10,14 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+#if VONSENSE_BUNDLED_NATIVE
+        NativeDependencies.Load();
+        if (args is ["--verify-native"])
+        {
+            NativeDependencies.Verify();
+            return;
+        }
+#endif
         InitialRepositoryArgs = args.Where(a => !string.IsNullOrWhiteSpace(a)).ToList();
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

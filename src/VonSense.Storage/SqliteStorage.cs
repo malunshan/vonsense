@@ -184,7 +184,8 @@ public sealed class SqliteStorage : IAppStorage
         {
             try
             {
-                diffColors = JsonSerializer.Deserialize<DiffColorPaletteConfig>(rawPalette) ?? DiffColorPaletteConfig.DefaultSoft;
+                diffColors = JsonSerializer.Deserialize(rawPalette, StorageJsonContext.Default.DiffColorPaletteConfig)
+                    ?? DiffColorPaletteConfig.DefaultSoft;
             }
             catch
             {
@@ -197,7 +198,7 @@ public sealed class SqliteStorage : IAppStorage
         {
             try
             {
-                lspSettings = JsonSerializer.Deserialize<LspSettings>(rawLsp) ?? LspSettings.Default;
+                lspSettings = JsonSerializer.Deserialize(rawLsp, StorageJsonContext.Default.LspSettings) ?? LspSettings.Default;
             }
             catch
             {
@@ -219,8 +220,8 @@ public sealed class SqliteStorage : IAppStorage
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-        var paletteJson = JsonSerializer.Serialize(settings.EffectiveDiffColors);
-        var lspJson = JsonSerializer.Serialize(settings.EffectiveLsp);
+        var paletteJson = JsonSerializer.Serialize(settings.EffectiveDiffColors, StorageJsonContext.Default.DiffColorPaletteConfig);
+        var lspJson = JsonSerializer.Serialize(settings.EffectiveLsp, StorageJsonContext.Default.LspSettings);
         var pairs = new (string Key, string Value)[]
         {
             ("theme", settings.Theme.ToString()),
@@ -513,7 +514,7 @@ public sealed class SqliteStorage : IAppStorage
 
         try
         {
-            return JsonSerializer.Deserialize<WindowBoundsState>(raw);
+            return JsonSerializer.Deserialize(raw, StorageJsonContext.Default.WindowBoundsState);
         }
         catch
         {
@@ -532,7 +533,7 @@ public sealed class SqliteStorage : IAppStorage
             ON CONFLICT(key) DO UPDATE SET value = excluded.value;
             """;
         cmd.Parameters.AddWithValue("$k", WindowBoundsSettingKey);
-        cmd.Parameters.AddWithValue("$v", JsonSerializer.Serialize(bounds));
+        cmd.Parameters.AddWithValue("$v", JsonSerializer.Serialize(bounds, StorageJsonContext.Default.WindowBoundsState));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 }

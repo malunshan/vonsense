@@ -1,7 +1,10 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
 
@@ -109,23 +112,23 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
     {
         var fullRoot = Path.GetFullPath(rootPath);
         var rootUri = new Uri(fullRoot).AbsoluteUri;
-        var initParams = new
+        var initParams = new JsonObject
         {
-            processId = Environment.ProcessId,
-            rootPath = fullRoot,
-            rootUri,
-            capabilities = new
+            ["processId"] = Environment.ProcessId,
+            ["rootPath"] = fullRoot,
+            ["rootUri"] = rootUri,
+            ["capabilities"] = new JsonObject
             {
-                textDocument = new
+                ["textDocument"] = new JsonObject
                 {
-                    definition = new { dynamicRegistration = false, linkSupport = true },
-                    synchronization = new { didSave = false, willSave = false }
+                    ["definition"] = new JsonObject { ["dynamicRegistration"] = false, ["linkSupport"] = true },
+                    ["synchronization"] = new JsonObject { ["didSave"] = false, ["willSave"] = false }
                 }
             }
         };
 
         await SendRequestAsync("initialize", initParams, ct).ConfigureAwait(false);
-        await SendNotificationAsync("initialized", new { }, ct).ConfigureAwait(false);
+        await SendNotificationAsync("initialized", new JsonObject(), ct).ConfigureAwait(false);
     }
 
     public async Task DidOpenOrChangeAsync(string filePath, string languageId, string text, CancellationToken ct = default)
@@ -139,10 +142,10 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
             _openedDocVersions[uri] = nextVer;
             await SendNotificationAsync(
                 "textDocument/didChange",
-                new
+                new JsonObject
                 {
-                    textDocument = new { uri, version = nextVer },
-                    contentChanges = new[] { new { text } }
+                    ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = nextVer },
+                    ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = text })
                 },
                 ct).ConfigureAwait(false);
         }
@@ -151,14 +154,14 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
             _openedDocVersions[uri] = 1;
             await SendNotificationAsync(
                 "textDocument/didOpen",
-                new
+                new JsonObject
                 {
-                    textDocument = new
+                    ["textDocument"] = new JsonObject
                     {
-                        uri,
-                        languageId,
-                        version = 1,
-                        text
+                        ["uri"] = uri,
+                        ["languageId"] = languageId,
+                        ["version"] = 1,
+                        ["text"] = text
                     }
                 },
                 ct).ConfigureAwait(false);
@@ -177,13 +180,13 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
         var uri = new Uri(fullPath).AbsoluteUri;
         var result = await SendRequestAsync(
             "textDocument/definition",
-            new
+            new JsonObject
             {
-                textDocument = new { uri },
-                position = new
+                ["textDocument"] = new JsonObject { ["uri"] = uri },
+                ["position"] = new JsonObject
                 {
-                    line = Math.Max(0, lineOneBased - 1),
-                    character = Math.Max(0, columnOneBased - 1)
+                    ["line"] = Math.Max(0, lineOneBased - 1),
+                    ["character"] = Math.Max(0, columnOneBased - 1)
                 }
             },
             ct).ConfigureAwait(false);
@@ -191,7 +194,12 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
         return ParseDefinitionResponse(result, symbolName, repoRootPath);
     }
 
-    public async Task<JsonElement> SendRequestAsync(string method, object? @params, CancellationToken ct = default)
+    [RequiresUnreferencedCode("Use the JsonNode overload for trimmed applications.")]
+    [RequiresDynamicCode("Use the JsonNode overload for Native AOT.")]
+    public Task<JsonElement> SendRequestAsync(string method, object? @params, CancellationToken ct = default)
+        => SendRequestAsync(method, JsonSerializer.SerializeToNode(@params), ct);
+
+    public async Task<JsonElement> SendRequestAsync(string method, JsonNode? @params, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         var id = Interlocked.Increment(ref _nextId);
@@ -208,7 +216,7 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
 
         try
         {
-            await SendPayloadAsync(new { jsonrpc = "2.0", id, method, @params }, ct).ConfigureAwait(false);
+            await SendPayloadAsync(method, @params, id, ct).ConfigureAwait(false);
             return await tcs.Task.ConfigureAwait(false);
         }
         catch
@@ -218,10 +226,15 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
         }
     }
 
+    [RequiresUnreferencedCode("Use the JsonNode overload for trimmed applications.")]
+    [RequiresDynamicCode("Use the JsonNode overload for Native AOT.")]
     public Task SendNotificationAsync(string method, object? @params, CancellationToken ct = default)
+        => SendNotificationAsync(method, JsonSerializer.SerializeToNode(@params), ct);
+
+    public Task SendNotificationAsync(string method, JsonNode? @params, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        return SendPayloadAsync(new { jsonrpc = "2.0", method, @params }, ct);
+        return SendPayloadAsync(method, @params, null, ct);
     }
 
     public static IReadOnlyList<SymbolLocation> ParseDefinitionResponse(
@@ -341,10 +354,31 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
         return localPath.Replace('\\', '/');
     }
 
-    private async Task SendPayloadAsync(object payload, CancellationToken ct)
+    private async Task SendPayloadAsync(string method, JsonNode? parameters, int? id, CancellationToken ct)
     {
-        var json = JsonSerializer.Serialize(payload);
-        var bodyBytes = Encoding.UTF8.GetBytes(json);
+        var body = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(body))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("jsonrpc", "2.0");
+            if (id.HasValue)
+            {
+                writer.WriteNumber("id", id.Value);
+            }
+            writer.WriteString("method", method);
+            writer.WritePropertyName("params");
+            if (parameters is null)
+            {
+                writer.WriteNullValue();
+            }
+            else
+            {
+                parameters.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+        }
+
+        var bodyBytes = body.WrittenMemory;
         var headerBytes = Encoding.ASCII.GetBytes($"Content-Length: {bodyBytes.Length}\r\n\r\n");
 
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);

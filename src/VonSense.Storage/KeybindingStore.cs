@@ -13,7 +13,7 @@ public sealed class KeybindingStore : IKeybindingService
         string CategoryKey,
         string DefaultGesture);
 
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly StorageJsonContext JsonContext = new(new JsonSerializerOptions { WriteIndented = true });
 
     private static readonly IReadOnlyList<KeybindingTemplate> DefaultTemplates =
     [
@@ -351,7 +351,7 @@ public sealed class KeybindingStore : IKeybindingService
             try
             {
                 var json = File.ReadAllText(_paths.KeybindingsPath);
-                var loaded = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+                var loaded = JsonSerializer.Deserialize(json, JsonContext.Keybindings);
                 if (loaded is null)
                 {
                     return;
@@ -373,7 +373,7 @@ public sealed class KeybindingStore : IKeybindingService
     private void SaveOverridesUnsafe()
     {
         _paths.EnsureDirectoryExists();
-        var json = JsonSerializer.Serialize(_overrides, JsonOptions);
+        var json = JsonSerializer.Serialize(_overrides, JsonContext.Keybindings);
         File.WriteAllText(_paths.KeybindingsPath, json);
     }
 }

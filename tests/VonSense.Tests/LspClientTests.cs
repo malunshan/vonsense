@@ -28,6 +28,7 @@ public sealed class LspClientTests : IDisposable
         var repoRoot = _tempRoot;
         var targetFile = Path.Combine(repoRoot, "src", "core.cppm");
         var targetUri = new Uri(targetFile).AbsoluteUri;
+        var sent = new List<JsonElement>();
 
         // 模拟远端 LSP 服务端（包含中文通知，验证 Content-Length 严格按字节数解包）
         var serverTask = Task.Run(async () =>
@@ -45,6 +46,7 @@ public sealed class LspClientTests : IDisposable
 
                 using var doc = JsonDocument.Parse(reqJson);
                 var root = doc.RootElement;
+                sent.Add(root.Clone());
                 if (!root.TryGetProperty("id", out var idProp))
                 {
                     continue;
@@ -106,6 +108,7 @@ public sealed class LspClientTests : IDisposable
 
         var sourceFile = Path.Combine(repoRoot, "src", "main.cpp");
         await client.DidOpenOrChangeAsync(sourceFile, "cpp", "// 中文注释\nint x = compute();");
+        await client.DidOpenOrChangeAsync(sourceFile, "cpp", "// 修改 🚀\nint x = compute();");
         var defs = await client.RequestDefinitionAsync(sourceFile, lineOneBased: 2, columnOneBased: 9, "compute", repoRoot);
 
         Assert.Single(defs);
@@ -115,6 +118,24 @@ public sealed class LspClientTests : IDisposable
 
         await c2s.Writer.CompleteAsync();
         await serverTask;
+
+        Assert.Equal(new[] { "initialize", "initialized", "textDocument/didOpen", "textDocument/didChange", "textDocument/definition" },
+            sent.Select(m => m.GetProperty("method").GetString()));
+        Assert.All(sent, m => Assert.Equal("2.0", m.GetProperty("jsonrpc").GetString()));
+        Assert.True(sent[0].GetProperty("params").GetProperty("capabilities").GetProperty("textDocument")
+            .GetProperty("definition").GetProperty("linkSupport").GetBoolean());
+        Assert.Empty(sent[1].GetProperty("params").EnumerateObject());
+        Assert.DoesNotContain(sent.Skip(1).Take(3), m => m.TryGetProperty("id", out _));
+        var opened = sent[2].GetProperty("params").GetProperty("textDocument");
+        Assert.Equal(new Uri(sourceFile).AbsoluteUri, opened.GetProperty("uri").GetString());
+        Assert.Equal("cpp", opened.GetProperty("languageId").GetString());
+        Assert.Equal(1, opened.GetProperty("version").GetInt32());
+        var changed = sent[3].GetProperty("params");
+        Assert.Equal(2, changed.GetProperty("textDocument").GetProperty("version").GetInt32());
+        Assert.Equal("// 修改 🚀\nint x = compute();", changed.GetProperty("contentChanges")[0].GetProperty("text").GetString());
+        var position = sent[4].GetProperty("params").GetProperty("position");
+        Assert.Equal(1, position.GetProperty("line").GetInt32());
+        Assert.Equal(8, position.GetProperty("character").GetInt32());
     }
 
     [Fact]
