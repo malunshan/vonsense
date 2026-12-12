@@ -1,0 +1,107 @@
+# VonSense
+
+> **跨平台、无 Web 容器的原生桌面 Git 代码审查（Code Review）工具**
+
+基于 **.NET 9** 与 **Avalonia UI 11.3** 构建，兼顾原生桌面响应速度与轻量体验，适用于 Windows、macOS 与 Linux。
+
+---
+
+## 核心特性
+
+### 1. 完整 Git 审查工作流
+- **工作区实时审查**：区分已暂存（Staged）与未暂存/未跟踪（Unstaged/Untracked）文件，支持单文件或 Hunk 级暂存、取消暂存、丢弃更改，以及内置 Commit / Amend 提交抽屉与 300ms 防抖文件监听。
+- **提交历史 Log（单提交 & 多提交区间聚合）**：支持按提交信息搜索历史，点击单条提交即可审查；按住 `Ctrl` / `Shift` 多选连续提交，自动生成覆盖区间内全部提交的聚合 Diff。
+- **分支对比 & 一键切分支**：顶栏提供本地分支快速切换菜单（基于 `git switch`）；侧栏支持选择任意本地/远程分支进行 **Merge-Base 三点对比（`...`）** 与 **两点直接对比（`..`）**。
+- **Stash 生命周期与未跟踪文件预览**：支持保存工作区至 Stash（可选 `-u` 包含未跟踪文件）、查看 Stash 差异（含 `^3` 未跟踪提交树中的新增文件）、Apply / Pop / Drop 管理。
+- **Submodule 子模块摘要与独立打开**：检测子模块提交指针变更与 `-dirty` 状态，在 Diff 顶部展示内部提交摘要横幅，并支持「在新标签页打开子模块」。
+- **多仓库标签页**：支持在单个窗口中同时打开多个 Git 仓库标签页，各自独立保留侧栏模式、打开的文件标签页与导航历史；支持命令行传入多个仓库路径直接启动。
+
+### 2. 三视图无缝切换与 Blame 深度追溯
+- **仅看源码 / 源码对比（Split & Unified）/ Blame** 一键切换并自动同步当前锚点行。
+- **Blame 热度条与 Re-blame Parent**：支持单击行内 Blame 信息打开对应提交 Diff；右键选择「追溯此提交之前 (Re-blame Parent)」可沿父提交链路（支持文件跨重命名追溯）层层回溯代码演变，并通过顶部面包屑随时单步返回或重置。
+
+### 3. Diff 交互增强与护眼可定制配色
+- **单行与跨多行文本选区**：支持鼠标单行拖选、跨多行拖拽与边缘滚动、`Shift+Click` 扩展选区、双击选词、三击选整行、`Split` 模式下严格锁定左栏或右栏、以及 `Ctrl+C`（macOS 为 `Cmd+C`）和右键菜单联动。
+- **可定制 Diff 配色与对比度保护**：内置 **柔和护眼（默认）**、**色盲友好（蓝 / 橙）**、**高对比清晰** 预设，支持分别自定义 Dark/Light 主题的背景与词级差异 Hex 颜色并实时预览；搭配 WCAG 2.1 对比度检查与半透明选区叠层，保证词级高亮与选区下的代码清晰可读。
+
+### 4. 代码智能跳转与全仓库快搜
+- **Tree-sitter + 可选本地 LSP 混合引擎**：
+  - 内置 `TreeSitter.DotNet` 跨平台解析器，原生支持 **C / C++（含 C++20 `.cppm`/`.ixx`/`.ccm`/`.cxxm`/`.mpp` 模块）**、**C#**、**Python**、**TypeScript / JavaScript**。
+  - 可在设置窗口的「代码智能 (LSP)」中按需配置本地语言服务器（如 `clangd`、`csharp-ls`、`pyright-langserver`、`typescript-language-server`）；工作区下 `F12` / `Ctrl+Click` 优先走 2.5s 超时 LSP，不可用或处于历史/对比视图时无缝降级至内置 Tree-sitter。
+- **全局快搜（`Ctrl+P` / 右键全局快搜）**：支持搜文件名、`@符号名` 跳符号定义、`#关键字` 执行全仓库字面量快搜（覆盖工作区未跟踪文件与历史快照）；支持在 Diff / 源码 / Blame 三视图中选中文本右键一键全局快搜，配合 `Alt+←` / `Alt+→` 导航历史自由穿梭。
+
+### 5. 本地离线 Review 批注与报告导出
+- 使用跨平台 **SQLite（WAL 模式）** 持久化最近仓库、主题/字体/Diff配色/LSP 设置、各审查范围的文件已审查进度与行内/范围 Review 批注。
+- 在 Diff 中选中单行或多行后右键可自动带入起止行号添加 `Bug` / `建议` / `疑问` / `细节` 级别批注，支持一键导出或复制 **Markdown 审查报告** 与包含代码上下文的 **AI 修复 Prompt**。
+
+---
+
+## 环境要求
+
+- [.NET 9.0 SDK](https://dotnet.microsoft.com/)（`net9.0`）
+- `Git`（建议 2.23 及以上版本，以支持 `git switch`）
+
+---
+
+## 快速开始
+
+### 编译解决方案
+
+```powershell
+dotnet build VonSense.sln --disable-build-servers -m:1
+```
+*(若已完成首次还原，可追加 `--no-restore` 加快增量构建；Windows 下若当前已运行 `VonSense.App.exe`，重新编译前请先关闭应用窗口以免输出文件被占用。)*
+
+### 运行应用
+
+```powershell
+# 启动应用（可在欢迎页选择仓库或从最近列表打开）
+dotnet run --project src/VonSense.App
+
+# 启动时直接打开一个或多个本地 Git 仓库标签页
+dotnet run --project src/VonSense.App -- <仓库路径1> <仓库路径2>
+```
+
+### 运行自动化测试
+
+```powershell
+dotnet test VonSense.sln --no-build --disable-build-servers -m:1 --verbosity normal
+```
+
+---
+
+## 默认快捷键一览
+
+所有快捷键均可在右上角 **⚙ 设置 / 快捷键** 中搜索、实时按键录制并即时生效（注：`Primary` 在 Windows/Linux 为 `Ctrl`，在 macOS 为 `Cmd`）：
+
+| 快捷键 | 功能说明 | 所属分类 |
+| :--- | :--- | :--- |
+| `Primary+1` / `2` / `3` | 切换「仅看源码」 / 「源码对比」 / 「Blame」视图 | 视图切换 |
+| `Primary+Shift+D` | 切换 Split 左右分栏 / Unified 单栏内联对比 | Diff 对比 |
+| `Primary+Shift+W` | 切换忽略空白字符 (`-w`) | Diff 对比 |
+| `Alt+↑` / `Alt+↓` | 跳转到上 / 下一个 Diff 变更块 (Hunk) | Diff 对比 |
+| `Primary+G` | 从当前 Diff 行跳转到完整源码对应行 | Diff 对比 |
+| `Alt+←` / `Alt+→` | 导航历史后退 / 前进 | 导航 |
+| `Primary+P` | 打开全局快速搜索（文件 / `@符号` / `#全文`） | 导航 |
+| `Primary+F` | 源码视图页内查找 | 代码查看 |
+| `F12` 或 `Primary+Click` | 跳转到符号定义 | 代码查看 |
+| `Primary+Shift+C` | 为当前行或选中范围添加 Review 批注 | 代码查看 |
+| `Primary+B` | 折叠 / 展开左侧边栏 | 窗口与 Git |
+| `F5` | 刷新当前仓库状态 | 窗口与 Git |
+| `Primary+,` | 打开设置与快捷键窗口 | 窗口与 Git |
+| `Primary+W` | 关闭当前代码标签页 | 窗口与 Git |
+
+---
+
+## 项目结构概览
+
+| 项目 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| **VonSense.Core** | `src/VonSense.Core/` | 领域模型（`ReviewTarget`、`DiffModels` 等）、服务接口与纯逻辑辅助类 |
+| **VonSense.Git** | `src/VonSense.Git/` | Git CLI 进程调度、`-z` 流式解析器与防抖工作区文件监听器 |
+| **VonSense.Storage** | `src/VonSense.Storage/` | SQLite WAL 持久化、快捷键配置存储与 Markdown / AI Prompt 导出器 |
+| **VonSense.Intelligence** | `src/VonSense.Intelligence/` | Tree-sitter 多语言符号索引、stdio LSP JSON-RPC 客户端与混合符号服务 |
+| **VonSense.App** | `src/VonSense.App/` | Avalonia 11.3 原生桌面 UI、自定义源码/Diff/Blame 视图控件与主题样式 |
+| **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit 单元测试与真实 Git / SQLite / LSP 管道集成测试 |
+
+> 面向开发者与 AI Agent 的架构约束、构建注意事项及开发约定，请参阅 [AGENTS.md](AGENTS.md)。
