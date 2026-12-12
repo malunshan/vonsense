@@ -1,80 +1,264 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <sys:Double x:Key="ScrollBarSize">12</sys:Double>
+  <sys:Double x:Key="ScrollBarButtonArrowIconFontSize">8</sys:Double>
+
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
-      <SolidColorBrush x:Key="BgCanvas">#12151B</SolidColorBrush>
-      <SolidColorBrush x:Key="BgSidebar">#171B22</SolidColorBrush>
-      <SolidColorBrush x:Key="BgHeader">#1B2028</SolidColorBrush>
-      <SolidColorBrush x:Key="BgElevated">#212733</SolidColorBrush>
-      <SolidColorBrush x:Key="BgHover">#272F3D</SolidColorBrush>
-      <SolidColorBrush x:Key="BgSelected">#263752</SolidColorBrush>
-      <SolidColorBrush x:Key="BorderSubtle">#282F3B</SolidColorBrush>
-      <SolidColorBrush x:Key="BorderStrong">#3A4456</SolidColorBrush>
+      <!-- Codex Obsidian 单色层级 -->
+      <SolidColorBrush x:Key="BgShell">#0D0E10</SolidColorBrush>
+      <SolidColorBrush x:Key="BgCanvas">#141518</SolidColorBrush>
+      <SolidColorBrush x:Key="BgSidebar">#0D0E10</SolidColorBrush>
+      <SolidColorBrush x:Key="BgHeader">#141518</SolidColorBrush>
+      <SolidColorBrush x:Key="BgElevated">#1B1D22</SolidColorBrush>
+      <SolidColorBrush x:Key="BgHover">#23262D</SolidColorBrush>
+      <SolidColorBrush x:Key="BgSelected">#252830</SolidColorBrush>
+      <SolidColorBrush x:Key="BgSegTrack">#15171B</SolidColorBrush>
+      <SolidColorBrush x:Key="BgSegActive">#262932</SolidColorBrush>
+      <SolidColorBrush x:Key="BgBadge">#1E2026</SolidColorBrush>
+      <SolidColorBrush x:Key="BgKbd">#1F2127</SolidColorBrush>
+      <SolidColorBrush x:Key="BorderSubtle">#24262C</SolidColorBrush>
+      <SolidColorBrush x:Key="BorderStrong">#363942</SolidColorBrush>
+      <SolidColorBrush x:Key="BorderFocus">#A1A1AA</SolidColorBrush>
 
-      <SolidColorBrush x:Key="FgPrimary">#E6EDF3</SolidColorBrush>
-      <SolidColorBrush x:Key="FgSecondary">#9DA7B3</SolidColorBrush>
-      <SolidColorBrush x:Key="FgMuted">#6E7681</SolidColorBrush>
-      <SolidColorBrush x:Key="AccentBrush">#4F9CF9</SolidColorBrush>
-      <SolidColorBrush x:Key="AccentHoverBrush">#67ABFA</SolidColorBrush>
-      <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="FgPrimary">#F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="FgSecondary">#A1A1AA</SolidColorBrush>
+      <SolidColorBrush x:Key="FgMuted">#71717A</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentBrush">#F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentHoverBrush">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentFgBrush">#0B0B0D</SolidColorBrush>
 
-      <SolidColorBrush x:Key="DiffAddedFg">#56C27D</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffDeletedFg">#E57373</SolidColorBrush>
+      <!-- Diff 与语义色（仅保留代码差异与审核严重级别彩色） -->
+      <SolidColorBrush x:Key="DiffAddedFg">#4ADE80</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffDeletedFg">#F87171</SolidColorBrush>
 
-      <SolidColorBrush x:Key="DiffHunkBg">#1C2533</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffHunkFg">#79B8FF</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffGhostBg">#151920</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffGutterBg">#151820</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffHunkBg">#1A1C21</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffHunkFg">#A1A1AA</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffGhostBg">#121316</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffGutterBg">#121316</SolidColorBrush>
 
-      <SolidColorBrush x:Key="BlameHeat0">#2D3440</SolidColorBrush>
-      <SolidColorBrush x:Key="BlameHeat1">#2E4A66</SolidColorBrush>
-      <SolidColorBrush x:Key="BlameHeat2">#2D6A8E</SolidColorBrush>
-      <SolidColorBrush x:Key="BlameHeat3">#3B8EA5</SolidColorBrush>
-      <SolidColorBrush x:Key="BlameHeat4">#F59E0B</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat0">#27272A</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat1">#3F3F46</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat2">#71717A</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat3">#A1A1AA</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat4">#F4F4F5</SolidColorBrush>
 
-      <SolidColorBrush x:Key="LineFlashBg">#384F9CF9</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffSelectionBg">#5C3B82F6</SolidColorBrush>
-      <SolidColorBrush x:Key="DangerBrush">#EF5350</SolidColorBrush>
-      <SolidColorBrush x:Key="SuccessBrush">#4AC97B</SolidColorBrush>
-      <SolidColorBrush x:Key="WarningBrush">#F5A623</SolidColorBrush>
+      <SolidColorBrush x:Key="LineFlashBg">#24F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffSelectionBg">#48A1A1AA</SolidColorBrush>
+      <SolidColorBrush x:Key="DangerBrush">#F87171</SolidColorBrush>
+      <SolidColorBrush x:Key="SuccessBrush">#4ADE80</SolidColorBrush>
+      <SolidColorBrush x:Key="WarningBrush">#FBBF24</SolidColorBrush>
+
+      <!-- FluentTheme 原生控件单色覆写 -->
+      <Color x:Key="SystemAccentColor">#F4F4F5</Color>
+      <Color x:Key="SystemAccentColorLight1">#FFFFFF</Color>
+      <Color x:Key="SystemAccentColorLight2">#E4E4E7</Color>
+      <Color x:Key="SystemAccentColorLight3">#D4D4D8</Color>
+      <Color x:Key="SystemAccentColorDark1">#D4D4D8</Color>
+      <Color x:Key="SystemAccentColorDark2">#A1A1AA</Color>
+      <Color x:Key="SystemAccentColorDark3">#71717A</Color>
+
+      <SolidColorBrush x:Key="TextControlBackground">#16171A</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#1B1D22</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBackgroundFocused">#141518</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBorderBrush">#272930</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBorderBrushPointerOver">#383B44</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBorderBrushFocused">#A1A1AA</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlSelectionHighlightColor">#48A1A1AA</SolidColorBrush>
+
+      <SolidColorBrush x:Key="ComboBoxBackground">#16171A</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver">#1E2026</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxBackgroundPressed">#141518</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxBorderBrush">#272930</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver">#383B44</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxDropDownBackground">#16181D</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#2E313A</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver">#23262D</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">#252830</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#2C303A</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#23262D</SolidColorBrush>
+
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked">#F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed">#D4D4D8</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked">#F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed">#D4D4D8</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked">#0B0B0D</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver">#0B0B0D</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed">#0B0B0D</SolidColorBrush>
+
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill">#F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPointerOver">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPressed">#D4D4D8</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke">#F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePressed">#D4D4D8</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonCheckGlyphFill">#0B0B0D</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPointerOver">#0B0B0D</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPressed">#0B0B0D</SolidColorBrush>
+
+      <SolidColorBrush x:Key="SystemControlHighlightListAccentLowBrush">#252830</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightListAccentMediumBrush">#2C303A</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightListAccentHighBrush">#343844</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightAltListAccentLowBrush">#252830</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightAltListAccentMediumBrush">#2C303A</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightAltListAccentHighBrush">#343844</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightListLowBrush">#1E2127</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightListMediumBrush">#252830</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightAccentBrush">#F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlForegroundAccentBrush">#F4F4F5</SolidColorBrush>
+
+      <SolidColorBrush x:Key="FlyoutPresenterBackground">#16181D</SolidColorBrush>
+      <SolidColorBrush x:Key="FlyoutBorderThemeBrush">#2C2F38</SolidColorBrush>
+      <SolidColorBrush x:Key="MenuFlyoutPresenterBackground">#16181D</SolidColorBrush>
+      <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush">#2C2F38</SolidColorBrush>
+      <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver">#23262D</SolidColorBrush>
+      <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed">#2A2E37</SolidColorBrush>
+      <SolidColorBrush x:Key="ToolTipBackground">#1E2026</SolidColorBrush>
+      <SolidColorBrush x:Key="ToolTipBorderBrush">#343741</SolidColorBrush>
+      <SolidColorBrush x:Key="ToolTipForeground">#F4F4F5</SolidColorBrush>
+
+      <Color x:Key="ScrollBarThumbBackgroundColor">#38A1A1AA</Color>
+      <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver">#66A1A1AA</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarThumbFillPressed">#88D4D4D8</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarTrackFill">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver">#14FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarTrackStroke">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarButtonBackground">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarButtonBackgroundPointerOver">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarButtonArrowForeground">#71717A</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarButtonArrowForegroundPointerOver">#D4D4D8</SolidColorBrush>
     </ResourceDictionary>
 
     <ResourceDictionary x:Key="Light">
+      <!-- Codex Paper 单色层级 -->
+      <SolidColorBrush x:Key="BgShell">#F4F4F5</SolidColorBrush>
       <SolidColorBrush x:Key="BgCanvas">#FFFFFF</SolidColorBrush>
-      <SolidColorBrush x:Key="BgSidebar">#F6F8FA</SolidColorBrush>
-      <SolidColorBrush x:Key="BgHeader">#F0F3F6</SolidColorBrush>
+      <SolidColorBrush x:Key="BgSidebar">#F4F4F5</SolidColorBrush>
+      <SolidColorBrush x:Key="BgHeader">#FAFAFB</SolidColorBrush>
       <SolidColorBrush x:Key="BgElevated">#FFFFFF</SolidColorBrush>
-      <SolidColorBrush x:Key="BgHover">#EAEFF4</SolidColorBrush>
-      <SolidColorBrush x:Key="BgSelected">#DCE9FB</SolidColorBrush>
-      <SolidColorBrush x:Key="BorderSubtle">#D8DEE4</SolidColorBrush>
-      <SolidColorBrush x:Key="BorderStrong">#BAC4CE</SolidColorBrush>
+      <SolidColorBrush x:Key="BgHover">#EBECEF</SolidColorBrush>
+      <SolidColorBrush x:Key="BgSelected">#E6E8EC</SolidColorBrush>
+      <SolidColorBrush x:Key="BgSegTrack">#EAECEF</SolidColorBrush>
+      <SolidColorBrush x:Key="BgSegActive">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="BgBadge">#EFEFF2</SolidColorBrush>
+      <SolidColorBrush x:Key="BgKbd">#F0F0F3</SolidColorBrush>
+      <SolidColorBrush x:Key="BorderSubtle">#E4E4E8</SolidColorBrush>
+      <SolidColorBrush x:Key="BorderStrong">#CFCFD6</SolidColorBrush>
+      <SolidColorBrush x:Key="BorderFocus">#52525B</SolidColorBrush>
 
-      <SolidColorBrush x:Key="FgPrimary">#1F2328</SolidColorBrush>
-      <SolidColorBrush x:Key="FgSecondary">#57606A</SolidColorBrush>
-      <SolidColorBrush x:Key="FgMuted">#8C959F</SolidColorBrush>
-      <SolidColorBrush x:Key="AccentBrush">#0969DA</SolidColorBrush>
-      <SolidColorBrush x:Key="AccentHoverBrush">#1A7AF0</SolidColorBrush>
+      <SolidColorBrush x:Key="FgPrimary">#141416</SolidColorBrush>
+      <SolidColorBrush x:Key="FgSecondary">#52525B</SolidColorBrush>
+      <SolidColorBrush x:Key="FgMuted">#8A8A95</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentBrush">#141416</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentHoverBrush">#27272A</SolidColorBrush>
       <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
 
-      <SolidColorBrush x:Key="DiffAddedFg">#1A7F37</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffDeletedFg">#CF222E</SolidColorBrush>
+      <!-- Diff 与语义色 -->
+      <SolidColorBrush x:Key="DiffAddedFg">#16A34A</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffDeletedFg">#DC2626</SolidColorBrush>
 
-      <SolidColorBrush x:Key="DiffHunkBg">#EDF4FC</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffHunkFg">#0550AE</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffGhostBg">#F6F8FA</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffGutterBg">#F6F8FA</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffHunkBg">#F4F4F6</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffHunkFg">#52525B</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffGhostBg">#FAFAFB</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffGutterBg">#FAFAFB</SolidColorBrush>
 
-      <SolidColorBrush x:Key="BlameHeat0">#D0D7DE</SolidColorBrush>
-      <SolidColorBrush x:Key="BlameHeat1">#9EC5FE</SolidColorBrush>
-      <SolidColorBrush x:Key="BlameHeat2">#54AEFF</SolidColorBrush>
-      <SolidColorBrush x:Key="BlameHeat3">#0969DA</SolidColorBrush>
-      <SolidColorBrush x:Key="BlameHeat4">#D97706</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat0">#E4E4E7</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat1">#D4D4D8</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat2">#A1A1AA</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat3">#52525B</SolidColorBrush>
+      <SolidColorBrush x:Key="BlameHeat4">#18181B</SolidColorBrush>
 
-      <SolidColorBrush x:Key="LineFlashBg">#380969DA</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffSelectionBg">#4A0969DA</SolidColorBrush>
-      <SolidColorBrush x:Key="DangerBrush">#CF222E</SolidColorBrush>
-      <SolidColorBrush x:Key="SuccessBrush">#1A7F37</SolidColorBrush>
-      <SolidColorBrush x:Key="WarningBrush">#BF8700</SolidColorBrush>
+      <SolidColorBrush x:Key="LineFlashBg">#1618181B</SolidColorBrush>
+      <SolidColorBrush x:Key="DiffSelectionBg">#2A18181B</SolidColorBrush>
+      <SolidColorBrush x:Key="DangerBrush">#DC2626</SolidColorBrush>
+      <SolidColorBrush x:Key="SuccessBrush">#16A34A</SolidColorBrush>
+      <SolidColorBrush x:Key="WarningBrush">#D97706</SolidColorBrush>
+
+      <!-- FluentTheme 原生控件单色覆写 -->
+      <Color x:Key="SystemAccentColor">#141416</Color>
+      <Color x:Key="SystemAccentColorLight1">#27272A</Color>
+      <Color x:Key="SystemAccentColorLight2">#3F3F46</Color>
+      <Color x:Key="SystemAccentColorLight3">#52525B</Color>
+      <Color x:Key="SystemAccentColorDark1">#141416</Color>
+      <Color x:Key="SystemAccentColorDark2">#09090B</Color>
+      <Color x:Key="SystemAccentColorDark3">#000000</Color>
+
+      <SolidColorBrush x:Key="TextControlBackground">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#FAFAFB</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBackgroundFocused">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBorderBrush">#DCDCE2</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBorderBrushPointerOver">#B8B8C2</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlBorderBrushFocused">#52525B</SolidColorBrush>
+      <SolidColorBrush x:Key="TextControlSelectionHighlightColor">#2A18181B</SolidColorBrush>
+
+      <SolidColorBrush x:Key="ComboBoxBackground">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver">#F8F8FA</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxBackgroundPressed">#F0F0F3</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxBorderBrush">#DCDCE2</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver">#B8B8C2</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxDropDownBackground">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#D8D8DF</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver">#EFEFF2</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">#E6E8EC</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#DFDFE6</SolidColorBrush>
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#D5D6DE</SolidColorBrush>
+
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked">#141416</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver">#27272A</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed">#09090B</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked">#141416</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver">#27272A</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed">#09090B</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed">#FFFFFF</SolidColorBrush>
+
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill">#141416</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPointerOver">#27272A</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPressed">#09090B</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke">#141416</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver">#27272A</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePressed">#09090B</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonCheckGlyphFill">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPointerOver">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPressed">#FFFFFF</SolidColorBrush>
+
+      <SolidColorBrush x:Key="SystemControlHighlightListAccentLowBrush">#E6E8EC</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightListAccentMediumBrush">#DCDFE5</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightListAccentHighBrush">#D2D5DD</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightAltListAccentLowBrush">#E6E8EC</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightAltListAccentMediumBrush">#DCDFE5</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightAltListAccentHighBrush">#D2D5DD</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightListLowBrush">#EFEFF2</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightListMediumBrush">#E6E8EC</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlHighlightAccentBrush">#141416</SolidColorBrush>
+      <SolidColorBrush x:Key="SystemControlForegroundAccentBrush">#141416</SolidColorBrush>
+
+      <SolidColorBrush x:Key="FlyoutPresenterBackground">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="FlyoutBorderThemeBrush">#DCDCE2</SolidColorBrush>
+      <SolidColorBrush x:Key="MenuFlyoutPresenterBackground">#FFFFFF</SolidColorBrush>
+      <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush">#DCDCE2</SolidColorBrush>
+      <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver">#F0F0F3</SolidColorBrush>
+      <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed">#E6E8EC</SolidColorBrush>
+      <SolidColorBrush x:Key="ToolTipBackground">#141416</SolidColorBrush>
+      <SolidColorBrush x:Key="ToolTipBorderBrush">#27272A</SolidColorBrush>
+      <SolidColorBrush x:Key="ToolTipForeground">#FFFFFF</SolidColorBrush>
+
+      <Color x:Key="ScrollBarThumbBackgroundColor">#3852525B</Color>
+      <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver">#6652525B</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarThumbFillPressed">#8818181B</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarTrackFill">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver">#0C000000</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarTrackStroke">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarButtonBackground">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarButtonBackgroundPointerOver">Transparent</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarButtonArrowForeground">#8A8A95</SolidColorBrush>
+      <SolidColorBrush x:Key="ScrollBarButtonArrowForegroundPointerOver">#141416</SolidColorBrush>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
@@ -95,7 +279,13 @@
   <StreamGeometry x:Key="IconArrowUp">M4,12 L5.41,13.41 L11,7.83 L11,20 L13,20 L13,7.83 L18.58,13.42 L20,12 L12,4 Z</StreamGeometry>
   <StreamGeometry x:Key="IconArrowDown">M20,12 L18.59,10.59 L13,16.17 L13,4 L11,4 L11,16.17 L5.42,10.58 L4,12 L12,20 Z</StreamGeometry>
   <StreamGeometry x:Key="IconSplitView">M3,5 C3,3.895 3.895,3 5,3 L19,3 C20.105,3 21,3.895 21,5 L21,19 C21,20.105 20.105,21 19,21 L5,21 C3.895,21 3,20.105 3,19 Z M11,5 L5,5 L5,19 L11,19 Z M19,5 L13,5 L13,19 L19,19 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconUnifiedView">M3,5 C3,3.895 3.895,3 5,3 L19,3 C20.105,3 21,3.895 21,5 L21,19 C21,20.105 20.105,21 19,21 L5,21 C3.895,21 3,20.105 3,19 Z M19,5 L5,5 L5,19 L19,19 Z M7,8 L17,8 L17,10 L7,10 Z M7,12 L17,12 L17,14 L7,14 Z M7,16 L13,16 L13,18 L7,18 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconWhitespace">M3,13 L5.2,13 L5.2,17 L18.8,17 L18.8,13 L21,13 L21,19.2 L3,19.2 Z M7.5,7 C8.33,7 9,7.67 9,8.5 C9,9.33 8.33,10 7.5,10 C6.67,10 6,9.33 6,8.5 C6,7.67 6.67,7 7.5,7 Z M12,7 C12.83,7 13.5,7.67 13.5,8.5 C13.5,9.33 12.83,10 12,10 C11.17,10 10.5,9.33 10.5,8.5 C10.5,7.67 11.17,7 12,7 Z M16.5,7 C17.33,7 18,7.67 18,8.5 C18,9.33 17.33,10 16.5,10 C15.67,10 15,9.33 15,8.5 C15,7.67 15.67,7 16.5,7 Z</StreamGeometry>
   <StreamGeometry x:Key="IconCodeSource">M9.4,16.6 L4.8,12 L9.4,7.4 L8,6 L2,12 L8,18 Z M14.6,16.6 L19.2,12 L14.6,7.4 L16,6 L22,12 L16,18 Z</StreamGeometry>
   <StreamGeometry x:Key="IconPlus">M19,13 L13,13 L13,19 L11,19 L11,13 L5,13 L5,11 L11,11 L11,5 L13,5 L13,11 L19,11 Z</StreamGeometry>
   <StreamGeometry x:Key="IconMinus">M19,13 L5,13 L5,11 L19,11 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconKeyboard">M4,5 L20,5 C21.1,5 22,5.9 22,7 L22,17 C22,18.1 21.1,19 20,19 L4,19 C2.9,19 2,18.1 2,17 L2,7 C2,5.9 2.9,5 4,5 Z M4,7 L4,17 L20,17 L20,7 Z M6,9 L8,9 L8,11 L6,11 Z M10,9 L12,9 L12,11 L10,11 Z M14,9 L16,9 L16,11 L14,11 Z M18,9 L19,9 L19,11 L18,11 Z M8,13 L16,13 L16,15 L8,15 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconSliders">M4,6 L14,6 L14,8 L4,8 Z M18,6 L20,6 L20,8 L18,8 Z M15,4 L17,4 L17,10 L15,10 Z M4,11 L8,11 L8,13 L4,13 Z M12,11 L20,11 L20,13 L12,13 Z M9,9 L11,9 L11,15 L9,15 Z M4,16 L13,16 L13,18 L4,18 Z M17,16 L20,16 L20,18 L17,18 Z M14,14 L16,14 L16,20 L14,20 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconSparkles">M12,2 L14.2,7.8 L20,10 L14.2,12.2 L12,18 L9.8,12.2 L4,10 L9.8,7.8 Z M19,15 L20,17.5 L22.5,18.5 L20,19.5 L19,22 L18,19.5 L15.5,18.5 L18,17.5 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconCheck">M9.5,16.6 L4.8,11.9 L6.2,10.5 L9.5,13.8 L17.8,5.5 L19.2,6.9 Z</StreamGeometry>
 </ResourceDictionary>

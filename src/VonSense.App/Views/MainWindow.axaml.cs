@@ -80,9 +80,12 @@ public partial class MainWindow : Window
                 ApplyInitialWindowPlacement(_initialBounds);
             }
 
+            SyncWindowChromeInsets();
             SyncSidebarColumnWidth();
             UpdateCommentsDrawerPresentation();
         };
+
+        SyncWindowChromeInsets();
 
         Closing += (_, _) => SaveCurrentWindowBounds();
 
@@ -103,6 +106,14 @@ public partial class MainWindow : Window
         if (change.Property == ClientSizeProperty || change.Property == WindowStateProperty)
         {
             CaptureNormalWindowBounds();
+        }
+
+        if (change.Property == OffScreenMarginProperty ||
+            change.Property == WindowDecorationMarginProperty ||
+            change.Property == IsExtendedIntoWindowDecorationsProperty ||
+            change.Property == WindowStateProperty)
+        {
+            SyncWindowChromeInsets();
         }
     }
 
@@ -257,6 +268,13 @@ public partial class MainWindow : Window
         ToolTip.SetTip(PrevHunkBtn, Tip("Main_TipPrevHunk", AppCommandIds.PrevHunk));
         ToolTip.SetTip(NextHunkBtn, Tip("Main_TipNextHunk", AppCommandIds.NextHunk));
         ToolTip.SetTip(JumpToSourceBtn, Tip("Main_TipJumpToSource", AppCommandIds.JumpDiffToSource));
+
+        var rawQuickOpenGesture = _keybindings.GetGesture(AppCommandIds.QuickOpen);
+        QuickOpenShortcutBadge.IsVisible = !string.IsNullOrWhiteSpace(rawQuickOpenGesture);
+        if (QuickOpenShortcutBadge.IsVisible)
+        {
+            QuickOpenShortcutText.Text = _keybindings.FormatForDisplay(rawQuickOpenGesture);
+        }
     }
 
     private void ApplyThemeAndFonts(AppSettings settings)
@@ -357,9 +375,89 @@ public partial class MainWindow : Window
 
     private async void OnRecentRepoClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: RecentRepoItem item })
+        if (sender is Button { DataContext: RecentRepoItem item } btn)
         {
+            btn.FindAncestorOfType<Popup>()?.Close();
             await _vm.OpenRepositoryAsync(item.Path);
+        }
+    }
+
+    private async void OnRepoMenuSwitchClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: RepoTabViewModel tab } btn)
+        {
+            btn.FindAncestorOfType<Popup>()?.Close();
+            await _vm.SelectRepoTabCommand.ExecuteAsync(tab);
+        }
+    }
+
+    private async void OnRepoMenuOpenNewClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn)
+        {
+            btn.FindAncestorOfType<Popup>()?.Close();
+        }
+
+        await _vm.BrowseAndOpenRepositoryCommand.ExecuteAsync(null);
+    }
+
+    private async void OnRepoMenuCloseCurrentClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn)
+        {
+            btn.FindAncestorOfType<Popup>()?.Close();
+        }
+
+        await _vm.CloseRepoTabCommand.ExecuteAsync(null);
+    }
+
+    private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (e.Source is Visual v &&
+            (v.FindAncestorOfType<Button>(includeSelf: true) is not null ||
+             v.FindAncestorOfType<TextBox>(includeSelf: true) is not null ||
+             v.FindAncestorOfType<ComboBox>(includeSelf: true) is not null))
+        {
+            return;
+        }
+
+        if (e.ClickCount == 2)
+        {
+            WindowState = WindowState == WindowState.Maximized
+                ? WindowState.Normal
+                : WindowState.Maximized;
+            e.Handled = true;
+            return;
+        }
+
+        BeginMoveDrag(e);
+    }
+
+    private void SyncWindowChromeInsets()
+    {
+        if (RootShellBorder is null || CaptionButtonsLeftSpacer is null || CaptionButtonsRightSpacer is null)
+        {
+            return;
+        }
+
+        if (IsExtendedIntoWindowDecorations)
+        {
+            RootShellBorder.Padding = OffScreenMargin;
+            CaptionButtonsLeftSpacer.Width = WindowDecorationMargin.Left;
+            CaptionButtonsRightSpacer.Width = Math.Max(
+                WindowDecorationMargin.Right,
+                OperatingSystem.IsWindows() ? 142 : 0);
+        }
+        else
+        {
+            RootShellBorder.Padding = new Thickness(0);
+            CaptionButtonsLeftSpacer.Width = 0;
+            CaptionButtonsRightSpacer.Width = 0;
         }
     }
 
@@ -708,6 +806,10 @@ public partial class MainWindow : Window
             sidebarColumn.MaxWidth = 0;
             sidebarColumn.Width = new GridLength(0);
         }
+
+        MainCanvasBorder.Margin = _vm.IsSidebarVisible
+            ? new Thickness(0, 2, 8, 4)
+            : new Thickness(8, 2, 8, 4);
     }
 
     private void ClampSidebarOnResize()

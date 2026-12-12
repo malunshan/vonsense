@@ -73,5 +73,5 @@ public partial class SettingsWindow : Window
     }
 
     public void ApplySafeBounds(Window? owner)
-        => WindowSizingService.ApplyDialogBounds(this, owner, 800, 580, 520, 380);
+        => WindowSizingService.ApplyDialogBounds(this, owner, 820, 580, 540, 400);
 }

@@ -459,4 +459,11 @@
   <data name="Main_TipCommentsDrawer" xml:space="preserve"><value>Toggle Comments Drawer</value></data>
   <data name="Main_DiffLayoutSplitShort" xml:space="preserve"><value>Split</value></data>
   <data name="Main_DiffLayoutUnifiedShort" xml:space="preserve"><value>Unified</value></data>
+
+  <!-- Codex & Antigravity UI Redesign Strings -->
+  <data name="Main_CommandBarPlaceholder" xml:space="preserve"><value>Search files, @symbols, or #text...</value></data>
+  <data name="Main_RepoMenuOpenNew" xml:space="preserve"><value>Open Another Repository...</value></data>
+  <data name="Main_RepoMenuCloseCurrent" xml:space="preserve"><value>Close Current Repository</value></data>
+  <data name="Main_RepoMenuOpenedRepos" xml:space="preserve"><value>Open Repositories</value></data>
+  <data name="QuickOpen_FooterKeys" xml:space="preserve"><value>↑↓ Navigate · Enter Open · @ Symbols · # Text</value></data>
 </root>

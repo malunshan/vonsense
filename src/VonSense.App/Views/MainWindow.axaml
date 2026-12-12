@@ -12,1249 +12,1423 @@
         MinWidth="760"
         MinHeight="480"
         WindowStartupLocation="Manual"
-        Background="{DynamicResource BgCanvas}"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="PreferSystemChrome"
+        ExtendClientAreaTitleBarHeightHint="40"
+        Background="{DynamicResource BgShell}"
         Foreground="{DynamicResource FgPrimary}">
 
   <Window.Styles>
     <Style Selector="Border.tab-pill">
-      <Setter Property="Background" Value="{DynamicResource BgElevated}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.tab-pill:pointerover">
+      <Setter Property="Background" Value="{DynamicResource BgHover}" />
     </Style>
     <Style Selector="Border.tab-pill.active">
-      <Setter Property="Background" Value="{DynamicResource BgCanvas}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource BgSegActive}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}" />
     </Style>
   </Window.Styles>
 
-  <Grid RowDefinitions="Auto,Auto,*,Auto">
-    <!-- 顶部紧凑工具栏 -->
-    <Border Grid.Row="0"
-            MinHeight="40"
-            Background="{DynamicResource BgHeader}"
-            BorderBrush="{DynamicResource BorderSubtle}"
-            BorderThickness="0,0,0,1"
-            Padding="8,4">
-      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-        <!-- 左侧：仓库与侧边栏开关 -->
-        <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*" ColumnSpacing="4" VerticalAlignment="Center">
-          <Button x:Name="SidebarToggleBtn"
-                  Grid.Column="0"
-                  Classes="icon"
-                  IsVisible="{Binding HasRepo}"
-                  Command="{Binding ToggleSidebarCommand}">
-            <PathIcon Width="14" Height="14" Data="{StaticResource IconSidebar}" />
-          </Button>
-          <TextBlock Grid.Column="1"
-                     VerticalAlignment="Center"
-                     FontWeight="SemiBold"
-                     FontSize="14"
-                     Margin="2,0,6,0"
-                     IsVisible="{Binding !HasRepo}"
-                     Text="VonSense" />
-          <Button x:Name="OpenRepoBtn"
-                  Grid.Column="2"
-                  Classes="pill compact"
-                  Command="{Binding BrowseAndOpenRepositoryCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-              <PathIcon Width="13" Height="13" Data="{StaticResource IconFolderOpen}" />
-              <TextBlock VerticalAlignment="Center" Text="{loc:Tr Main_OpenRepo}" />
+  <Border x:Name="RootShellBorder" Background="{DynamicResource BgShell}">
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+      <!-- 顶部 40px 一体化融合标题栏 -->
+      <Border x:Name="TitleBarHost"
+              Grid.Row="0"
+              MinHeight="40"
+              Background="{DynamicResource BgShell}"
+              Padding="8,4"
+              PointerPressed="OnTitleBarPointerPressed">
+        <Grid ColumnDefinitions="Auto,*,Auto,*,Auto" ColumnSpacing="8">
+          <!-- macOS 原生红绿灯占位区 -->
+          <Panel x:Name="CaptionButtonsLeftSpacer" Grid.Column="0" Width="0" IsHitTestVisible="False" />
+
+          <!-- 左侧：侧边栏开关、仓库切换胶囊、分支切换胶囊 -->
+          <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="4" VerticalAlignment="Center">
+            <Button x:Name="SidebarToggleBtn"
+                    Grid.Column="0"
+                    Classes="icon"
+                    IsVisible="{Binding HasRepo}"
+                    Command="{Binding ToggleSidebarCommand}">
+              <PathIcon Width="14" Height="14" Data="{StaticResource IconSidebar}" />
+            </Button>
+
+            <!-- 未打开仓库时的欢迎品牌与打开/最近按钮 -->
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding !HasRepo}">
+              <TextBlock VerticalAlignment="Center"
+                         FontWeight="SemiBold"
+                         FontSize="13.5"
+                         Margin="4,0,6,0"
+                         IsHitTestVisible="False"
+                         Text="VonSense" />
+              <Button x:Name="OpenRepoBtn"
+                      Classes="pill compact"
+                      Command="{Binding BrowseAndOpenRepositoryCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <PathIcon Width="13" Height="13" Data="{StaticResource IconFolderOpen}" />
+                  <TextBlock VerticalAlignment="Center" Text="{loc:Tr Main_OpenRepo}" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="RecentBtn"
+                      Classes="subtle compact"
+                      Content="{loc:Tr Main_Recent}"
+                      IsVisible="{Binding HasRecentRepos}">
+                <Button.Flyout>
+                  <Flyout Placement="BottomEdgeAlignedLeft">
+                    <ItemsControl ItemsSource="{Binding RecentRepos}" MaxWidth="360">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="core:RecentRepoItem">
+                          <Button Classes="subtle"
+                                  HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Left"
+                                  Click="OnRecentRepoClick">
+                            <StackPanel>
+                              <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding DisplayName}" />
+                              <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}" TextTrimming="CharacterEllipsis" Text="{Binding Path}" />
+                            </StackPanel>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
             </StackPanel>
+
+            <!-- 已打开仓库时的仓库切换胶囊 -->
+            <Button x:Name="RepoMenuBtn"
+                    Grid.Column="2"
+                    Classes="subtle compact"
+                    MaxWidth="164"
+                    IsVisible="{Binding HasRepo}"
+                    ToolTip.Tip="{Binding RepoPath}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                <PathIcon Grid.Column="0" Width="13" Height="13" Foreground="{DynamicResource FgSecondary}" Data="{StaticResource IconFolderOpen}" />
+                <TextBlock Grid.Column="1"
+                           FontSize="12.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Text="{Binding RepoDisplayName}" />
+                <PathIcon Grid.Column="2" Width="9" Height="9" Foreground="{DynamicResource FgMuted}" Data="{StaticResource IconChevronDown}" />
+              </Grid>
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedLeft">
+                  <StackPanel Spacing="6" MinWidth="250" MaxWidth="360">
+                    <StackPanel Spacing="2" IsVisible="{Binding HasMultipleRepoTabs}">
+                      <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_RepoMenuOpenedRepos}" />
+                      <ItemsControl ItemsSource="{Binding RepoTabs}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:RepoTabViewModel">
+                            <Button Classes="subtle"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="8,5"
+                                    Click="OnRepoMenuSwitchClick">
+                              <Grid ColumnDefinitions="16,*,Auto" ColumnSpacing="6">
+                                <PathIcon Grid.Column="0"
+                                          Width="11"
+                                          Height="11"
+                                          Foreground="{DynamicResource FgPrimary}"
+                                          IsVisible="{Binding IsActive}"
+                                          Data="{StaticResource IconCheck}" />
+                                <TextBlock Grid.Column="1" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}" />
+                                <TextBlock Grid.Column="2" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding CurrentBranch}" />
+                              </Grid>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <Separator Margin="0,4" />
+                    </StackPanel>
+
+                    <Button Classes="subtle"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Click="OnRepoMenuOpenNewClick">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Width="13" Height="13" Data="{StaticResource IconFolderOpen}" />
+                        <TextBlock VerticalAlignment="Center" Text="{loc:Tr Main_RepoMenuOpenNew}" />
+                      </StackPanel>
+                    </Button>
+
+                    <StackPanel Spacing="2" IsVisible="{Binding HasRecentRepos}">
+                      <Separator Margin="0,2" />
+                      <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_RecentRepositories}" />
+                      <ScrollViewer MaxHeight="200">
+                        <ItemsControl ItemsSource="{Binding RecentRepos}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="core:RecentRepoItem">
+                              <Button Classes="subtle"
+                                      HorizontalAlignment="Stretch"
+                                      HorizontalContentAlignment="Left"
+                                      Padding="8,5"
+                                      Click="OnRecentRepoClick">
+                                <StackPanel>
+                                  <TextBlock FontSize="12.5" FontWeight="Medium" Text="{Binding DisplayName}" />
+                                  <TextBlock FontSize="10.5" Foreground="{DynamicResource FgMuted}" TextTrimming="CharacterEllipsis" Text="{Binding Path}" />
+                                </StackPanel>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                    </StackPanel>
+
+                    <Separator Margin="0,2" />
+                    <Button Classes="subtle"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Foreground="{DynamicResource DangerBrush}"
+                            Content="{loc:Tr Main_RepoMenuCloseCurrent}"
+                            Click="OnRepoMenuCloseCurrentClick" />
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+
+            <!-- 分支切换胶囊 -->
+            <Button x:Name="BranchBtn"
+                    Grid.Column="3"
+                    HorizontalAlignment="Left"
+                    Classes="subtle compact"
+                    MaxWidth="156"
+                    IsVisible="{Binding HasRepo}"
+                    ToolTip.Tip="{Binding CurrentBranch}">
+              <Button.Content>
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4">
+                  <PathIcon Grid.Column="0" Width="12" Height="12" Foreground="{DynamicResource FgSecondary}" Data="{StaticResource IconBranch}" />
+                  <TextBlock Grid.Column="1"
+                             FontSize="12"
+                             FontWeight="Medium"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             Text="{Binding CurrentBranch}" />
+                  <TextBlock Grid.Column="2"
+                             FontSize="11"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource FgMuted}"
+                             IsVisible="{Binding BranchAheadBehind, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             Text="{Binding BranchAheadBehind}" />
+                  <PathIcon Grid.Column="3" Width="9" Height="9" Foreground="{DynamicResource FgMuted}" Data="{StaticResource IconChevronDown}" />
+                </Grid>
+              </Button.Content>
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedLeft">
+                  <StackPanel Spacing="6" MinWidth="220" MaxHeight="360">
+                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_SwitchBranchHeader}" />
+                    <ScrollViewer MaxHeight="300">
+                      <ItemsControl ItemsSource="{Binding LocalBranches}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="core:GitBranch">
+                            <Button Classes="subtle"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="8,5"
+                                    Click="OnSwitchBranchClick">
+                              <Grid ColumnDefinitions="16,*" ColumnSpacing="4">
+                                <PathIcon Grid.Column="0"
+                                          Width="11"
+                                          Height="11"
+                                          Foreground="{DynamicResource FgPrimary}"
+                                          IsVisible="{Binding IsCurrent}"
+                                          Data="{StaticResource IconCheck}" />
+                                <TextBlock Grid.Column="1" FontSize="12.5" Text="{Binding Name}" />
+                              </Grid>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+          </Grid>
+
+          <!-- 中央：Codex / Antigravity 全局快搜命令胶囊 -->
+          <Button x:Name="QuickOpenBtn"
+                  Grid.Column="2"
+                  Classes="command-pill"
+                  MinWidth="136"
+                  MaxWidth="340"
+                  IsVisible="{Binding HasRepo}"
+                  Command="{Binding OpenQuickOpenCommand}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+              <PathIcon Grid.Column="0" Width="13" Height="13" Foreground="{DynamicResource FgMuted}" Data="{StaticResource IconSearch}" />
+              <TextBlock Grid.Column="1"
+                         FontSize="12"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource FgMuted}"
+                         TextTrimming="CharacterEllipsis"
+                         Text="{loc:Tr Main_CommandBarPlaceholder}" />
+              <Border x:Name="QuickOpenShortcutBadge" Grid.Column="2" Classes="kbd-badge">
+                <TextBlock x:Name="QuickOpenShortcutText"
+                           FontFamily="Consolas, monospace"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource FgSecondary}"
+                           Text="Ctrl+P" />
+              </Border>
+            </Grid>
           </Button>
-          <Button x:Name="RecentBtn"
-                  Grid.Column="3"
+
+          <!-- 右侧：批注、导出、刷新、主题与设置 -->
+          <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4" VerticalAlignment="Center">
+            <Button x:Name="CommentsBtn"
+                    Classes="icon"
+                    Classes.active="{Binding IsCommentsDrawerVisible}"
+                    IsVisible="{Binding HasRepo}"
+                    ToolTip.Tip="{Binding CommentsHeader}"
+                    Command="{Binding ToggleCommentsDrawerCommand}">
+              <PathIcon Width="14" Height="14" Data="{StaticResource IconComment}" />
+            </Button>
+            <Button x:Name="ExportBtn"
+                    Classes="icon"
+                    IsVisible="{Binding HasRepo}"
+                    ToolTip.Tip="{loc:Tr Main_TipExportReview}">
+              <PathIcon Width="14" Height="14" Data="{StaticResource IconExport}" />
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedRight">
+                  <StackPanel Spacing="4" MinWidth="220">
+                    <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Content="{loc:Tr Main_ExportCopyMarkdown}" Command="{Binding ExportMarkdownCopyCommand}" />
+                    <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Content="{loc:Tr Main_ExportSaveMarkdown}" Command="{Binding ExportMarkdownSaveCommand}" />
+                    <Separator />
+                    <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Content="{loc:Tr Main_ExportCopyAiPrompt}" Command="{Binding ExportAiPromptCopyCommand}" />
+                    <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Content="{loc:Tr Main_ExportSaveAiPrompt}" Command="{Binding ExportAiPromptSaveCommand}" />
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+            <Button x:Name="RefreshBtn"
+                    Classes="icon"
+                    IsVisible="{Binding HasRepo}"
+                    Command="{Binding RefreshAllCommand}">
+              <PathIcon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
+            </Button>
+            <Button x:Name="ThemeBtn"
+                    Classes="icon"
+                    ToolTip.Tip="{loc:Tr Main_ToggleThemeTip}"
+                    Command="{Binding ToggleThemeCommand}">
+              <PathIcon Width="14" Height="14" Data="{StaticResource IconTheme}" />
+            </Button>
+            <Button x:Name="SettingsBtn"
+                    Classes="icon"
+                    Command="{Binding OpenSettingsCommand}">
+              <PathIcon Width="14" Height="14" Data="{StaticResource IconSettings}" />
+            </Button>
+          </StackPanel>
+
+          <!-- Windows 原生最小化/最大化/关闭按钮安全占位区 -->
+          <Panel x:Name="CaptionButtonsRightSpacer" Grid.Column="4" Width="0" IsHitTestVisible="False" />
+        </Grid>
+      </Border>
+
+      <!-- 多仓库标签栏（仅打开 >=2 个仓库时展开，单仓库时收纳于顶栏胶囊） -->
+      <Border Grid.Row="1"
+              IsVisible="{Binding HasMultipleRepoTabs}"
+              MinHeight="30"
+              Background="{DynamicResource BgShell}"
+              Padding="8,0,8,4">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+          <ScrollViewer Grid.Column="0"
+                        HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled"
+                        PointerWheelChanged="OnHorizontalTabStripWheel">
+            <ItemsControl ItemsSource="{Binding RepoTabs}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:RepoTabViewModel">
+                  <Border CornerRadius="6"
+                          Classes="tab-pill"
+                          Classes.active="{Binding IsActive}"
+                          BorderThickness="1"
+                          MaxWidth="220"
+                          Padding="4,2">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
+                      <Button Grid.Column="0"
+                              Classes="subtle compact"
+                              MinHeight="22"
+                              Padding="5,1"
+                              HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Left"
+                              ToolTip.Tip="{Binding RepoPath}"
+                              Click="OnRepoTabSelectClick">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                          <TextBlock Grid.Column="0"
+                                     FontSize="12"
+                                     FontWeight="Medium"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis"
+                                     Text="{Binding DisplayName}" />
+                          <TextBlock Grid.Column="1"
+                                     FontSize="11"
+                                     VerticalAlignment="Center"
+                                     MaxWidth="80"
+                                     TextTrimming="CharacterEllipsis"
+                                     Foreground="{DynamicResource FgMuted}"
+                                     IsVisible="{Binding CurrentBranch, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                     Text="{Binding CurrentBranch, StringFormat='({0})'}" />
+                        </Grid>
+                      </Button>
+                      <Button Grid.Column="1"
+                              Classes="icon-sm"
+                              Width="20"
+                              Height="20"
+                              MinWidth="20"
+                              MinHeight="20"
+                              Foreground="{DynamicResource FgMuted}"
+                              ToolTip.Tip="{loc:Tr Main_TipCloseTab}"
+                              Click="OnRepoTabCloseClick">
+                        <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
+                      </Button>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <Button Grid.Column="1"
                   Classes="subtle compact"
-                  Content="{loc:Tr Main_Recent}"
-                  IsVisible="{Binding HasRecentRepos}">
-            <Button.Flyout>
-              <Flyout Placement="BottomEdgeAlignedLeft">
-                <ItemsControl ItemsSource="{Binding RecentRepos}" MaxWidth="360">
+                  VerticalAlignment="Center"
+                  ToolTip.Tip="{loc:Tr Main_NewRepoTabTip}"
+                  Content="{loc:Tr Main_AddRepoTab}"
+                  Command="{Binding BrowseAndOpenRepositoryCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- 欢迎页（未打开仓库时） -->
+      <ScrollViewer Grid.Row="2" IsVisible="{Binding !HasRepo}" Background="{DynamicResource BgShell}">
+        <Border HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                MaxWidth="460"
+                MinWidth="320"
+                Margin="20,16"
+                Padding="28"
+                CornerRadius="12"
+                Background="{DynamicResource BgCanvas}"
+                BorderBrush="{DynamicResource BorderSubtle}"
+                BorderThickness="1">
+          <StackPanel Spacing="18">
+            <StackPanel Spacing="6">
+              <TextBlock FontSize="22" FontWeight="SemiBold" Text="VonSense" />
+              <TextBlock FontSize="13"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource FgSecondary}"
+                         Text="{loc:Tr Main_WelcomeSubtitle}" />
+            </StackPanel>
+
+            <Button Classes="primary"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="12,10"
+                    FontSize="13.5"
+                    Content="{loc:Tr Main_OpenLocalGitRepo}"
+                    Command="{Binding BrowseAndOpenRepositoryCommand}" />
+
+            <StackPanel Spacing="6" IsVisible="{Binding HasRecentRepos}">
+              <TextBlock FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource FgMuted}"
+                         Text="{loc:Tr Main_RecentRepositories}" />
+              <ScrollViewer MaxHeight="240">
+                <ItemsControl ItemsSource="{Binding RecentRepos}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="core:RecentRepoItem">
                       <Button Classes="subtle"
                               HorizontalAlignment="Stretch"
                               HorizontalContentAlignment="Left"
+                              Padding="10,7"
                               Click="OnRecentRepoClick">
-                        <StackPanel>
+                        <StackPanel Spacing="1">
                           <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding DisplayName}" />
-                          <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}" TextTrimming="CharacterEllipsis" Text="{Binding Path}" />
+                          <TextBlock FontSize="11"
+                                     Foreground="{DynamicResource FgMuted}"
+                                     TextTrimming="CharacterEllipsis"
+                                     Text="{Binding Path}" />
                         </StackPanel>
                       </Button>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-              </Flyout>
-            </Button.Flyout>
-          </Button>
-          <Button x:Name="BranchBtn"
-                  Grid.Column="4"
-                  HorizontalAlignment="Left"
-                  Classes="pill compact"
-                  MaxWidth="190"
-                  IsVisible="{Binding HasRepo}"
-                  ToolTip.Tip="{Binding CurrentBranch}">
-            <Button.Content>
-              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4">
-                <PathIcon Grid.Column="0" Width="12" Height="12" Foreground="{DynamicResource AccentBrush}" Data="{StaticResource IconBranch}" />
-                <TextBlock Grid.Column="1"
-                           FontSize="12"
-                           FontWeight="Medium"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"
-                           Text="{Binding CurrentBranch}" />
-                <TextBlock Grid.Column="2"
-                           FontSize="11"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource FgSecondary}"
-                           IsVisible="{Binding BranchAheadBehind, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                           Text="{Binding BranchAheadBehind}" />
-                <PathIcon Grid.Column="3" Width="9" Height="9" Foreground="{DynamicResource FgMuted}" Data="{StaticResource IconChevronDown}" />
-              </Grid>
-            </Button.Content>
-            <Button.Flyout>
-              <Flyout Placement="BottomEdgeAlignedLeft">
-                <StackPanel Spacing="6" MinWidth="220" MaxHeight="360">
-                  <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_SwitchBranchHeader}" />
-                  <ScrollViewer MaxHeight="300">
-                    <ItemsControl ItemsSource="{Binding LocalBranches}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="core:GitBranch">
-                          <Button Classes="subtle"
-                                  HorizontalAlignment="Stretch"
-                                  HorizontalContentAlignment="Left"
-                                  Padding="8,5"
-                                  Click="OnSwitchBranchClick">
-                            <Grid ColumnDefinitions="16,*" ColumnSpacing="4">
-                              <TextBlock Grid.Column="0"
-                                         FontWeight="Bold"
-                                         Foreground="{DynamicResource AccentBrush}"
-                                         IsVisible="{Binding IsCurrent}"
-                                         Text="✓" />
-                              <TextBlock Grid.Column="1" FontSize="12.5" Text="{Binding Name}" />
-                            </Grid>
-                          </Button>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
-                </StackPanel>
-              </Flyout>
-            </Button.Flyout>
-          </Button>
-        </Grid>
-
-        <!-- 中央：工作区 / 历史 / 对比 / Stash 模式切换 -->
-        <Border Grid.Column="1"
-                IsVisible="{Binding HasRepo}"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                Background="{DynamicResource BgSidebar}"
-                BorderBrush="{DynamicResource BorderSubtle}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="2">
-          <StackPanel Orientation="Horizontal" Spacing="2">
-            <Button Classes="seg"
-                    Classes.active="{Binding IsWorkingTreeMode}"
-                    Content="{loc:Tr Main_ModeWorkingTree}"
-                    Command="{Binding SwitchToWorkingTreeCommand}" />
-            <Button Classes="seg"
-                    Classes.active="{Binding IsHistoryLogMode}"
-                    Content="{loc:Tr Main_ModeHistoryLog}"
-                    Command="{Binding SwitchToHistoryLogCommand}" />
-            <Button Classes="seg"
-                    Classes.active="{Binding IsBranchCompareMode}"
-                    Content="{loc:Tr Main_ModeBranchCompare}"
-                    Command="{Binding SwitchToBranchCompareCommand}" />
-            <Button Classes="seg"
-                    Classes.active="{Binding IsStashMode}"
-                    Content="{loc:Tr Main_ModeStash}"
-                    Command="{Binding SwitchToStashCommand}" />
+              </ScrollViewer>
+            </StackPanel>
           </StackPanel>
         </Border>
+      </ScrollViewer>
 
-        <!-- 右侧：快搜、批注、导出、刷新与设置 -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-          <Button x:Name="QuickOpenBtn"
-                  Classes="icon"
-                  IsVisible="{Binding HasRepo}"
-                  Command="{Binding OpenQuickOpenCommand}">
-            <PathIcon Width="14" Height="14" Data="{StaticResource IconSearch}" />
-          </Button>
-          <Button x:Name="CommentsBtn"
-                  Classes="subtle compact"
-                  Classes.active="{Binding IsCommentsDrawerVisible}"
-                  IsVisible="{Binding HasRepo}"
-                  ToolTip.Tip="{loc:Tr Main_TipCommentsDrawer}"
-                  Command="{Binding ToggleCommentsDrawerCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-              <PathIcon Width="13" Height="13" Data="{StaticResource IconComment}" />
-              <TextBlock VerticalAlignment="Center" Text="{Binding CommentsHeader}" />
-            </StackPanel>
-          </Button>
-          <Button x:Name="ExportBtn"
-                  Classes="subtle compact"
-                  IsVisible="{Binding HasRepo}"
-                  ToolTip.Tip="{loc:Tr Main_TipExportReview}">
-            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-              <PathIcon Width="13" Height="13" Data="{StaticResource IconExport}" />
-              <TextBlock VerticalAlignment="Center" Text="{loc:Tr Main_ExportReviewBtn}" />
-              <PathIcon Width="9" Height="9" Data="{StaticResource IconChevronDown}" />
-            </StackPanel>
-            <Button.Flyout>
-              <Flyout Placement="BottomEdgeAlignedRight">
-                <StackPanel Spacing="4" MinWidth="220">
-                  <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="{loc:Tr Main_ExportCopyMarkdown}" Command="{Binding ExportMarkdownCopyCommand}" />
-                  <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="{loc:Tr Main_ExportSaveMarkdown}" Command="{Binding ExportMarkdownSaveCommand}" />
-                  <Separator />
-                  <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="{loc:Tr Main_ExportCopyAiPrompt}" Command="{Binding ExportAiPromptCopyCommand}" />
-                  <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="{loc:Tr Main_ExportSaveAiPrompt}" Command="{Binding ExportAiPromptSaveCommand}" />
-                </StackPanel>
-              </Flyout>
-            </Button.Flyout>
-          </Button>
-          <Button x:Name="RefreshBtn"
-                  Classes="icon"
-                  IsVisible="{Binding HasRepo}"
-                  Command="{Binding RefreshAllCommand}">
-            <PathIcon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
-          </Button>
-          <Button x:Name="ThemeBtn"
-                  Classes="icon"
-                  ToolTip.Tip="{loc:Tr Main_ToggleThemeTip}"
-                  Command="{Binding ToggleThemeCommand}">
-            <PathIcon Width="14" Height="14" Data="{StaticResource IconTheme}" />
-          </Button>
-          <Button x:Name="SettingsBtn"
-                  Classes="icon-pill"
-                  Command="{Binding OpenSettingsCommand}">
-            <PathIcon Width="14" Height="14" Data="{StaticResource IconSettings}" />
-          </Button>
-        </StackPanel>
-      </Grid>
-    </Border>
+      <!-- 主工作台（已打开仓库） -->
+      <Grid x:Name="WorkspaceGrid" Grid.Row="2" IsVisible="{Binding HasRepo}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="256" MinWidth="180" MaxWidth="420" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" MinWidth="360" />
+        </Grid.ColumnDefinitions>
 
-    <!-- 多仓库标签栏 -->
-    <Border Grid.Row="1"
-            IsVisible="{Binding HasRepoTabs}"
-            MinHeight="32"
-            Background="{DynamicResource BgSidebar}"
-            BorderBrush="{DynamicResource BorderSubtle}"
-            BorderThickness="0,0,0,1"
-            Padding="6,3">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-        <ScrollViewer Grid.Column="0"
-                      HorizontalScrollBarVisibility="Auto"
-                      VerticalScrollBarVisibility="Disabled"
-                      PointerWheelChanged="OnHorizontalTabStripWheel">
-          <ItemsControl ItemsSource="{Binding RepoTabs}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:RepoTabViewModel">
-                <Border CornerRadius="5"
-                        Classes="tab-pill"
-                        Classes.active="{Binding IsActive}"
-                        BorderThickness="1"
-                        MaxWidth="220"
-                        Padding="4,2">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
-                    <Button Grid.Column="0"
-                            Classes="subtle compact"
-                            MinHeight="22"
-                            Padding="4,1"
-                            HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left"
-                            ToolTip.Tip="{Binding RepoPath}"
-                            Click="OnRepoTabSelectClick">
-                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                        <TextBlock Grid.Column="0"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"
-                                   Text="{Binding DisplayName}" />
-                        <TextBlock Grid.Column="1"
-                                   FontSize="11"
-                                   VerticalAlignment="Center"
-                                   MaxWidth="80"
-                                   TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource AccentBrush}"
-                                   IsVisible="{Binding CurrentBranch, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                   Text="{Binding CurrentBranch, StringFormat='({0})'}" />
-                      </Grid>
-                    </Button>
-                    <Button Grid.Column="1"
-                            Classes="icon-sm"
-                            Width="20"
-                            Height="20"
-                            MinWidth="20"
-                            MinHeight="20"
-                            Foreground="{DynamicResource FgMuted}"
-                            ToolTip.Tip="{loc:Tr Main_TipCloseTab}"
-                            Click="OnRepoTabCloseClick">
-                      <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
-                    </Button>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
-        <Button Grid.Column="1"
-                Classes="subtle compact"
-                VerticalAlignment="Center"
-                ToolTip.Tip="{loc:Tr Main_NewRepoTabTip}"
-                Content="{loc:Tr Main_AddRepoTab}"
-                Command="{Binding BrowseAndOpenRepositoryCommand}" />
-      </Grid>
-    </Border>
-
-    <!-- 欢迎页（未打开仓库时） -->
-    <ScrollViewer Grid.Row="2" IsVisible="{Binding !HasRepo}" Background="{DynamicResource BgCanvas}">
-      <Border HorizontalAlignment="Center"
-              VerticalAlignment="Center"
-              MaxWidth="480"
-              MinWidth="320"
-              Margin="20,16"
-              Padding="24"
-              CornerRadius="10"
-              Background="{DynamicResource BgSidebar}"
-              BorderBrush="{DynamicResource BorderSubtle}"
-              BorderThickness="1">
-        <StackPanel Spacing="14">
-          <StackPanel Spacing="4">
-            <TextBlock FontSize="24" FontWeight="Bold" Text="VonSense" />
-            <TextBlock FontSize="13"
-                       TextWrapping="Wrap"
-                       Foreground="{DynamicResource FgSecondary}"
-                       Text="{loc:Tr Main_WelcomeSubtitle}" />
-          </StackPanel>
-
-          <Button Classes="primary"
-                  HorizontalAlignment="Stretch"
-                  HorizontalContentAlignment="Center"
-                  Padding="12,8"
-                  FontSize="14"
-                  Content="{loc:Tr Main_OpenLocalGitRepo}"
-                  Command="{Binding BrowseAndOpenRepositoryCommand}" />
-
-          <StackPanel Spacing="6" IsVisible="{Binding HasRecentRepos}">
-            <TextBlock FontSize="12"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource FgMuted}"
-                       Text="{loc:Tr Main_RecentRepositories}" />
-            <ScrollViewer MaxHeight="240">
-              <ItemsControl ItemsSource="{Binding RecentRepos}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="core:RecentRepoItem">
-                    <Button Classes="subtle"
-                            HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left"
-                            Padding="8,6"
-                            Click="OnRecentRepoClick">
-                      <StackPanel>
-                        <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding DisplayName}" />
-                        <TextBlock FontSize="11"
-                                   Foreground="{DynamicResource FgMuted}"
-                                   TextTrimming="CharacterEllipsis"
-                                   Text="{Binding Path}" />
-                      </StackPanel>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </StackPanel>
-        </StackPanel>
-      </Border>
-    </ScrollViewer>
-
-    <!-- 主工作台（已打开仓库） -->
-    <Grid x:Name="WorkspaceGrid" Grid.Row="2" IsVisible="{Binding HasRepo}">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="256" MinWidth="180" MaxWidth="420" />
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="*" MinWidth="360" />
-      </Grid.ColumnDefinitions>
-
-      <!-- 左侧边栏 -->
-      <Border x:Name="SidebarPanel"
+        <!-- 左侧边栏（沉静外壳 + 顶部 4 模式单色分段胶囊） -->
+        <Grid x:Name="SidebarPanel"
               Grid.Column="0"
               IsVisible="{Binding IsSidebarVisible}"
-              Background="{DynamicResource BgSidebar}"
-              BorderBrush="{DynamicResource BorderSubtle}"
-              BorderThickness="0,0,1,0">
-        <Grid>
-          <!-- 工作区边栏 -->
-          <Grid IsVisible="{Binding IsWorkingTreeMode}" RowDefinitions="*,Auto">
-            <ScrollViewer Grid.Row="0">
-              <StackPanel Margin="6,8" Spacing="10">
-                <TextBlock Margin="6,0"
-                           FontSize="11.5"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource AccentBrush}"
-                           IsVisible="{Binding WorkingTreeProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                           Text="{Binding WorkingTreeProgressText}" />
+              Background="{DynamicResource BgShell}"
+              RowDefinitions="Auto,*">
+          <!-- 4 模式单色分段切换 -->
+          <Border Grid.Row="0"
+                  Margin="8,2,4,6"
+                  Background="{DynamicResource BgSegTrack}"
+                  BorderBrush="{DynamicResource BorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="2">
+            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="2">
+              <Button Grid.Column="0"
+                      Classes="seg"
+                      Classes.active="{Binding IsWorkingTreeMode}"
+                      Padding="4,3"
+                      FontSize="11.5"
+                      Content="{loc:Tr Main_ModeWorkingTree}"
+                      Command="{Binding SwitchToWorkingTreeCommand}" />
+              <Button Grid.Column="1"
+                      Classes="seg"
+                      Classes.active="{Binding IsHistoryLogMode}"
+                      Padding="4,3"
+                      FontSize="11.5"
+                      Content="{loc:Tr Main_ModeHistoryLog}"
+                      Command="{Binding SwitchToHistoryLogCommand}" />
+              <Button Grid.Column="2"
+                      Classes="seg"
+                      Classes.active="{Binding IsBranchCompareMode}"
+                      Padding="4,3"
+                      FontSize="11.5"
+                      Content="{loc:Tr Main_ModeBranchCompare}"
+                      Command="{Binding SwitchToBranchCompareCommand}" />
+              <Button Grid.Column="3"
+                      Classes="seg"
+                      Classes.active="{Binding IsStashMode}"
+                      Padding="4,3"
+                      FontSize="11.5"
+                      Content="{loc:Tr Main_ModeStash}"
+                      Command="{Binding SwitchToStashCommand}" />
+            </Grid>
+          </Border>
 
-                <!-- 已暂存 -->
-                <StackPanel Spacing="4">
-                  <TextBlock Margin="6,2"
+          <!-- 4 模式内容容器 -->
+          <Grid Grid.Row="1">
+            <!-- 工作区边栏 -->
+            <Grid IsVisible="{Binding IsWorkingTreeMode}" RowDefinitions="*,Auto">
+              <ScrollViewer Grid.Row="0">
+                <StackPanel Margin="6,2,2,6" Spacing="10">
+                  <TextBlock Margin="8,2"
+                             FontSize="11.5"
+                             FontWeight="Medium"
+                             Foreground="{DynamicResource FgSecondary}"
+                             IsVisible="{Binding WorkingTreeProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             Text="{Binding WorkingTreeProgressText}" />
+
+                  <!-- 已暂存 -->
+                  <StackPanel Spacing="3">
+                    <TextBlock Margin="8,2"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource FgMuted}"
+                               Text="{Binding StagedHeader}" />
+                    <ListBox x:Name="StagedList"
+                             Classes="compact-list"
+                             ItemsSource="{Binding StagedFiles}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             SelectionChanged="OnWorkingFileSelectionChanged">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FileChangeItemViewModel">
+                          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="5">
+                            <CheckBox Grid.Column="0"
+                                      IsChecked="{Binding IsReviewed}"
+                                      VerticalAlignment="Center"
+                                      MinWidth="0"
+                                      MinHeight="0"
+                                      Padding="0"
+                                      Margin="0,0,1,0"
+                                      ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
+                            <Border Grid.Column="1" Classes="status-badge">
+                              <TextBlock FontFamily="Consolas, monospace"
+                                         FontSize="11"
+                                         FontWeight="Bold"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"
+                                         Foreground="{DynamicResource SuccessBrush}"
+                                         Text="{Binding StatusBadge}" />
+                            </Border>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                              <TextBlock FontSize="12.5"
+                                         TextTrimming="CharacterEllipsis"
+                                         Text="{Binding DisplayName}" />
+                              <TextBlock FontSize="10.5"
+                                         Foreground="{DynamicResource FgMuted}"
+                                         TextTrimming="CharacterEllipsis"
+                                         IsVisible="{Binding DirectoryPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                         Text="{Binding DirectoryPath}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="3"
+                                       VerticalAlignment="Center"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource FgMuted}"
+                                       Text="{Binding StatSummary}" />
+                            <Button Grid.Column="4"
+                                    Classes="icon-sm"
+                                    FontSize="13"
+                                    ToolTip.Tip="{Binding PrimaryActionTip}"
+                                    Content="{Binding PrimaryActionLabel}"
+                                    Command="{Binding PrimaryActionCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
+
+                  <!-- 未暂存与未跟踪 -->
+                  <StackPanel Spacing="3">
+                    <TextBlock Margin="8,2"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource FgMuted}"
+                               Text="{Binding UnstagedHeader}" />
+                    <ListBox x:Name="UnstagedList"
+                             Classes="compact-list"
+                             ItemsSource="{Binding UnstagedFiles}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             SelectionChanged="OnWorkingFileSelectionChanged">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FileChangeItemViewModel">
+                          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="5">
+                            <CheckBox Grid.Column="0"
+                                      IsChecked="{Binding IsReviewed}"
+                                      VerticalAlignment="Center"
+                                      MinWidth="0"
+                                      MinHeight="0"
+                                      Padding="0"
+                                      Margin="0,0,1,0"
+                                      ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
+                            <Border Grid.Column="1" Classes="status-badge">
+                              <TextBlock FontFamily="Consolas, monospace"
+                                         FontSize="11"
+                                         FontWeight="Bold"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"
+                                         Foreground="{DynamicResource WarningBrush}"
+                                         Text="{Binding StatusBadge}" />
+                            </Border>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                              <TextBlock FontSize="12.5"
+                                         TextTrimming="CharacterEllipsis"
+                                         Text="{Binding DisplayName}" />
+                              <TextBlock FontSize="10.5"
+                                         Foreground="{DynamicResource FgMuted}"
+                                         TextTrimming="CharacterEllipsis"
+                                         IsVisible="{Binding DirectoryPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                         Text="{Binding DirectoryPath}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="3"
+                                       VerticalAlignment="Center"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource FgMuted}"
+                                       Text="{Binding StatSummary}" />
+                            <Button Grid.Column="4"
+                                    Classes="icon-sm"
+                                    FontSize="13"
+                                    ToolTip.Tip="{Binding PrimaryActionTip}"
+                                    Content="{Binding PrimaryActionLabel}"
+                                    Command="{Binding PrimaryActionCommand}"
+                                    CommandParameter="{Binding}" />
+                            <Button Grid.Column="5"
+                                    Classes="icon-sm"
+                                    Foreground="{DynamicResource DangerBrush}"
+                                    ToolTip.Tip="{loc:Tr Main_DiscardWorkingChangesTip}"
+                                    Command="{Binding DiscardCommand}"
+                                    CommandParameter="{Binding}">
+                              <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
+                            </Button>
+                          </Grid>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+
+              <!-- 底部圆角卡片 Commit 抽屉 -->
+              <Border Grid.Row="1"
+                      Margin="8,4,4,4"
+                      CornerRadius="9"
+                      Background="{DynamicResource BgElevated}"
+                      BorderBrush="{DynamicResource BorderSubtle}"
+                      BorderThickness="1"
+                      Padding="8,6">
+                <StackPanel Spacing="6">
+                  <Button Classes="subtle compact"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Left"
+                          Padding="4,2"
+                          Command="{Binding ToggleCommitDrawerCommand}">
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Text="{loc:Tr Main_CommitDrawerHeader}" />
+                  </Button>
+                  <StackPanel Spacing="6" IsVisible="{Binding IsCommitDrawerExpanded}">
+                    <TextBox Height="62"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             Watermark="{loc:Tr Main_CommitMessageWatermark}"
+                             Text="{Binding CommitMessage}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                      <CheckBox Grid.Column="0"
+                                MinWidth="0"
+                                FontSize="12"
+                                Content="{loc:Tr Main_Amend}"
+                                IsChecked="{Binding IsAmend}" />
+                      <Button Grid.Column="1"
+                              Classes="primary compact"
+                              IsEnabled="{Binding CanCommit}"
+                              Content="{loc:Tr Main_CommitBtn}"
+                              Command="{Binding CommitCommand}" />
+                    </Grid>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </Grid>
+
+            <!-- Log 模式边栏 -->
+            <Grid IsVisible="{Binding IsHistoryLogMode}" RowDefinitions="Auto,Auto,1.4*,Auto,*">
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,2,4,2" ColumnSpacing="4">
+                <TextBox Grid.Column="0"
+                         Watermark="{loc:Tr Main_SearchCommitsWatermark}"
+                         Text="{Binding LogSearchQuery}"
+                         KeyDown="OnLogSearchKeyDown" />
+                <Button Grid.Column="1"
+                        Classes="pill compact"
+                        Content="{loc:Tr Main_SearchBtn}"
+                        Command="{Binding LoadLogCommand}" />
+              </Grid>
+              <TextBlock Grid.Row="1"
+                         Margin="10,2,6,4"
+                         FontSize="10.5"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource FgMuted}"
+                         Text="{loc:Tr Main_MultiCommitHint}" />
+
+              <ListBox x:Name="CommitsListBox"
+                       Grid.Row="2"
+                       Margin="4,0,2,0"
+                       Classes="compact-list"
+                       SelectionMode="Multiple"
+                       ItemsSource="{Binding Commits}"
+                       SelectionChanged="OnCommitsSelectionChanged"
+                       Background="Transparent"
+                       BorderThickness="0">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CommitItemViewModel">
+                    <StackPanel Spacing="2" Margin="2,2">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                        <Border Grid.Column="0"
+                                Width="7"
+                                Height="7"
+                                CornerRadius="4"
+                                VerticalAlignment="Center"
+                                Margin="{Binding LaneMargin}"
+                                Background="{DynamicResource FgSecondary}" />
+                        <TextBlock Grid.Column="1"
+                                   FontSize="12.5"
+                                   FontWeight="Medium"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{Binding Subject}" />
+                      </Grid>
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="13,0,0,0">
+                        <TextBlock Grid.Column="0"
+                                   FontFamily="Consolas, monospace"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource FgSecondary}"
+                                   Text="{Binding ShortSha}" />
+                        <TextBlock Grid.Column="1"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource FgMuted}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{Binding AuthorName}" />
+                        <TextBlock Grid.Column="2"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource FgMuted}"
+                                   Text="{Binding RelativeDate}" />
+                      </Grid>
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+
+              <GridSplitter Grid.Row="3" Height="4" Margin="8,2,4,2" Background="{DynamicResource BorderSubtle}" />
+
+              <Grid Grid.Row="4" MinHeight="100" RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="10,4,6,4">
+                  <TextBlock Grid.Column="0"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource FgMuted}"
+                             TextTrimming="CharacterEllipsis"
+                             Text="{Binding CommitFilesHeader}" />
+                  <TextBlock Grid.Column="1"
                              FontSize="11"
                              FontWeight="SemiBold"
                              Foreground="{DynamicResource FgSecondary}"
-                             Text="{Binding StagedHeader}" />
-                  <ListBox x:Name="StagedList"
-                           Classes="compact-list"
-                           ItemsSource="{Binding StagedFiles}"
-                           Background="Transparent"
-                           BorderThickness="0"
-                           SelectionChanged="OnWorkingFileSelectionChanged">
-                    <ListBox.ItemTemplate>
-                      <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                        <Grid ColumnDefinitions="Auto,18,*,Auto,Auto" ColumnSpacing="4">
-                          <CheckBox Grid.Column="0"
-                                    IsChecked="{Binding IsReviewed}"
-                                    VerticalAlignment="Center"
-                                    MinWidth="0"
-                                    MinHeight="0"
-                                    Padding="0"
-                                    Margin="0,0,2,0"
-                                    ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
-                          <TextBlock Grid.Column="1"
-                                     FontFamily="Consolas, monospace"
-                                     FontSize="12"
-                                     FontWeight="Bold"
-                                     VerticalAlignment="Center"
-                                     Foreground="{DynamicResource SuccessBrush}"
-                                     Text="{Binding StatusBadge}" />
-                          <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                            <TextBlock FontSize="12.5"
-                                       TextTrimming="CharacterEllipsis"
-                                       Text="{Binding DisplayName}" />
-                            <TextBlock FontSize="10.5"
-                                       Foreground="{DynamicResource FgMuted}"
-                                       TextTrimming="CharacterEllipsis"
-                                       IsVisible="{Binding DirectoryPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                       Text="{Binding DirectoryPath}" />
-                          </StackPanel>
-                          <TextBlock Grid.Column="3"
-                                     VerticalAlignment="Center"
+                             Text="{Binding CommitProgressText}" />
+                </Grid>
+                <ListBox x:Name="CommitFilesList"
+                         Grid.Row="1"
+                         Margin="4,0,2,4"
+                         Classes="compact-list"
+                         ItemsSource="{Binding CommitFiles}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         SelectionChanged="OnCommitFileSelectionChanged">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FileChangeItemViewModel">
+                      <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
+                        <CheckBox Grid.Column="0"
+                                  IsChecked="{Binding IsReviewed}"
+                                  VerticalAlignment="Center"
+                                  MinWidth="0"
+                                  MinHeight="0"
+                                  Padding="0"
+                                  Margin="0,0,1,0"
+                                  ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
+                        <Border Grid.Column="1" Classes="status-badge">
+                          <TextBlock FontFamily="Consolas, monospace"
                                      FontSize="11"
-                                     Foreground="{DynamicResource FgMuted}"
-                                     Text="{Binding StatSummary}" />
-                          <Button Grid.Column="4"
-                                  Classes="icon-sm"
-                                  FontSize="13"
-                                  ToolTip.Tip="{Binding PrimaryActionTip}"
-                                  Content="{Binding PrimaryActionLabel}"
-                                  Command="{Binding PrimaryActionCommand}"
-                                  CommandParameter="{Binding}" />
-                        </Grid>
+                                     FontWeight="Bold"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource FgSecondary}"
+                                     Text="{Binding StatusBadge}" />
+                        </Border>
+                        <TextBlock Grid.Column="2"
+                                   FontSize="12.5"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{Binding DisplayName}" />
+                        <TextBlock Grid.Column="3"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource FgMuted}"
+                                   Text="{Binding StatSummary}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Grid>
+            </Grid>
+
+            <!-- 分支对比边栏 -->
+            <Grid IsVisible="{Binding IsBranchCompareMode}" RowDefinitions="Auto,*">
+              <StackPanel Grid.Row="0" Margin="8,2,4,6" Spacing="8">
+                <StackPanel Spacing="3">
+                  <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_CompareBaseBranch}" />
+                  <ComboBox HorizontalAlignment="Stretch"
+                            ItemsSource="{Binding AllBranches}"
+                            SelectedItem="{Binding CompareBaseBranch}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="core:GitBranch">
+                        <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
                       </DataTemplate>
-                    </ListBox.ItemTemplate>
-                  </ListBox>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
                 </StackPanel>
 
-                <!-- 未暂存与未跟踪 -->
-                <StackPanel Spacing="4">
-                  <TextBlock Margin="6,2"
+                <StackPanel Spacing="3">
+                  <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_CompareTargetBranch}" />
+                  <ComboBox HorizontalAlignment="Stretch"
+                            ItemsSource="{Binding AllBranches}"
+                            SelectedItem="{Binding CompareTargetBranch}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="core:GitBranch">
+                        <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </StackPanel>
+
+                <CheckBox MinWidth="0"
+                          FontSize="12"
+                          IsChecked="{Binding CompareThreeDot}">
+                  <TextBlock TextWrapping="Wrap" Text="{loc:Tr Main_CompareThreeDot}" />
+                </CheckBox>
+
+                <Button Classes="primary"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Content="{loc:Tr Main_CompareRunBtn}"
+                        Command="{Binding RunBranchCompareCommand}" />
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                  <TextBlock Grid.Column="0"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource FgMuted}"
+                             Text="{Binding CompareFilesHeader}" />
+                  <TextBlock Grid.Column="1"
                              FontSize="11"
                              FontWeight="SemiBold"
                              Foreground="{DynamicResource FgSecondary}"
-                             Text="{Binding UnstagedHeader}" />
-                  <ListBox x:Name="UnstagedList"
-                           Classes="compact-list"
-                           ItemsSource="{Binding UnstagedFiles}"
-                           Background="Transparent"
-                           BorderThickness="0"
-                           SelectionChanged="OnWorkingFileSelectionChanged">
-                    <ListBox.ItemTemplate>
-                      <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                        <Grid ColumnDefinitions="Auto,18,*,Auto,Auto,Auto" ColumnSpacing="4">
-                          <CheckBox Grid.Column="0"
-                                    IsChecked="{Binding IsReviewed}"
-                                    VerticalAlignment="Center"
-                                    MinWidth="0"
-                                    MinHeight="0"
-                                    Padding="0"
-                                    Margin="0,0,2,0"
-                                    ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
-                          <TextBlock Grid.Column="1"
-                                     FontFamily="Consolas, monospace"
-                                     FontSize="12"
-                                     FontWeight="Bold"
-                                     VerticalAlignment="Center"
-                                     Foreground="{DynamicResource WarningBrush}"
-                                     Text="{Binding StatusBadge}" />
-                          <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                            <TextBlock FontSize="12.5"
-                                       TextTrimming="CharacterEllipsis"
-                                       Text="{Binding DisplayName}" />
-                            <TextBlock FontSize="10.5"
-                                       Foreground="{DynamicResource FgMuted}"
-                                       TextTrimming="CharacterEllipsis"
-                                       IsVisible="{Binding DirectoryPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                       Text="{Binding DirectoryPath}" />
-                          </StackPanel>
-                          <TextBlock Grid.Column="3"
-                                     VerticalAlignment="Center"
-                                     FontSize="11"
-                                     Foreground="{DynamicResource FgMuted}"
-                                     Text="{Binding StatSummary}" />
-                          <Button Grid.Column="4"
-                                  Classes="icon-sm"
-                                  FontSize="13"
-                                  ToolTip.Tip="{Binding PrimaryActionTip}"
-                                  Content="{Binding PrimaryActionLabel}"
-                                  Command="{Binding PrimaryActionCommand}"
-                                  CommandParameter="{Binding}" />
-                          <Button Grid.Column="5"
-                                  Classes="icon-sm"
-                                  Foreground="{DynamicResource DangerBrush}"
-                                  ToolTip.Tip="{loc:Tr Main_DiscardWorkingChangesTip}"
-                                  Command="{Binding DiscardCommand}"
-                                  CommandParameter="{Binding}">
-                            <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
-                          </Button>
-                        </Grid>
-                      </DataTemplate>
-                    </ListBox.ItemTemplate>
-                  </ListBox>
-                </StackPanel>
+                             Text="{Binding CompareProgressText}" />
+                </Grid>
               </StackPanel>
-            </ScrollViewer>
 
-            <!-- 底部可折叠 Commit 抽屉 -->
+              <ListBox Grid.Row="1"
+                       Margin="4,0,2,4"
+                       Classes="compact-list"
+                       ItemsSource="{Binding CompareFiles}"
+                       Background="Transparent"
+                       BorderThickness="0"
+                       SelectionChanged="OnCompareFileSelectionChanged">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FileChangeItemViewModel">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
+                      <CheckBox Grid.Column="0"
+                                IsChecked="{Binding IsReviewed}"
+                                VerticalAlignment="Center"
+                                MinWidth="0"
+                                MinHeight="0"
+                                Padding="0"
+                                Margin="0,0,1,0"
+                                ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
+                      <Border Grid.Column="1" Classes="status-badge">
+                        <TextBlock FontFamily="Consolas, monospace"
+                                   FontSize="11"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource FgSecondary}"
+                                   Text="{Binding StatusBadge}" />
+                      </Border>
+                      <TextBlock Grid.Column="2"
+                                 FontSize="12.5"
+                                 TextTrimming="CharacterEllipsis"
+                                 Text="{Binding DisplayName}" />
+                      <TextBlock Grid.Column="3"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource FgMuted}"
+                                 Text="{Binding StatSummary}" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+
+            <!-- Stash 管理边栏 -->
+            <Grid IsVisible="{Binding IsStashMode}" RowDefinitions="Auto,1.3*,Auto,*">
+              <StackPanel Grid.Row="0" Margin="8,2,4,6" Spacing="6">
+                <TextBox Watermark="{loc:Tr Main_StashMessageWatermark}" Text="{Binding NewStashMessage}" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                  <CheckBox Grid.Column="0"
+                            MinWidth="0"
+                            FontSize="11.5"
+                            IsChecked="{Binding StashIncludeUntracked}">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Tr Main_StashIncludeUntracked}" />
+                  </CheckBox>
+                  <Button Grid.Column="1"
+                          Classes="primary compact"
+                          Content="{loc:Tr Main_StashSaveBtn}"
+                          Command="{Binding CreateStashCommand}" />
+                </Grid>
+              </StackPanel>
+
+              <ListBox Grid.Row="1"
+                       Margin="4,0,2,0"
+                       Classes="compact-list"
+                       ItemsSource="{Binding Stashes}"
+                       SelectedItem="{Binding SelectedStash}"
+                       Background="Transparent"
+                       BorderThickness="0">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:StashItemViewModel">
+                    <StackPanel Spacing="4" Margin="2,3">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                        <TextBlock Grid.Column="0"
+                                   FontFamily="Consolas, monospace"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgPrimary}"
+                                   Text="{Binding RefName}" />
+                        <TextBlock Grid.Column="1"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource FgSecondary}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{Binding BranchName}" />
+                        <TextBlock Grid.Column="2"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource FgMuted}"
+                                   Text="{Binding RelativeTime}" />
+                      </Grid>
+                      <TextBlock FontSize="12"
+                                 TextTrimming="CharacterEllipsis"
+                                 Text="{Binding Message}" />
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <Button Classes="pill compact"
+                                FontSize="10.5"
+                                Padding="6,1"
+                                Content="{loc:Tr Main_StashApplyBtn}"
+                                Command="{Binding ApplyCommand}"
+                                CommandParameter="{Binding}" />
+                        <Button Classes="pill compact"
+                                FontSize="10.5"
+                                Padding="6,1"
+                                Content="{loc:Tr Main_StashPopBtn}"
+                                Command="{Binding PopCommand}"
+                                CommandParameter="{Binding}" />
+                        <Button Classes="subtle compact"
+                                FontSize="10.5"
+                                Padding="6,1"
+                                Foreground="{DynamicResource DangerBrush}"
+                                Content="{loc:Tr Main_StashDropBtn}"
+                                Command="{Binding DropCommand}"
+                                CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+
+              <GridSplitter Grid.Row="2" Height="4" Margin="8,2,4,2" Background="{DynamicResource BorderSubtle}" />
+
+              <Grid Grid.Row="3" MinHeight="100" RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="10,4,6,4" ColumnSpacing="6">
+                  <TextBlock Grid.Column="0"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource FgMuted}"
+                             Text="{loc:Tr Main_StashFilesHeader}" />
+                  <TextBlock Grid.Column="1"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource FgSecondary}"
+                             Text="{Binding StashProgressText}" />
+                </Grid>
+                <ListBox Grid.Row="1"
+                         Margin="4,0,2,4"
+                         Classes="compact-list"
+                         ItemsSource="{Binding StashFiles}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         SelectionChanged="OnStashFileSelectionChanged">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FileChangeItemViewModel">
+                      <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
+                        <CheckBox Grid.Column="0"
+                                  IsChecked="{Binding IsReviewed}"
+                                  VerticalAlignment="Center"
+                                  MinWidth="0"
+                                  MinHeight="0"
+                                  Padding="0"
+                                  Margin="0,0,1,0"
+                                  ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
+                        <Border Grid.Column="1" Classes="status-badge">
+                          <TextBlock FontFamily="Consolas, monospace"
+                                     FontSize="11"
+                                     FontWeight="Bold"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource FgSecondary}"
+                                     Text="{Binding StatusBadge}" />
+                        </Border>
+                        <TextBlock Grid.Column="2"
+                                   FontSize="12.5"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{Binding DisplayName}" />
+                        <TextBlock Grid.Column="3"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource FgMuted}"
+                                   Text="{Binding StatSummary}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Grid>
+            </Grid>
+          </Grid>
+        </Grid>
+
+        <GridSplitter Grid.Column="1"
+                      IsVisible="{Binding IsSidebarVisible}"
+                      Width="6"
+                      Background="Transparent" />
+
+        <!-- 右侧圆角内嵌主画布 -->
+        <Border x:Name="MainCanvasBorder"
+                Grid.Column="2"
+                Margin="0,2,8,4"
+                CornerRadius="10"
+                Background="{DynamicResource BgCanvas}"
+                BorderBrush="{DynamicResource BorderSubtle}"
+                BorderThickness="1"
+                ClipToBounds="True">
+          <Grid RowDefinitions="Auto,Auto,*">
+            <!-- 代码标签栏 + 导航前进/后退 -->
+            <Border Grid.Row="0"
+                    MinHeight="34"
+                    Background="{DynamicResource BgCanvas}"
+                    BorderBrush="{DynamicResource BorderSubtle}"
+                    BorderThickness="0,0,0,1"
+                    Padding="8,3">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                  <Button x:Name="BackBtn"
+                          Classes="icon-sm"
+                          Width="24"
+                          Height="24"
+                          MinWidth="24"
+                          MinHeight="24"
+                          IsEnabled="{Binding CanGoBack}"
+                          Command="{Binding GoBackCommand}">
+                    <PathIcon Width="12" Height="12" Data="{StaticResource IconArrowLeft}" />
+                  </Button>
+                  <Button x:Name="ForwardBtn"
+                          Classes="icon-sm"
+                          Width="24"
+                          Height="24"
+                          MinWidth="24"
+                          MinHeight="24"
+                          IsEnabled="{Binding CanGoForward}"
+                          Command="{Binding GoForwardCommand}">
+                    <PathIcon Width="12" Height="12" Data="{StaticResource IconArrowRight}" />
+                  </Button>
+                </StackPanel>
+
+                <ScrollViewer Grid.Column="1"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled"
+                              PointerWheelChanged="OnHorizontalTabStripWheel">
+                  <ItemsControl ItemsSource="{Binding OpenTabs}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:CodeTabViewModel">
+                        <Border CornerRadius="6"
+                                Classes="tab-pill"
+                                Classes.active="{Binding IsActive}"
+                                BorderThickness="1"
+                                MaxWidth="210"
+                                Padding="4,2"
+                                DoubleTapped="OnTabDoubleTapped">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
+                            <Button Grid.Column="0"
+                                    Classes="subtle compact"
+                                    MinHeight="22"
+                                    Padding="5,1"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left"
+                                    ToolTip.Tip="{Binding FullPath}"
+                                    Click="OnTabSelectClick">
+                              <TextBlock FontSize="12"
+                                         VerticalAlignment="Center"
+                                         TextTrimming="CharacterEllipsis"
+                                         FontStyle="{Binding TabFontStyle}"
+                                         Text="{Binding Title}" />
+                            </Button>
+                            <Button Grid.Column="1"
+                                    Classes="icon-sm"
+                                    Width="20"
+                                    Height="20"
+                                    MinWidth="20"
+                                    MinHeight="20"
+                                    Foreground="{DynamicResource FgMuted}"
+                                    ToolTip.Tip="{loc:Tr Main_TipCloseTab}"
+                                    Click="OnTabCloseClick">
+                              <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
+                            </Button>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+            </Border>
+
+            <!-- 文件路径 + 三视图切换 [源码 | 对比 | Blame] + Diff 工具栏 -->
             <Border Grid.Row="1"
+                    IsVisible="{Binding HasActiveTab}"
+                    MinHeight="34"
                     Background="{DynamicResource BgHeader}"
                     BorderBrush="{DynamicResource BorderSubtle}"
-                    BorderThickness="0,1,0,0"
-                    Padding="8,6">
-              <StackPanel Spacing="6">
-                <Button Classes="subtle compact"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Left"
-                        Padding="4,2"
-                        Command="{Binding ToggleCommitDrawerCommand}">
-                  <TextBlock FontSize="12" FontWeight="SemiBold" Text="{loc:Tr Main_CommitDrawerHeader}" />
-                </Button>
-                <StackPanel Spacing="6" IsVisible="{Binding IsCommitDrawerExpanded}">
-                  <TextBox Height="64"
-                           AcceptsReturn="True"
-                           TextWrapping="Wrap"
-                           Watermark="{loc:Tr Main_CommitMessageWatermark}"
-                           Text="{Binding CommitMessage}" />
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                    <CheckBox Grid.Column="0"
-                              MinWidth="0"
-                              FontSize="12"
-                              Content="{loc:Tr Main_Amend}"
-                              IsChecked="{Binding IsAmend}" />
-                    <Button Grid.Column="1"
-                            Classes="primary compact"
-                            IsEnabled="{Binding CanCommit}"
-                            Content="{loc:Tr Main_CommitBtn}"
-                            Command="{Binding CommitCommand}" />
-                  </Grid>
+                    BorderThickness="0,0,0,1"
+                    Padding="10,4">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <Grid Grid.Column="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+                  <TextBlock Grid.Column="0"
+                             FontSize="12.5"
+                             FontWeight="Medium"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding ActiveTab.FullPath}"
+                             Text="{Binding ActiveTab.FullPath}" />
+                  <Border Grid.Column="1"
+                          Background="{DynamicResource BgBadge}"
+                          BorderBrush="{DynamicResource BorderSubtle}"
+                          BorderThickness="1"
+                          CornerRadius="5"
+                          MaxWidth="140"
+                          Padding="6,1">
+                    <TextBlock FontSize="11"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource FgSecondary}"
+                               ToolTip.Tip="{Binding ActiveTab.TargetDisplayTitle}"
+                               Text="{Binding ActiveTab.TargetDisplayTitle}" />
+                  </Border>
+                </Grid>
+
+                <!-- 中性抬升三态视图切换 -->
+                <Border Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Background="{DynamicResource BgSegTrack}"
+                        BorderBrush="{DynamicResource BorderSubtle}"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Padding="2">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button x:Name="SourceViewBtn"
+                            Classes="seg"
+                            Classes.active="{Binding IsSourceView}"
+                            Content="{loc:Tr Main_ViewSourceBtn}"
+                            Command="{Binding SetViewSourceCommand}" />
+                    <Button x:Name="DiffViewBtn"
+                            Classes="seg"
+                            Classes.active="{Binding IsDiffView}"
+                            Content="{loc:Tr Main_ViewDiffBtn}"
+                            Command="{Binding SetViewDiffCommand}" />
+                    <Button x:Name="BlameViewBtn"
+                            Classes="seg"
+                            Classes.active="{Binding IsBlameView}"
+                            Content="{loc:Tr Main_ViewBlameBtn}"
+                            Command="{Binding SetViewBlameCommand}" />
+                  </StackPanel>
+                </Border>
+
+                <!-- Diff 上下文辅助栏 -->
+                <StackPanel Grid.Column="2"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Spacing="3"
+                            IsVisible="{Binding IsDiffView}">
+                  <Button x:Name="ToggleDiffLayoutBtn"
+                          Classes="icon"
+                          Width="26"
+                          Height="26"
+                          MinWidth="26"
+                          MinHeight="26"
+                          Command="{Binding ToggleDiffLayoutCommand}">
+                    <Panel>
+                      <PathIcon Width="13" Height="13" IsVisible="{Binding IsSplitLayout}" Data="{StaticResource IconSplitView}" />
+                      <PathIcon Width="13" Height="13" IsVisible="{Binding !IsSplitLayout}" Data="{StaticResource IconUnifiedView}" />
+                    </Panel>
+                  </Button>
+                  <Button x:Name="IgnoreWhitespaceBtn"
+                          Classes="icon"
+                          Classes.accent-active="{Binding IgnoreWhitespace}"
+                          Width="26"
+                          Height="26"
+                          MinWidth="26"
+                          MinHeight="26"
+                          Command="{Binding ToggleWhitespaceCommand}">
+                    <PathIcon Width="13" Height="13" Data="{StaticResource IconWhitespace}" />
+                  </Button>
+                  <Button x:Name="PrevHunkBtn"
+                          Classes="icon"
+                          Width="26"
+                          Height="26"
+                          MinWidth="26"
+                          MinHeight="26"
+                          Command="{Binding JumpToPrevHunkCommand}">
+                    <PathIcon Width="13" Height="13" Data="{StaticResource IconArrowUp}" />
+                  </Button>
+                  <Button x:Name="NextHunkBtn"
+                          Classes="icon"
+                          Width="26"
+                          Height="26"
+                          MinWidth="26"
+                          MinHeight="26"
+                          Command="{Binding JumpToNextHunkCommand}">
+                    <PathIcon Width="13" Height="13" Data="{StaticResource IconArrowDown}" />
+                  </Button>
+                  <Button x:Name="JumpToSourceBtn"
+                          Classes="icon"
+                          Width="26"
+                          Height="26"
+                          MinWidth="26"
+                          MinHeight="26"
+                          Command="{Binding JumpDiffToSourceCommand}">
+                    <PathIcon Width="13" Height="13" Data="{StaticResource IconCodeSource}" />
+                  </Button>
                 </StackPanel>
-              </StackPanel>
+              </Grid>
             </Border>
-          </Grid>
 
-          <!-- Log 模式边栏 -->
-          <Grid IsVisible="{Binding IsHistoryLogMode}" RowDefinitions="Auto,Auto,1.4*,Auto,*">
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,8,8,2" ColumnSpacing="4">
-              <TextBox Grid.Column="0"
-                       Watermark="{loc:Tr Main_SearchCommitsWatermark}"
-                       Text="{Binding LogSearchQuery}"
-                       KeyDown="OnLogSearchKeyDown" />
-              <Button Grid.Column="1"
-                      Classes="pill compact"
-                      Content="{loc:Tr Main_SearchBtn}"
-                      Command="{Binding LoadLogCommand}" />
-            </Grid>
-            <TextBlock Grid.Row="1"
-                       Margin="10,0,8,4"
-                       FontSize="10.5"
-                       TextWrapping="Wrap"
-                       Foreground="{DynamicResource FgMuted}"
-                       Text="{loc:Tr Main_MultiCommitHint}" />
+            <!-- 代码视口 + 右侧可折叠批注抽屉（窄屏下自动浮层覆盖） -->
+            <Grid x:Name="CodeAndCommentsGrid" Grid.Row="2" ColumnDefinitions="*,Auto">
+              <Grid Grid.Column="0" IsVisible="{Binding HasActiveTab}">
+                <controls:DiffViewerControl x:Name="DiffViewer" IsVisible="{Binding IsDiffView}" />
+                <controls:SourceViewerControl x:Name="SourceViewer" IsVisible="{Binding IsSourceView}" />
+                <controls:BlameViewerControl x:Name="BlameViewer" IsVisible="{Binding IsBlameView}" />
+              </Grid>
 
-            <ListBox x:Name="CommitsListBox"
-                     Grid.Row="2"
-                     Classes="compact-list"
-                     SelectionMode="Multiple"
-                     ItemsSource="{Binding Commits}"
-                     SelectionChanged="OnCommitsSelectionChanged"
-                     Background="Transparent"
-                     BorderThickness="0">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:CommitItemViewModel">
-                  <StackPanel Spacing="2" Margin="2,2">
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-                      <Border Grid.Column="0"
-                              Width="8"
-                              Height="8"
-                              CornerRadius="4"
-                              VerticalAlignment="Center"
-                              Margin="{Binding LaneMargin}"
-                              Background="{DynamicResource AccentBrush}" />
-                      <TextBlock Grid.Column="1"
-                                 FontSize="12.5"
-                                 FontWeight="Medium"
-                                 TextTrimming="CharacterEllipsis"
-                                 Text="{Binding Subject}" />
-                    </Grid>
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="14,0,0,0">
+              <!-- 无打开文件时的空提示 -->
+              <Grid Grid.Column="0" IsVisible="{Binding !HasActiveTab}" Background="{DynamicResource BgCanvas}">
+                <TextBlock HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Margin="20"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           FontSize="13.5"
+                           Foreground="{DynamicResource FgMuted}"
+                           Text="{loc:Tr Main_EmptyTabHint}" />
+              </Grid>
+
+              <!-- 窄屏浮层模式下点击关闭半透明遮罩 -->
+              <Border x:Name="CommentsOverlayBackdrop"
+                      Grid.Column="0"
+                      Grid.ColumnSpan="2"
+                      IsVisible="False"
+                      Background="#48000000"
+                      PointerPressed="OnCommentsBackdropPressed" />
+
+              <!-- 右侧 Review 批注总览抽屉 -->
+              <Border x:Name="CommentsDrawer"
+                      Grid.Column="1"
+                      Width="270"
+                      IsVisible="{Binding IsCommentsDrawerVisible}"
+                      Background="{DynamicResource BgElevated}"
+                      BorderBrush="{DynamicResource BorderSubtle}"
+                      BorderThickness="1,0,0,0">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Grid.Row="0"
+                          Background="{DynamicResource BgHeader}"
+                          BorderBrush="{DynamicResource BorderSubtle}"
+                          BorderThickness="0,0,0,1"
+                          Padding="10,6">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
                       <TextBlock Grid.Column="0"
-                                 FontFamily="Consolas, monospace"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource AccentBrush}"
-                                 Text="{Binding ShortSha}" />
-                      <TextBlock Grid.Column="1"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource FgMuted}"
-                                 TextTrimming="CharacterEllipsis"
-                                 Text="{Binding AuthorName}" />
-                      <TextBlock Grid.Column="2"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource FgMuted}"
-                                 Text="{Binding RelativeDate}" />
-                    </Grid>
-                  </StackPanel>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-
-            <GridSplitter Grid.Row="3" Height="4" Background="{DynamicResource BorderSubtle}" />
-
-            <Grid Grid.Row="4" MinHeight="100" RowDefinitions="Auto,*">
-              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,4">
-                <TextBlock Grid.Column="0"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource FgSecondary}"
-                           TextTrimming="CharacterEllipsis"
-                           Text="{Binding CommitFilesHeader}" />
-                <TextBlock Grid.Column="1"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource AccentBrush}"
-                           Text="{Binding CommitProgressText}" />
-              </Grid>
-              <ListBox x:Name="CommitFilesList"
-                       Grid.Row="1"
-                       Classes="compact-list"
-                       ItemsSource="{Binding CommitFiles}"
-                       Background="Transparent"
-                       BorderThickness="0"
-                       SelectionChanged="OnCommitFileSelectionChanged">
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                    <Grid ColumnDefinitions="Auto,18,*,Auto" ColumnSpacing="4">
-                      <CheckBox Grid.Column="0"
-                                IsChecked="{Binding IsReviewed}"
-                                VerticalAlignment="Center"
-                                MinWidth="0"
-                                MinHeight="0"
-                                Padding="0"
-                                Margin="0,0,2,0"
-                                ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
-                      <TextBlock Grid.Column="1"
-                                 FontFamily="Consolas, monospace"
-                                 FontSize="12"
-                                 FontWeight="Bold"
-                                 Foreground="{DynamicResource AccentBrush}"
-                                 Text="{Binding StatusBadge}" />
-                      <TextBlock Grid.Column="2"
+                                 VerticalAlignment="Center"
                                  FontSize="12.5"
-                                 TextTrimming="CharacterEllipsis"
-                                 Text="{Binding DisplayName}" />
-                      <TextBlock Grid.Column="3"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource FgMuted}"
-                                 Text="{Binding StatSummary}" />
-                    </Grid>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
-            </Grid>
-          </Grid>
-
-          <!-- 分支对比边栏 -->
-          <Grid IsVisible="{Binding IsBranchCompareMode}" RowDefinitions="Auto,*">
-            <StackPanel Grid.Row="0" Margin="8" Spacing="8">
-              <StackPanel Spacing="3">
-                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_CompareBaseBranch}" />
-                <ComboBox HorizontalAlignment="Stretch"
-                          ItemsSource="{Binding AllBranches}"
-                          SelectedItem="{Binding CompareBaseBranch}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="core:GitBranch">
-                      <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-              </StackPanel>
-
-              <StackPanel Spacing="3">
-                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_CompareTargetBranch}" />
-                <ComboBox HorizontalAlignment="Stretch"
-                          ItemsSource="{Binding AllBranches}"
-                          SelectedItem="{Binding CompareTargetBranch}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="core:GitBranch">
-                      <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-              </StackPanel>
-
-              <CheckBox MinWidth="0"
-                        FontSize="12"
-                        IsChecked="{Binding CompareThreeDot}">
-                <TextBlock TextWrapping="Wrap" Text="{loc:Tr Main_CompareThreeDot}" />
-              </CheckBox>
-
-              <Button Classes="primary"
-                      HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Center"
-                      Content="{loc:Tr Main_CompareRunBtn}"
-                      Command="{Binding RunBranchCompareCommand}" />
-
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                <TextBlock Grid.Column="0"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource FgSecondary}"
-                           Text="{Binding CompareFilesHeader}" />
-                <TextBlock Grid.Column="1"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource AccentBrush}"
-                           Text="{Binding CompareProgressText}" />
-              </Grid>
-            </StackPanel>
-
-            <ListBox Grid.Row="1"
-                     Classes="compact-list"
-                     ItemsSource="{Binding CompareFiles}"
-                     Background="Transparent"
-                     BorderThickness="0"
-                     SelectionChanged="OnCompareFileSelectionChanged">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                  <Grid ColumnDefinitions="Auto,18,*,Auto" ColumnSpacing="4">
-                    <CheckBox Grid.Column="0"
-                              IsChecked="{Binding IsReviewed}"
-                              VerticalAlignment="Center"
-                              MinWidth="0"
-                              MinHeight="0"
-                              Padding="0"
-                              Margin="0,0,2,0"
-                              ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
-                    <TextBlock Grid.Column="1"
-                               FontFamily="Consolas, monospace"
-                               FontSize="12"
-                               FontWeight="Bold"
-                               Foreground="{DynamicResource AccentBrush}"
-                               Text="{Binding StatusBadge}" />
-                    <TextBlock Grid.Column="2"
-                               FontSize="12.5"
-                               TextTrimming="CharacterEllipsis"
-                               Text="{Binding DisplayName}" />
-                    <TextBlock Grid.Column="3"
-                               FontSize="11"
-                               Foreground="{DynamicResource FgMuted}"
-                               Text="{Binding StatSummary}" />
-                  </Grid>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-          </Grid>
-
-          <!-- Stash 管理边栏 -->
-          <Grid IsVisible="{Binding IsStashMode}" RowDefinitions="Auto,1.3*,Auto,*">
-            <StackPanel Grid.Row="0" Margin="8" Spacing="6">
-              <TextBox Watermark="{loc:Tr Main_StashMessageWatermark}" Text="{Binding NewStashMessage}" />
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                <CheckBox Grid.Column="0"
-                          MinWidth="0"
-                          FontSize="11.5"
-                          IsChecked="{Binding StashIncludeUntracked}">
-                  <TextBlock TextWrapping="Wrap" Text="{loc:Tr Main_StashIncludeUntracked}" />
-                </CheckBox>
-                <Button Grid.Column="1"
-                        Classes="primary compact"
-                        Content="{loc:Tr Main_StashSaveBtn}"
-                        Command="{Binding CreateStashCommand}" />
-              </Grid>
-            </StackPanel>
-
-            <ListBox Grid.Row="1"
-                     Classes="compact-list"
-                     ItemsSource="{Binding Stashes}"
-                     SelectedItem="{Binding SelectedStash}"
-                     Background="Transparent"
-                     BorderThickness="0">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:StashItemViewModel">
-                  <StackPanel Spacing="4" Margin="2,3">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                      <TextBlock Grid.Column="0"
-                                 FontFamily="Consolas, monospace"
-                                 FontSize="11.5"
                                  FontWeight="SemiBold"
-                                 Foreground="{DynamicResource AccentBrush}"
-                                 Text="{Binding RefName}" />
-                      <TextBlock Grid.Column="1"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource FgSecondary}"
                                  TextTrimming="CharacterEllipsis"
-                                 Text="{Binding BranchName}" />
-                      <TextBlock Grid.Column="2"
-                                 FontSize="10.5"
-                                 Foreground="{DynamicResource FgMuted}"
-                                 Text="{Binding RelativeTime}" />
+                                 Text="{Binding CommentsHeader}" />
+                      <Button Grid.Column="1"
+                              Classes="pill compact"
+                              FontSize="11"
+                              IsVisible="{Binding HasActiveTab}"
+                              Content="{loc:Tr Main_AddCommentBtn}"
+                              Command="{Binding AddReviewCommentOnCurrentViewCommand}" />
+                      <Button x:Name="CloseCommentsBtn"
+                              Grid.Column="2"
+                              Classes="icon-sm"
+                              ToolTip.Tip="{loc:Tr Main_TipCloseComments}"
+                              Click="OnCloseCommentsClick">
+                        <PathIcon Width="10" Height="10" Data="{StaticResource IconClose}" />
+                      </Button>
                     </Grid>
-                    <TextBlock FontSize="12"
-                               TextTrimming="CharacterEllipsis"
-                               Text="{Binding Message}" />
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                      <Button Classes="pill compact"
-                              FontSize="10.5"
-                              Padding="6,1"
-                              Content="{loc:Tr Main_StashApplyBtn}"
-                              Command="{Binding ApplyCommand}"
-                              CommandParameter="{Binding}" />
-                      <Button Classes="pill compact"
-                              FontSize="10.5"
-                              Padding="6,1"
-                              Content="{loc:Tr Main_StashPopBtn}"
-                              Command="{Binding PopCommand}"
-                              CommandParameter="{Binding}" />
-                      <Button Classes="subtle compact"
-                              FontSize="10.5"
-                              Padding="6,1"
-                              Foreground="{DynamicResource DangerBrush}"
-                              Content="{loc:Tr Main_StashDropBtn}"
-                              Command="{Binding DropCommand}"
-                              CommandParameter="{Binding}" />
-                    </StackPanel>
-                  </StackPanel>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-
-            <GridSplitter Grid.Row="2" Height="4" Background="{DynamicResource BorderSubtle}" />
-
-            <Grid Grid.Row="3" MinHeight="100" RowDefinitions="Auto,*">
-              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,4" ColumnSpacing="6">
-                <TextBlock Grid.Column="0"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource FgSecondary}"
-                           Text="{loc:Tr Main_StashFilesHeader}" />
-                <TextBlock Grid.Column="1"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource AccentBrush}"
-                           Text="{Binding StashProgressText}" />
-              </Grid>
-              <ListBox Grid.Row="1"
-                       Classes="compact-list"
-                       ItemsSource="{Binding StashFiles}"
-                       Background="Transparent"
-                       BorderThickness="0"
-                       SelectionChanged="OnStashFileSelectionChanged">
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                    <Grid ColumnDefinitions="Auto,18,*,Auto" ColumnSpacing="4">
-                      <CheckBox Grid.Column="0"
-                                IsChecked="{Binding IsReviewed}"
-                                VerticalAlignment="Center"
-                                MinWidth="0"
-                                MinHeight="0"
-                                Padding="0"
-                                Margin="0,0,2,0"
-                                ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
-                      <TextBlock Grid.Column="1"
-                                 FontFamily="Consolas, monospace"
-                                 FontSize="12"
-                                 FontWeight="Bold"
-                                 Foreground="{DynamicResource AccentBrush}"
-                                 Text="{Binding StatusBadge}" />
-                      <TextBlock Grid.Column="2"
-                                 FontSize="12.5"
-                                 TextTrimming="CharacterEllipsis"
-                                 Text="{Binding DisplayName}" />
-                      <TextBlock Grid.Column="3"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource FgMuted}"
-                                 Text="{Binding StatSummary}" />
-                    </Grid>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
+                  </Border>
+                  <ListBox Grid.Row="1"
+                           Classes="compact-list"
+                           ItemsSource="{Binding TargetComments}"
+                           Background="Transparent"
+                           BorderThickness="0"
+                           SelectionChanged="OnDrawerCommentSelected">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ReviewCommentItemViewModel">
+                        <Border Padding="8,7" CornerRadius="8" Margin="2,2"
+                                Background="{DynamicResource BgCanvas}"
+                                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                          <StackPanel Spacing="4">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                              <Border Grid.Column="0" Background="{Binding SeverityBrush}" CornerRadius="4" Padding="5,1">
+                                <TextBlock FontSize="10.5" FontWeight="SemiBold" Foreground="#FFFFFF" Text="{Binding SeverityLabel}" />
+                              </Border>
+                              <TextBlock Grid.Column="1" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" />
+                              <TextBlock Grid.Column="2" FontFamily="Consolas, monospace" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding LineRangeText}" />
+                            </Grid>
+                            <TextBlock FontSize="12" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource FgPrimary}" Text="{Binding Body}" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                              <Button Classes="subtle compact" FontSize="11" Padding="6,1" Content="{loc:Tr Main_EditBtn}" Click="OnDrawerEditCommentClick" />
+                              <Button Classes="subtle compact" FontSize="11" Padding="6,1" Foreground="{DynamicResource DangerBrush}" Content="{loc:Tr Main_DeleteBtn}" Click="OnDrawerDeleteCommentClick" />
+                            </StackPanel>
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Grid>
+              </Border>
             </Grid>
           </Grid>
+        </Border>
+      </Grid>
+
+      <!-- 底部静默发丝状态栏 -->
+      <Border Grid.Row="3"
+              MinHeight="22"
+              Background="{DynamicResource BgShell}"
+              Padding="12,2,12,4">
+        <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10">
+          <TextBlock Grid.Column="0"
+                     IsVisible="{Binding HasRepo}"
+                     MaxWidth="180"
+                     VerticalAlignment="Center"
+                     FontSize="11"
+                     FontWeight="Medium"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource FgSecondary}"
+                     ToolTip.Tip="{Binding StatusBranchText}"
+                     Text="{Binding StatusBranchText}" />
+          <TextBlock Grid.Column="1"
+                     IsVisible="{Binding BranchAheadBehind, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     VerticalAlignment="Center"
+                     FontSize="11"
+                     Foreground="{DynamicResource FgMuted}"
+                     Text="{Binding BranchAheadBehind}" />
+          <TextBlock Grid.Column="2"
+                     IsVisible="{Binding HasRepo}"
+                     MaxWidth="200"
+                     VerticalAlignment="Center"
+                     FontSize="11"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource FgMuted}"
+                     ToolTip.Tip="{Binding SymbolEngineLabel}"
+                     Text="{Binding SymbolEngineLabel}" />
+          <TextBlock Grid.Column="3"
+                     HorizontalAlignment="Right"
+                     VerticalAlignment="Center"
+                     FontSize="11"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource FgSecondary}"
+                     ToolTip.Tip="{Binding StatusMessage}"
+                     Text="{Binding StatusMessage}" />
         </Grid>
       </Border>
 
-      <GridSplitter Grid.Column="1"
-                    IsVisible="{Binding IsSidebarVisible}"
-                    Width="4"
-                    Background="Transparent" />
-
-      <!-- 右侧沉浸式代码区 -->
-      <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*">
-        <!-- 标签栏 + 导航前进/后退 -->
-        <Border Grid.Row="0"
-                MinHeight="34"
-                Background="{DynamicResource BgSidebar}"
-                BorderBrush="{DynamicResource BorderSubtle}"
-                BorderThickness="0,0,0,1"
-                Padding="6,3">
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-              <Button x:Name="BackBtn"
-                      Classes="icon-sm"
-                      Width="24"
-                      Height="24"
-                      MinWidth="24"
-                      MinHeight="24"
-                      IsEnabled="{Binding CanGoBack}"
-                      Command="{Binding GoBackCommand}">
-                <PathIcon Width="12" Height="12" Data="{StaticResource IconArrowLeft}" />
-              </Button>
-              <Button x:Name="ForwardBtn"
-                      Classes="icon-sm"
-                      Width="24"
-                      Height="24"
-                      MinWidth="24"
-                      MinHeight="24"
-                      IsEnabled="{Binding CanGoForward}"
-                      Command="{Binding GoForwardCommand}">
-                <PathIcon Width="12" Height="12" Data="{StaticResource IconArrowRight}" />
-              </Button>
-            </StackPanel>
-
-            <ScrollViewer Grid.Column="1"
-                          HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Disabled"
-                          PointerWheelChanged="OnHorizontalTabStripWheel">
-              <ItemsControl ItemsSource="{Binding OpenTabs}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:CodeTabViewModel">
-                    <Border CornerRadius="5"
-                            Classes="tab-pill"
-                            Classes.active="{Binding IsActive}"
-                            BorderThickness="1"
-                            MaxWidth="210"
-                            Padding="4,2"
-                            DoubleTapped="OnTabDoubleTapped">
-                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
-                        <Button Grid.Column="0"
-                                Classes="subtle compact"
-                                MinHeight="22"
-                                Padding="4,1"
-                                HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Left"
-                                ToolTip.Tip="{Binding FullPath}"
-                                Click="OnTabSelectClick">
-                          <TextBlock FontSize="12"
-                                     VerticalAlignment="Center"
-                                     TextTrimming="CharacterEllipsis"
-                                     FontStyle="{Binding TabFontStyle}"
-                                     Text="{Binding Title}" />
-                        </Button>
-                        <Button Grid.Column="1"
-                                Classes="icon-sm"
-                                Width="20"
-                                Height="20"
-                                MinWidth="20"
-                                MinHeight="20"
-                                Foreground="{DynamicResource FgMuted}"
-                                ToolTip.Tip="{loc:Tr Main_TipCloseTab}"
-                                Click="OnTabCloseClick">
-                          <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
-                        </Button>
-                      </Grid>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </Grid>
-        </Border>
-
-        <!-- 文件路径 + 三视图切换 [源码 | 对比 | Blame] + Diff 工具栏 -->
-        <Border Grid.Row="1"
-                IsVisible="{Binding HasActiveTab}"
-                MinHeight="36"
-                Background="{DynamicResource BgHeader}"
-                BorderBrush="{DynamicResource BorderSubtle}"
-                BorderThickness="0,0,0,1"
-                Padding="10,4">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <Grid Grid.Column="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" VerticalAlignment="Center">
-              <TextBlock Grid.Column="0"
-                         FontSize="12.5"
-                         FontWeight="Medium"
-                         VerticalAlignment="Center"
-                         TextTrimming="CharacterEllipsis"
-                         ToolTip.Tip="{Binding ActiveTab.FullPath}"
-                         Text="{Binding ActiveTab.FullPath}" />
-              <Border Grid.Column="1"
-                      Background="{DynamicResource BgElevated}"
-                      CornerRadius="4"
-                      MaxWidth="140"
-                      Padding="6,2">
-                <TextBlock FontSize="11"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource FgSecondary}"
-                           ToolTip.Tip="{Binding ActiveTab.TargetDisplayTitle}"
-                           Text="{Binding ActiveTab.TargetDisplayTitle}" />
-              </Border>
-            </Grid>
-
-            <!-- 三态视图切换 -->
-            <Border Grid.Column="1"
-                    VerticalAlignment="Center"
-                    Background="{DynamicResource BgSidebar}"
-                    BorderBrush="{DynamicResource BorderSubtle}"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="2">
-              <StackPanel Orientation="Horizontal" Spacing="2">
-                <Button x:Name="SourceViewBtn"
-                        Classes="seg"
-                        Classes.active="{Binding IsSourceView}"
-                        Content="{loc:Tr Main_ViewSourceBtn}"
-                        Command="{Binding SetViewSourceCommand}" />
-                <Button x:Name="DiffViewBtn"
-                        Classes="seg"
-                        Classes.active="{Binding IsDiffView}"
-                        Content="{loc:Tr Main_ViewDiffBtn}"
-                        Command="{Binding SetViewDiffCommand}" />
-                <Button x:Name="BlameViewBtn"
-                        Classes="seg"
-                        Classes.active="{Binding IsBlameView}"
-                        Content="{loc:Tr Main_ViewBlameBtn}"
-                        Command="{Binding SetViewBlameCommand}" />
-              </StackPanel>
-            </Border>
-
-            <!-- Diff 上下文辅助栏 -->
-            <StackPanel Grid.Column="2"
-                        Orientation="Horizontal"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center"
-                        Spacing="4"
-                        IsVisible="{Binding IsDiffView}">
-              <Button x:Name="ToggleDiffLayoutBtn"
-                      Classes="pill compact"
-                      Command="{Binding ToggleDiffLayoutCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                  <PathIcon Width="12" Height="12" Data="{StaticResource IconSplitView}" />
-                  <TextBlock VerticalAlignment="Center" Text="{Binding DiffLayoutShortLabel}" />
-                </StackPanel>
-              </Button>
-              <Button x:Name="IgnoreWhitespaceBtn"
-                      Classes="pill compact"
-                      Classes.active="{Binding IgnoreWhitespace}"
-                      Content="{loc:Tr Main_IgnoreWhitespaceBtn}"
-                      Command="{Binding ToggleWhitespaceCommand}" />
-              <Button x:Name="PrevHunkBtn"
-                      Classes="icon"
-                      Width="26"
-                      Height="26"
-                      MinWidth="26"
-                      MinHeight="26"
-                      Command="{Binding JumpToPrevHunkCommand}">
-                <PathIcon Width="13" Height="13" Data="{StaticResource IconArrowUp}" />
-              </Button>
-              <Button x:Name="NextHunkBtn"
-                      Classes="icon"
-                      Width="26"
-                      Height="26"
-                      MinWidth="26"
-                      MinHeight="26"
-                      Command="{Binding JumpToNextHunkCommand}">
-                <PathIcon Width="13" Height="13" Data="{StaticResource IconArrowDown}" />
-              </Button>
-              <Button x:Name="JumpToSourceBtn"
-                      Classes="pill compact"
-                      Command="{Binding JumpDiffToSourceCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                  <PathIcon Width="12" Height="12" Data="{StaticResource IconCodeSource}" />
-                  <TextBlock VerticalAlignment="Center" Text="{loc:Tr Main_JumpToSourceBtn}" />
-                </StackPanel>
-              </Button>
-            </StackPanel>
-          </Grid>
-        </Border>
-
-        <!-- 代码视口 + 右侧可折叠批注抽屉（窄屏下自动浮层覆盖） -->
-        <Grid x:Name="CodeAndCommentsGrid" Grid.Row="2" ColumnDefinitions="*,Auto">
-          <Grid Grid.Column="0" IsVisible="{Binding HasActiveTab}">
-            <controls:DiffViewerControl x:Name="DiffViewer" IsVisible="{Binding IsDiffView}" />
-            <controls:SourceViewerControl x:Name="SourceViewer" IsVisible="{Binding IsSourceView}" />
-            <controls:BlameViewerControl x:Name="BlameViewer" IsVisible="{Binding IsBlameView}" />
-          </Grid>
-
-          <!-- 无打开文件时的空提示 -->
-          <Grid Grid.Column="0" IsVisible="{Binding !HasActiveTab}" Background="{DynamicResource BgCanvas}">
-            <TextBlock HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Margin="20"
-                       TextWrapping="Wrap"
-                       TextAlignment="Center"
-                       FontSize="14"
-                       Foreground="{DynamicResource FgMuted}"
-                       Text="{loc:Tr Main_EmptyTabHint}" />
-          </Grid>
-
-          <!-- 窄屏浮层模式下点击关闭半透明遮罩 -->
-          <Border x:Name="CommentsOverlayBackdrop"
-                  Grid.Column="0"
-                  Grid.ColumnSpan="2"
-                  IsVisible="False"
-                  Background="#40000000"
-                  PointerPressed="OnCommentsBackdropPressed" />
-
-          <!-- 右侧 Review 批注总览抽屉 -->
-          <Border x:Name="CommentsDrawer"
-                  Grid.Column="1"
-                  Width="270"
-                  IsVisible="{Binding IsCommentsDrawerVisible}"
-                  Background="{DynamicResource BgSidebar}"
-                  BorderBrush="{DynamicResource BorderSubtle}"
-                  BorderThickness="1,0,0,0">
-            <Grid RowDefinitions="Auto,*">
-              <Border Grid.Row="0"
-                      Background="{DynamicResource BgHeader}"
-                      BorderBrush="{DynamicResource BorderSubtle}"
-                      BorderThickness="0,0,0,1"
-                      Padding="10,6">
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                  <TextBlock Grid.Column="0"
-                             VerticalAlignment="Center"
-                             FontSize="12.5"
-                             FontWeight="SemiBold"
-                             TextTrimming="CharacterEllipsis"
-                             Text="{Binding CommentsHeader}" />
-                  <Button Grid.Column="1"
-                          Classes="pill compact"
-                          FontSize="11"
-                          IsVisible="{Binding HasActiveTab}"
-                          Content="{loc:Tr Main_AddCommentBtn}"
-                          Command="{Binding AddReviewCommentOnCurrentViewCommand}" />
-                  <Button x:Name="CloseCommentsBtn"
-                          Grid.Column="2"
-                          Classes="icon-sm"
-                          ToolTip.Tip="{loc:Tr Main_TipCloseComments}"
-                          Click="OnCloseCommentsClick">
-                    <PathIcon Width="10" Height="10" Data="{StaticResource IconClose}" />
-                  </Button>
-                </Grid>
-              </Border>
-              <ListBox Grid.Row="1"
-                       Classes="compact-list"
-                       ItemsSource="{Binding TargetComments}"
-                       Background="Transparent"
-                       BorderThickness="0"
-                       SelectionChanged="OnDrawerCommentSelected">
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ReviewCommentItemViewModel">
-                    <Border Padding="8,6" CornerRadius="6" Margin="2,2"
-                            Background="{DynamicResource BgElevated}"
-                            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                      <StackPanel Spacing="4">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                          <Border Grid.Column="0" Background="{Binding SeverityBrush}" CornerRadius="3" Padding="5,1">
-                            <TextBlock FontSize="10.5" FontWeight="SemiBold" Foreground="#FFFFFF" Text="{Binding SeverityLabel}" />
-                          </Border>
-                          <TextBlock Grid.Column="1" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" />
-                          <TextBlock Grid.Column="2" FontFamily="Consolas, monospace" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding LineRangeText}" />
-                        </Grid>
-                        <TextBlock FontSize="12" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource FgPrimary}" Text="{Binding Body}" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
-                          <Button Classes="subtle compact" FontSize="11" Padding="6,1" Content="{loc:Tr Main_EditBtn}" Click="OnDrawerEditCommentClick" />
-                          <Button Classes="subtle compact" FontSize="11" Padding="6,1" Foreground="{DynamicResource DangerBrush}" Content="{loc:Tr Main_DeleteBtn}" Click="OnDrawerDeleteCommentClick" />
-                        </StackPanel>
-                      </StackPanel>
-                    </Border>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
-            </Grid>
-          </Border>
-        </Grid>
-      </Grid>
+      <!-- Ctrl+P 浮动命令面板 -->
+      <controls:QuickOpenOverlay x:Name="QuickOpenOverlay" Grid.RowSpan="4" />
     </Grid>
-
-    <!-- 底部状态栏 -->
-    <Border Grid.Row="3"
-            MinHeight="24"
-            Background="{DynamicResource BgHeader}"
-            BorderBrush="{DynamicResource BorderSubtle}"
-            BorderThickness="0,1,0,0"
-            Padding="10,3">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10">
-        <TextBlock Grid.Column="0"
-                   IsVisible="{Binding HasRepo}"
-                   MaxWidth="180"
-                   VerticalAlignment="Center"
-                   FontSize="11.5"
-                   FontWeight="SemiBold"
-                   TextTrimming="CharacterEllipsis"
-                   Foreground="{DynamicResource AccentBrush}"
-                   ToolTip.Tip="{Binding StatusBranchText}"
-                   Text="{Binding StatusBranchText}" />
-        <TextBlock Grid.Column="1"
-                   IsVisible="{Binding BranchAheadBehind, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                   VerticalAlignment="Center"
-                   FontSize="11.5"
-                   Foreground="{DynamicResource FgSecondary}"
-                   Text="{Binding BranchAheadBehind}" />
-        <TextBlock Grid.Column="2"
-                   IsVisible="{Binding HasRepo}"
-                   MaxWidth="200"
-                   VerticalAlignment="Center"
-                   FontSize="11"
-                   TextTrimming="CharacterEllipsis"
-                   Foreground="{DynamicResource FgMuted}"
-                   ToolTip.Tip="{Binding SymbolEngineLabel}"
-                   Text="{Binding SymbolEngineLabel}" />
-        <TextBlock Grid.Column="3"
-                   HorizontalAlignment="Right"
-                   VerticalAlignment="Center"
-                   FontSize="11.5"
-                   TextTrimming="CharacterEllipsis"
-                   Foreground="{DynamicResource FgSecondary}"
-                   ToolTip.Tip="{Binding StatusMessage}"
-                   Text="{Binding StatusMessage}" />
-      </Grid>
-    </Border>
-
-    <!-- Ctrl+P 快速定位 & 符号多候选选择浮层 -->
-    <controls:QuickOpenOverlay x:Name="QuickOpenOverlay" Grid.RowSpan="4" />
-  </Grid>
+  </Border>
 </Window>

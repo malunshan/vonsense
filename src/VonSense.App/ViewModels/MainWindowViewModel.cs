@@ -183,6 +183,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool HasActiveTab => ActiveTab is not null;
     public bool HasRecentRepos => RecentRepos.Count > 0;
     public bool HasRepoTabs => RepoTabs.Count > 0;
+    public bool HasMultipleRepoTabs => RepoTabs.Count > 1;
     public bool CanCommit => HasRepo && !string.IsNullOrWhiteSpace(CommitMessage) && (StagedFiles.Count > 0 || IsAmend);
     public string StagedHeader => AppLocalization.Format("Main_StagedHeader", StagedFiles.Count);
     public string UnstagedHeader => AppLocalization.Format("Main_UnstagedHeader", UnstagedFiles.Count);
@@ -300,6 +301,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var repoTab = new RepoTabViewModel(root, displayName);
             RepoTabs.Add(repoTab);
             OnPropertyChanged(nameof(HasRepoTabs));
+            OnPropertyChanged(nameof(HasMultipleRepoTabs));
             SetActiveRepoTabInternal(repoTab);
 
             RepoPath = root;
@@ -1667,6 +1669,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var idx = RepoTabs.IndexOf(target);
         RepoTabs.Remove(target);
         OnPropertyChanged(nameof(HasRepoTabs));
+        OnPropertyChanged(nameof(HasMultipleRepoTabs));
 
         if (!ReferenceEquals(ActiveRepoTab, target))
         {

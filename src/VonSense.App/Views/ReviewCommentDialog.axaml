@@ -8,10 +8,15 @@
         SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="Manual"
-        Background="{DynamicResource BgCanvas}"
+        Background="{DynamicResource BgShell}"
         Foreground="{DynamicResource FgPrimary}">
-  <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="18" Spacing="12">
+  <Border Margin="10"
+          CornerRadius="10"
+          Background="{DynamicResource BgCanvas}"
+          BorderBrush="{DynamicResource BorderSubtle}"
+          BorderThickness="1">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="16" Spacing="12">
       <TextBlock x:Name="FileInfoText"
                  FontSize="12.5"
                  FontWeight="SemiBold"
@@ -64,4 +69,5 @@
       </StackPanel>
     </StackPanel>
   </ScrollViewer>
+  </Border>
 </Window>

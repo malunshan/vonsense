@@ -459,4 +459,11 @@
   <data name="Main_TipCommentsDrawer" xml:space="preserve"><value>打开 / 关闭批注面板</value></data>
   <data name="Main_DiffLayoutSplitShort" xml:space="preserve"><value>分栏</value></data>
   <data name="Main_DiffLayoutUnifiedShort" xml:space="preserve"><value>单栏</value></data>
+
+  <!-- Codex & Antigravity 界面重塑新增词条 -->
+  <data name="Main_CommandBarPlaceholder" xml:space="preserve"><value>搜索文件、@符号或 #文本...</value></data>
+  <data name="Main_RepoMenuOpenNew" xml:space="preserve"><value>打开其他仓库...</value></data>
+  <data name="Main_RepoMenuCloseCurrent" xml:space="preserve"><value>关闭当前仓库</value></data>
+  <data name="Main_RepoMenuOpenedRepos" xml:space="preserve"><value>已打开的仓库</value></data>
+  <data name="QuickOpen_FooterKeys" xml:space="preserve"><value>↑↓ 选择 · Enter 打开 · @ 符号 · # 全局文本</value></data>
 </root>

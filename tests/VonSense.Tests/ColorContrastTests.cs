@@ -45,4 +45,36 @@ public class ColorContrastTests
         var onNumber = IdentifierExtractor.ExtractIdentifierAt(line, line.IndexOf("123", StringComparison.Ordinal) + 1);
         Assert.Null(onNumber);
     }
+
+    [Fact]
+    public void CodexMonochromePalette_ShouldMeetWcagContrastInDarkAndLightThemes()
+    {
+        static void AssertContrastAtLeast(string fgHex, string bgHex, double minRatio)
+        {
+            Assert.True(ColorContrastHelper.TryParseHexRgb(fgHex, out var fr, out var fg, out var fb));
+            Assert.True(ColorContrastHelper.TryParseHexRgb(bgHex, out var br, out var bg, out var bb));
+            var ratio = ColorContrastHelper.ComputeContrastRatio(fr, fg, fb, br, bg, bb);
+            Assert.True(ratio >= minRatio, $"Contrast between {fgHex} and {bgHex} was {ratio:F2}, expected >= {minRatio:F2}.");
+        }
+
+        // Dark 模式：主文字在画布、卡片、激活胶囊上高可读；反相主按钮高对比
+        AssertContrastAtLeast("#F4F4F5", "#141518", 14.0);
+        AssertContrastAtLeast("#F4F4F5", "#1B1D22", 12.0);
+        AssertContrastAtLeast("#F4F4F5", "#262932", 10.0);
+        AssertContrastAtLeast("#0B0B0D", "#F4F4F5", 15.0);
+
+        // Light 模式：主文字在画布、卡片、激活胶囊上高可读；反相主按钮高对比
+        AssertContrastAtLeast("#141416", "#FFFFFF", 15.0);
+        AssertContrastAtLeast("#141416", "#F4F4F5", 14.0);
+        AssertContrastAtLeast("#FFFFFF", "#141416", 15.0);
+
+        // Codex 新主前景色在默认柔和 Diff 词高亮背景上保持高可读性
+        var softDark = DiffColorPaletteConfig.DefaultSoft.ResolveEffective(isDark: true);
+        AssertContrastAtLeast("#F4F4F5", softDark.AddedWordBg, 4.5);
+        AssertContrastAtLeast("#F4F4F5", softDark.DeletedWordBg, 4.5);
+
+        var softLight = DiffColorPaletteConfig.DefaultSoft.ResolveEffective(isDark: false);
+        AssertContrastAtLeast("#141416", softLight.AddedWordBg, 4.5);
+        AssertContrastAtLeast("#141416", softLight.DeletedWordBg, 4.5);
+    }
 }

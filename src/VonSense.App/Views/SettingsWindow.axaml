@@ -6,390 +6,469 @@
         x:Class="VonSense.App.Views.SettingsWindow"
         x:DataType="vm:SettingsWindowViewModel"
         Title="{loc:Tr Settings_Title}"
-        Width="800"
+        Width="820"
         Height="580"
-        MinWidth="520"
-        MinHeight="380"
+        MinWidth="540"
+        MinHeight="400"
         WindowStartupLocation="Manual"
-        Background="{DynamicResource BgCanvas}"
+        Background="{DynamicResource BgShell}"
         Foreground="{DynamicResource FgPrimary}">
-  <Grid RowDefinitions="*,Auto">
-    <TabControl Grid.Row="0" Margin="14,10,14,6">
-      <!-- 快捷键自定义 -->
-      <TabItem Header="{loc:Tr Settings_TabKeybindings}">
-        <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,10,0,0" RowSpacing="10">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBox Grid.Column="0"
-                     Watermark="{loc:Tr Settings_SearchKeybindingsWatermark}"
-                     Text="{Binding KeybindingSearchQuery}" />
-            <Button Grid.Column="1"
-                    Classes="pill compact"
-                    Content="{loc:Tr Settings_ResetAllKeybindings}"
-                    Command="{Binding ResetAllKeybindingsCommand}" />
-          </Grid>
+  <Grid ColumnDefinitions="184,*">
+    <!-- 左侧图标导航栏 -->
+    <Border Grid.Column="0"
+            Background="{DynamicResource BgShell}"
+            Padding="10,12">
+      <StackPanel Spacing="4">
+        <TextBlock Margin="10,4,10,10"
+                   FontSize="13.5"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource FgPrimary}"
+                   Text="{loc:Tr Settings_Title}" />
 
-          <!-- 冲突提醒横幅 -->
-          <Border Grid.Row="1"
-                  IsVisible="{Binding HasConflict}"
-                  Background="{DynamicResource BgElevated}"
-                  BorderBrush="{DynamicResource WarningBrush}"
-                  BorderThickness="1"
-                  CornerRadius="6"
-                  Padding="10,8">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-              <TextBlock Grid.Column="0"
-                         VerticalAlignment="Center"
-                         Foreground="{DynamicResource WarningBrush}"
-                         TextWrapping="Wrap"
-                         Text="{Binding ConflictMessage}" />
-              <Button Grid.Column="1"
-                      Classes="primary compact"
-                      Content="{loc:Tr Settings_OverwriteBinding}"
-                      Command="{Binding ConfirmOverwriteConflictCommand}" />
-              <Button Grid.Column="2"
-                      Classes="pill compact"
-                      Content="{loc:Tr Settings_Cancel}"
-                      Command="{Binding CancelConflictCommand}" />
-            </Grid>
-          </Border>
-
-          <ListBox Grid.Row="2"
-                   Classes="compact-list"
-                   ItemsSource="{Binding FilteredKeybindings}"
-                   Background="{DynamicResource BgSidebar}"
-                   BorderBrush="{DynamicResource BorderSubtle}"
-                   BorderThickness="1"
-                   CornerRadius="6">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:KeybindingRowViewModel">
-                <Grid ColumnDefinitions="96,*,190,Auto" ColumnSpacing="8" Margin="2,2">
-                  <Border Grid.Column="0"
-                          VerticalAlignment="Center"
-                          Background="{DynamicResource BgElevated}"
-                          CornerRadius="4"
-                          Padding="6,2">
-                    <TextBlock FontSize="11"
-                               HorizontalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource FgSecondary}"
-                               Text="{Binding Category}" />
-                  </Border>
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock FontSize="13"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource FgPrimary}"
-                               Text="{Binding DisplayName}" />
-                    <TextBlock FontSize="11"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource FgMuted}"
-                               Text="{Binding CommandId}" />
-                  </StackPanel>
-                  <controls:KeyGestureRecorder Grid.Column="2"
-                                               VerticalAlignment="Center"
-                                               DisplayGesture="{Binding DisplayGesture}"
-                                               GestureRecorded="OnRowGestureRecorded"
-                                               RecordingStateChanged="OnRecorderStateChanged" />
-                  <Button Grid.Column="3"
-                          Classes="subtle compact"
-                          MinWidth="54"
-                          VerticalAlignment="Center"
-                          HorizontalAlignment="Center"
-                          IsEnabled="{Binding IsCustomized}"
-                          Content="{loc:Tr Settings_Reset}"
-                          Click="OnResetRowClick" />
-                </Grid>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-
-          <TextBlock Grid.Row="3"
-                     FontSize="12"
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource FgMuted}"
-                     Text="{loc:Tr Settings_KeybindingHint}" />
-        </Grid>
-      </TabItem>
-
-      <!-- 常规与外观 -->
-      <TabItem Header="{loc:Tr Settings_TabGeneral}">
-        <ScrollViewer Margin="0,12,0,0">
-          <StackPanel Spacing="14" MaxWidth="620" HorizontalAlignment="Stretch" Margin="0,0,12,12">
-            <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_InterfaceLanguage}" />
-              <ComboBox ItemsSource="{Binding LanguageOptions}"
-                        SelectedItem="{Binding SelectedLanguageOption}"
-                        MinWidth="220"
-                        HorizontalAlignment="Left" />
-              <TextBlock FontSize="11.5"
-                         Foreground="{DynamicResource FgMuted}"
-                         TextWrapping="Wrap"
-                         Text="{loc:Tr Settings_LanguageHint}" />
-            </StackPanel>
-
-            <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_Theme}" />
-              <ComboBox ItemsSource="{Binding ThemeOptions}"
-                        SelectedItem="{Binding SelectedThemeOption}"
-                        MinWidth="220"
-                        HorizontalAlignment="Left" />
-            </StackPanel>
-
-            <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_DefaultDiffLayout}" />
-              <ComboBox ItemsSource="{Binding DiffLayoutOptions}"
-                        SelectedItem="{Binding SelectedDiffLayoutOption}"
-                        MinWidth="220"
-                        HorizontalAlignment="Left" />
-            </StackPanel>
-
-            <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_CodeFontFamily}" />
-              <TextBox Text="{Binding CodeFontFamily}" HorizontalAlignment="Stretch" />
-              <ItemsControl ItemsSource="{Binding FontPresets}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel Orientation="Horizontal" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="x:String">
-                    <Button Classes="pill compact"
-                            Margin="0,0,6,4"
-                            FontSize="11"
-                            Padding="8,2"
-                            Content="{Binding}"
-                            Click="OnFontPresetClick" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-
-            <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_CodeFontSize}" />
-              <NumericUpDown Value="{Binding CodeFontSize}"
-                             Minimum="10"
-                             Maximum="24"
-                             Increment="1"
-                             FormatString="0"
-                             Width="140"
-                             HorizontalAlignment="Left" />
-            </StackPanel>
-
-            <StackPanel Spacing="6">
-              <TextBlock FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Text="{loc:Tr Settings_CustomGitPath}" />
-              <TextBox Text="{Binding CustomGitPath}"
-                       Watermark="{loc:Tr Settings_CustomGitWatermark}"
-                       HorizontalAlignment="Stretch" />
-            </StackPanel>
-
-            <Separator Margin="0,4" />
-
-            <!-- Diff 配色预设与自定义 -->
-            <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <StackPanel Grid.Column="0" Spacing="4">
-                  <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_DiffPaletteSection}" />
-                  <ComboBox ItemsSource="{Binding DiffPresetOptions}"
-                            SelectedItem="{Binding SelectedDiffPresetOption}"
-                            MinWidth="200"
-                            MaxWidth="260"
-                            HorizontalAlignment="Left" />
-                </StackPanel>
-                <Button Grid.Column="1"
-                        Classes="pill compact"
-                        VerticalAlignment="Bottom"
-                        Content="{loc:Tr Settings_ResetDiffSoft}"
-                        Command="{Binding ResetDiffColorsToSoftCommand}" />
-              </Grid>
-
-              <!-- 实时 Diff 对比预览条（暗色 & 亮色） -->
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                <Border Grid.Column="0" Background="#12151B" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8" ClipToBounds="True">
-                  <StackPanel Spacing="2">
-                    <TextBlock FontSize="11" Foreground="#9DA7B3" Text="{loc:Tr Settings_PreviewDark}" Margin="0,0,0,2" />
-                    <Border Background="{Binding PreviewDarkDeletedBg}" Padding="6,2" CornerRadius="3">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#E6EDF3" Text="- var count = " />
-                        <Border Background="{Binding PreviewDarkDeletedWordBg}" CornerRadius="2">
-                          <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#E6EDF3" Text="oldValue" />
-                        </Border>
-                        <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#E6EDF3" Text=";" />
-                      </StackPanel>
-                    </Border>
-                    <Border Background="{Binding PreviewDarkAddedBg}" Padding="6,2" CornerRadius="3">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#E6EDF3" Text="+ var count = " />
-                        <Border Background="{Binding PreviewDarkAddedWordBg}" CornerRadius="2">
-                          <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#E6EDF3" Text="newValue" />
-                        </Border>
-                        <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#E6EDF3" Text=";" />
-                      </StackPanel>
-                    </Border>
-                  </StackPanel>
-                </Border>
-
-                <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8" ClipToBounds="True">
-                  <StackPanel Spacing="2">
-                    <TextBlock FontSize="11" Foreground="#57606A" Text="{loc:Tr Settings_PreviewLight}" Margin="0,0,0,2" />
-                    <Border Background="{Binding PreviewLightDeletedBg}" Padding="6,2" CornerRadius="3">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#1F2328" Text="- var count = " />
-                        <Border Background="{Binding PreviewLightDeletedWordBg}" CornerRadius="2">
-                          <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#1F2328" Text="oldValue" />
-                        </Border>
-                        <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#1F2328" Text=";" />
-                      </StackPanel>
-                    </Border>
-                    <Border Background="{Binding PreviewLightAddedBg}" Padding="6,2" CornerRadius="3">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#1F2328" Text="+ var count = " />
-                        <Border Background="{Binding PreviewLightAddedWordBg}" CornerRadius="2">
-                          <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#1F2328" Text="newValue" />
-                        </Border>
-                        <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#1F2328" Text=";" />
-                      </StackPanel>
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </Grid>
-
-              <!-- 自定义 Hex 色值网格 -->
-              <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
-                <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkAddedLine}" />
-                <Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkAddedBg}" />
-                  <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding DarkAddedBg}" />
-                </Grid>
-                <TextBlock Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightAddedLine}" />
-                <Grid Grid.Row="0" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightAddedBg}" />
-                  <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding LightAddedBg}" />
-                </Grid>
-
-                <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkAddedWord}" />
-                <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkAddedWordBg}" />
-                  <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding DarkAddedWordBg}" />
-                </Grid>
-                <TextBlock Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightAddedWord}" />
-                <Grid Grid.Row="1" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightAddedWordBg}" />
-                  <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding LightAddedWordBg}" />
-                </Grid>
-
-                <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkDeletedLine}" />
-                <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkDeletedBg}" />
-                  <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding DarkDeletedBg}" />
-                </Grid>
-                <TextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightDeletedLine}" />
-                <Grid Grid.Row="2" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightDeletedBg}" />
-                  <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding LightDeletedBg}" />
-                </Grid>
-
-                <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkDeletedWord}" />
-                <Grid Grid.Row="3" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkDeletedWordBg}" />
-                  <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding DarkDeletedWordBg}" />
-                </Grid>
-                <TextBlock Grid.Row="3" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightDeletedWord}" />
-                <Grid Grid.Row="3" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightDeletedWordBg}" />
-                  <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding LightDeletedWordBg}" />
-                </Grid>
-              </Grid>
-            </StackPanel>
-
-            <Button Classes="primary"
-                    Content="{loc:Tr Settings_SaveAppearance}"
-                    HorizontalAlignment="Left"
-                    Command="{Binding SaveAppearanceCommand}" />
+        <Button Classes="nav-item"
+                Classes.active="{Binding IsKeybindingsSection}"
+                Command="{Binding SelectSectionCommand}"
+                CommandParameter="0">
+          <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+            <PathIcon Width="14" Height="14" Data="{StaticResource IconKeyboard}" />
+            <TextBlock FontSize="12.5" VerticalAlignment="Center" Text="{loc:Tr Settings_TabKeybindings}" />
           </StackPanel>
-        </ScrollViewer>
-      </TabItem>
+        </Button>
 
-      <!-- Tab 3: 代码智能 (LSP) -->
-      <TabItem Header="{loc:Tr Settings_TabLsp}">
-        <ScrollViewer>
-          <StackPanel Spacing="14" Margin="4,12">
-            <CheckBox IsChecked="{Binding LspEnabled}"
-                      MinWidth="0"
-                      FontWeight="SemiBold"
-                      Content="{loc:Tr Settings_EnableLsp}" />
+        <Button Classes="nav-item"
+                Classes.active="{Binding IsGeneralSection}"
+                Command="{Binding SelectSectionCommand}"
+                CommandParameter="1">
+          <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+            <PathIcon Width="14" Height="14" Data="{StaticResource IconSliders}" />
+            <TextBlock FontSize="12.5" VerticalAlignment="Center" Text="{loc:Tr Settings_TabGeneral}" />
+          </StackPanel>
+        </Button>
 
-            <TextBlock FontSize="12"
-                       TextWrapping="Wrap"
-                       Foreground="{DynamicResource FgSecondary}"
-                       Text="{loc:Tr Settings_LspDescription}" />
+        <Button Classes="nav-item"
+                Classes.active="{Binding IsLspSection}"
+                Command="{Binding SelectSectionCommand}"
+                CommandParameter="2">
+          <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+            <PathIcon Width="14" Height="14" Data="{StaticResource IconSparkles}" />
+            <TextBlock FontSize="12.5" VerticalAlignment="Center" Text="{loc:Tr Settings_TabLsp}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Border>
 
-            <Border Background="{DynamicResource BgHeader}"
-                    BorderBrush="{DynamicResource BorderSubtle}"
+    <!-- 右侧圆角内容画布 -->
+    <Border Grid.Column="1"
+            Margin="0,8,8,8"
+            CornerRadius="10"
+            Background="{DynamicResource BgCanvas}"
+            BorderBrush="{DynamicResource BorderSubtle}"
+            BorderThickness="1"
+            ClipToBounds="True">
+      <Grid RowDefinitions="*,Auto">
+        <Grid Grid.Row="0" Margin="16,14,16,8">
+          <!-- 分区 0: 快捷键自定义 -->
+          <Grid IsVisible="{Binding IsKeybindingsSection}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <TextBox Grid.Column="0"
+                       Watermark="{loc:Tr Settings_SearchKeybindingsWatermark}"
+                       Text="{Binding KeybindingSearchQuery}" />
+              <Button Grid.Column="1"
+                      Classes="pill compact"
+                      Content="{loc:Tr Settings_ResetAllKeybindings}"
+                      Command="{Binding ResetAllKeybindingsCommand}" />
+            </Grid>
+
+            <!-- 冲突提醒横幅 -->
+            <Border Grid.Row="1"
+                    IsVisible="{Binding HasConflict}"
+                    Background="{DynamicResource BgElevated}"
+                    BorderBrush="{DynamicResource WarningBrush}"
                     BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="12">
-              <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto"
-                    ColumnSpacing="10"
-                    RowSpacing="10">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="Auto" MinWidth="110" />
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Grid.Row="0" Grid.Column="0" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderLang}" />
-                <TextBlock Grid.Row="0" Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderCmd}" />
-                <TextBlock Grid.Row="0" Grid.Column="2" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderArgs}" />
-
-                <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Text="C / C++ (.cppm/.h)" />
-                <TextBox Grid.Row="1" Grid.Column="1" Watermark="clangd" Text="{Binding LspCppCommand}" />
-                <TextBox Grid.Row="1" Grid.Column="2" Watermark="--background-index" Text="{Binding LspCppArgs}" />
-
-                <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Text="C# (.cs)" />
-                <TextBox Grid.Row="2" Grid.Column="1" Watermark="csharp-ls" Text="{Binding LspCSharpCommand}" />
-                <TextBox Grid.Row="2" Grid.Column="2" Watermark="{loc:Tr Settings_LspOptionalArgsWatermark}" Text="{Binding LspCSharpArgs}" />
-
-                <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Python (.py)" />
-                <TextBox Grid.Row="3" Grid.Column="1" Watermark="pyright-langserver" Text="{Binding LspPythonCommand}" />
-                <TextBox Grid.Row="3" Grid.Column="2" Watermark="--stdio" Text="{Binding LspPythonArgs}" />
-
-                <TextBlock Grid.Row="4" Grid.Column="0" VerticalAlignment="Center" Text="TypeScript / JS" />
-                <TextBox Grid.Row="4" Grid.Column="1" Watermark="typescript-language-server" Text="{Binding LspTypeScriptCommand}" />
-                <TextBox Grid.Row="4" Grid.Column="2" Watermark="--stdio" Text="{Binding LspTypeScriptArgs}" />
+                    CornerRadius="8"
+                    Padding="10,8">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource WarningBrush}"
+                           TextWrapping="Wrap"
+                           Text="{Binding ConflictMessage}" />
+                <Button Grid.Column="1"
+                        Classes="primary compact"
+                        Content="{loc:Tr Settings_OverwriteBinding}"
+                        Command="{Binding ConfirmOverwriteConflictCommand}" />
+                <Button Grid.Column="2"
+                        Classes="pill compact"
+                        Content="{loc:Tr Settings_Cancel}"
+                        Command="{Binding CancelConflictCommand}" />
               </Grid>
             </Border>
 
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="primary compact"
-                      Content="{loc:Tr Settings_SaveLsp}"
-                      Command="{Binding SaveLspCommand}" />
-              <Button Classes="pill compact"
-                      Content="{loc:Tr Settings_ResetLspDefaults}"
-                      Command="{Binding ResetLspDefaultsCommand}" />
-            </StackPanel>
-          </StackPanel>
-        </ScrollViewer>
-      </TabItem>
-    </TabControl>
+            <ListBox Grid.Row="2"
+                     Classes="compact-list"
+                     ItemsSource="{Binding FilteredKeybindings}"
+                     Background="{DynamicResource BgShell}"
+                     BorderBrush="{DynamicResource BorderSubtle}"
+                     BorderThickness="1"
+                     CornerRadius="8">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:KeybindingRowViewModel">
+                  <Grid ColumnDefinitions="94,*,184,Auto" ColumnSpacing="8" Margin="2,2">
+                    <Border Grid.Column="0"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource BgBadge}"
+                            BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="1"
+                            CornerRadius="5"
+                            Padding="6,2">
+                      <TextBlock FontSize="11"
+                                 HorizontalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource FgSecondary}"
+                                 Text="{Binding Category}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                      <TextBlock FontSize="13"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource FgPrimary}"
+                                 Text="{Binding DisplayName}" />
+                      <TextBlock FontSize="11"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource FgMuted}"
+                                 Text="{Binding CommandId}" />
+                    </StackPanel>
+                    <controls:KeyGestureRecorder Grid.Column="2"
+                                                 VerticalAlignment="Center"
+                                                 DisplayGesture="{Binding DisplayGesture}"
+                                                 GestureRecorded="OnRowGestureRecorded"
+                                                 RecordingStateChanged="OnRecorderStateChanged" />
+                    <Button Grid.Column="3"
+                            Classes="subtle compact"
+                            MinWidth="54"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            IsEnabled="{Binding IsCustomized}"
+                            Content="{loc:Tr Settings_Reset}"
+                            Click="OnResetRowClick" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
 
-    <!-- 底部状态与关闭 -->
-    <Border Grid.Row="1"
-            Background="{DynamicResource BgHeader}"
-            BorderBrush="{DynamicResource BorderSubtle}"
-            BorderThickness="0,1,0,0"
-            Padding="14,8">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-        <TextBlock Grid.Column="0"
-                   VerticalAlignment="Center"
-                   FontSize="12"
-                   TextTrimming="CharacterEllipsis"
-                   ToolTip.Tip="{Binding StatusMessage}"
-                   Foreground="{DynamicResource FgSecondary}"
-                   Text="{Binding StatusMessage}" />
-        <Button Grid.Column="1"
-                Classes="pill compact"
-                MinWidth="68"
-                Content="{loc:Tr Settings_Done}"
-                Click="OnCloseClick" />
+            <TextBlock Grid.Row="3"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource FgMuted}"
+                       Text="{loc:Tr Settings_KeybindingHint}" />
+          </Grid>
+
+          <!-- 分区 1: 常规与外观 -->
+          <ScrollViewer IsVisible="{Binding IsGeneralSection}">
+            <StackPanel Spacing="12" MaxWidth="620" HorizontalAlignment="Stretch" Margin="0,0,8,8">
+              <!-- 语言、主题与布局卡片 -->
+              <Border CornerRadius="8"
+                      Background="{DynamicResource BgElevated}"
+                      BorderBrush="{DynamicResource BorderSubtle}"
+                      BorderThickness="1"
+                      Padding="14">
+                <StackPanel Spacing="12">
+                  <StackPanel Spacing="5">
+                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_InterfaceLanguage}" />
+                    <ComboBox ItemsSource="{Binding LanguageOptions}"
+                              SelectedItem="{Binding SelectedLanguageOption}"
+                              MinWidth="220"
+                              HorizontalAlignment="Left" />
+                    <TextBlock FontSize="11.5"
+                               Foreground="{DynamicResource FgMuted}"
+                               TextWrapping="Wrap"
+                               Text="{loc:Tr Settings_LanguageHint}" />
+                  </StackPanel>
+
+                  <StackPanel Spacing="5">
+                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_Theme}" />
+                    <ComboBox ItemsSource="{Binding ThemeOptions}"
+                              SelectedItem="{Binding SelectedThemeOption}"
+                              MinWidth="220"
+                              HorizontalAlignment="Left" />
+                  </StackPanel>
+
+                  <StackPanel Spacing="5">
+                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_DefaultDiffLayout}" />
+                    <ComboBox ItemsSource="{Binding DiffLayoutOptions}"
+                              SelectedItem="{Binding SelectedDiffLayoutOption}"
+                              MinWidth="220"
+                              HorizontalAlignment="Left" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- 字体与 Git 路径卡片 -->
+              <Border CornerRadius="8"
+                      Background="{DynamicResource BgElevated}"
+                      BorderBrush="{DynamicResource BorderSubtle}"
+                      BorderThickness="1"
+                      Padding="14">
+                <StackPanel Spacing="12">
+                  <StackPanel Spacing="6">
+                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_CodeFontFamily}" />
+                    <TextBox Text="{Binding CodeFontFamily}" HorizontalAlignment="Stretch" />
+                    <ItemsControl ItemsSource="{Binding FontPresets}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <Button Classes="pill compact"
+                                  Margin="0,0,6,4"
+                                  FontSize="11"
+                                  Padding="8,2"
+                                  Content="{Binding}"
+                                  Click="OnFontPresetClick" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+
+                  <StackPanel Spacing="6">
+                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_CodeFontSize}" />
+                    <NumericUpDown Value="{Binding CodeFontSize}"
+                                   Minimum="10"
+                                   Maximum="24"
+                                   Increment="1"
+                                   FormatString="0"
+                                   Width="140"
+                                   HorizontalAlignment="Left" />
+                  </StackPanel>
+
+                  <StackPanel Spacing="6">
+                    <TextBlock FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Text="{loc:Tr Settings_CustomGitPath}" />
+                    <TextBox Text="{Binding CustomGitPath}"
+                             Watermark="{loc:Tr Settings_CustomGitWatermark}"
+                             HorizontalAlignment="Stretch" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- Diff 配色卡片 -->
+              <Border CornerRadius="8"
+                      Background="{DynamicResource BgElevated}"
+                      BorderBrush="{DynamicResource BorderSubtle}"
+                      BorderThickness="1"
+                      Padding="14">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock FontSize="13" FontWeight="SemiBold" Text="{loc:Tr Settings_DiffPaletteSection}" />
+                      <ComboBox ItemsSource="{Binding DiffPresetOptions}"
+                                SelectedItem="{Binding SelectedDiffPresetOption}"
+                                MinWidth="200"
+                                MaxWidth="260"
+                                HorizontalAlignment="Left" />
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Classes="pill compact"
+                            VerticalAlignment="Bottom"
+                            Content="{loc:Tr Settings_ResetDiffSoft}"
+                            Command="{Binding ResetDiffColorsToSoftCommand}" />
+                  </Grid>
+
+                  <!-- 实时 Diff 对比预览条（暗色 & 亮色） -->
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Background="#141518" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8" ClipToBounds="True">
+                      <StackPanel Spacing="2">
+                        <TextBlock FontSize="11" Foreground="#A1A1AA" Text="{loc:Tr Settings_PreviewDark}" Margin="0,0,0,2" />
+                        <Border Background="{Binding PreviewDarkDeletedBg}" Padding="6,2" CornerRadius="3">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#F4F4F5" Text="- var count = " />
+                            <Border Background="{Binding PreviewDarkDeletedWordBg}" CornerRadius="2">
+                              <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#F4F4F5" Text="oldValue" />
+                            </Border>
+                            <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#F4F4F5" Text=";" />
+                          </StackPanel>
+                        </Border>
+                        <Border Background="{Binding PreviewDarkAddedBg}" Padding="6,2" CornerRadius="3">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#F4F4F5" Text="+ var count = " />
+                            <Border Background="{Binding PreviewDarkAddedWordBg}" CornerRadius="2">
+                              <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#F4F4F5" Text="newValue" />
+                            </Border>
+                            <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#F4F4F5" Text=";" />
+                          </StackPanel>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8" ClipToBounds="True">
+                      <StackPanel Spacing="2">
+                        <TextBlock FontSize="11" Foreground="#52525B" Text="{loc:Tr Settings_PreviewLight}" Margin="0,0,0,2" />
+                        <Border Background="{Binding PreviewLightDeletedBg}" Padding="6,2" CornerRadius="3">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#141416" Text="- var count = " />
+                            <Border Background="{Binding PreviewLightDeletedWordBg}" CornerRadius="2">
+                              <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#141416" Text="oldValue" />
+                            </Border>
+                            <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#141416" Text=";" />
+                          </StackPanel>
+                        </Border>
+                        <Border Background="{Binding PreviewLightAddedBg}" Padding="6,2" CornerRadius="3">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#141416" Text="+ var count = " />
+                            <Border Background="{Binding PreviewLightAddedWordBg}" CornerRadius="2">
+                              <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#141416" Text="newValue" />
+                            </Border>
+                            <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="#141416" Text=";" />
+                          </StackPanel>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+
+                  <!-- 自定义 Hex 色值网格 -->
+                  <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
+                    <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkAddedLine}" />
+                    <Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkAddedBg}" />
+                      <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding DarkAddedBg}" />
+                    </Grid>
+                    <TextBlock Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightAddedLine}" />
+                    <Grid Grid.Row="0" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightAddedBg}" />
+                      <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding LightAddedBg}" />
+                    </Grid>
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkAddedWord}" />
+                    <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkAddedWordBg}" />
+                      <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding DarkAddedWordBg}" />
+                    </Grid>
+                    <TextBlock Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightAddedWord}" />
+                    <Grid Grid.Row="1" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightAddedWordBg}" />
+                      <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding LightAddedWordBg}" />
+                    </Grid>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkDeletedLine}" />
+                    <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkDeletedBg}" />
+                      <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding DarkDeletedBg}" />
+                    </Grid>
+                    <TextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightDeletedLine}" />
+                    <Grid Grid.Row="2" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightDeletedBg}" />
+                      <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding LightDeletedBg}" />
+                    </Grid>
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorDarkDeletedWord}" />
+                    <Grid Grid.Row="3" Grid.Column="1" ColumnDefinitions="22,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewDarkDeletedWordBg}" />
+                      <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding DarkDeletedWordBg}" />
+                    </Grid>
+                    <TextBlock Grid.Row="3" Grid.Column="2" VerticalAlignment="Center" FontSize="12" Text="{loc:Tr Settings_ColorLightDeletedWord}" />
+                    <Grid Grid.Row="3" Grid.Column="3" ColumnDefinitions="22,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="4" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Background="{Binding PreviewLightDeletedWordBg}" />
+                      <TextBox Grid.Column="1" MinWidth="84" FontFamily="Consolas, monospace" FontSize="12" Text="{Binding LightDeletedWordBg}" />
+                    </Grid>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <Button Classes="primary"
+                      Content="{loc:Tr Settings_SaveAppearance}"
+                      HorizontalAlignment="Left"
+                      Command="{Binding SaveAppearanceCommand}" />
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- 分区 2: 代码智能 (LSP) -->
+          <ScrollViewer IsVisible="{Binding IsLspSection}">
+            <StackPanel Spacing="14" Margin="0,0,8,8">
+              <Border CornerRadius="8"
+                      Background="{DynamicResource BgElevated}"
+                      BorderBrush="{DynamicResource BorderSubtle}"
+                      BorderThickness="1"
+                      Padding="14">
+                <StackPanel Spacing="10">
+                  <CheckBox IsChecked="{Binding LspEnabled}"
+                            MinWidth="0"
+                            FontWeight="SemiBold"
+                            Content="{loc:Tr Settings_EnableLsp}" />
+                  <TextBlock FontSize="12"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource FgSecondary}"
+                             Text="{loc:Tr Settings_LspDescription}" />
+                </StackPanel>
+              </Border>
+
+              <Border Background="{DynamicResource BgElevated}"
+                      BorderBrush="{DynamicResource BorderSubtle}"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Padding="14">
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                      ColumnSpacing="10"
+                      RowSpacing="10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="110" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Row="0" Grid.Column="0" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderLang}" />
+                  <TextBlock Grid.Row="0" Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderCmd}" />
+                  <TextBlock Grid.Row="0" Grid.Column="2" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Settings_LspHeaderArgs}" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Text="C / C++ (.cppm/.h)" />
+                  <TextBox Grid.Row="1" Grid.Column="1" Watermark="clangd" Text="{Binding LspCppCommand}" />
+                  <TextBox Grid.Row="1" Grid.Column="2" Watermark="--background-index" Text="{Binding LspCppArgs}" />
+
+                  <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Text="C# (.cs)" />
+                  <TextBox Grid.Row="2" Grid.Column="1" Watermark="csharp-ls" Text="{Binding LspCSharpCommand}" />
+                  <TextBox Grid.Row="2" Grid.Column="2" Watermark="{loc:Tr Settings_LspOptionalArgsWatermark}" Text="{Binding LspCSharpArgs}" />
+
+                  <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Python (.py)" />
+                  <TextBox Grid.Row="3" Grid.Column="1" Watermark="pyright-langserver" Text="{Binding LspPythonCommand}" />
+                  <TextBox Grid.Row="3" Grid.Column="2" Watermark="--stdio" Text="{Binding LspPythonArgs}" />
+
+                  <TextBlock Grid.Row="4" Grid.Column="0" VerticalAlignment="Center" Text="TypeScript / JS" />
+                  <TextBox Grid.Row="4" Grid.Column="1" Watermark="typescript-language-server" Text="{Binding LspTypeScriptCommand}" />
+                  <TextBox Grid.Row="4" Grid.Column="2" Watermark="--stdio" Text="{Binding LspTypeScriptArgs}" />
+                </Grid>
+              </Border>
+
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="primary compact"
+                        Content="{loc:Tr Settings_SaveLsp}"
+                        Command="{Binding SaveLspCommand}" />
+                <Button Classes="pill compact"
+                        Content="{loc:Tr Settings_ResetLspDefaults}"
+                        Command="{Binding ResetLspDefaultsCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- 底部状态与完成 -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource BgHeader}"
+                BorderBrush="{DynamicResource BorderSubtle}"
+                BorderThickness="0,1,0,0"
+                Padding="16,10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Grid.Column="0"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding StatusMessage}"
+                       Foreground="{DynamicResource FgSecondary}"
+                       Text="{Binding StatusMessage}" />
+            <Button Grid.Column="1"
+                    Classes="primary compact"
+                    MinWidth="68"
+                    Content="{loc:Tr Settings_Done}"
+                    Click="OnCloseClick" />
+          </Grid>
+        </Border>
       </Grid>
     </Border>
   </Grid>

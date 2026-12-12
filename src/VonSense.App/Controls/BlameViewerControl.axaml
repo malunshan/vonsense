@@ -14,13 +14,13 @@
             Padding="10,4">
       <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
         <Button Grid.Column="0"
-                Classes="pill"
+                Classes="pill compact"
                 FontSize="11.5"
                 Padding="8,2"
                 Content="{loc:Tr Blame_BackParentBtn}"
                 Click="OnReblameBackClick" />
         <Button Grid.Column="1"
-                Classes="subtle"
+                Classes="subtle compact"
                 FontSize="11.5"
                 Padding="8,2"
                 Content="{loc:Tr Blame_ResetBtn}"

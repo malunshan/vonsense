@@ -4,56 +4,85 @@
              xmlns:loc="clr-namespace:VonSense.App.Localization"
              x:Class="VonSense.App.Controls.QuickOpenOverlay"
              IsVisible="False">
-  <Grid Background="#80000000" PointerPressed="OnBackdropPointerPressed">
-    <Border MaxWidth="620"
-            MaxHeight="460"
+  <Grid Background="#78000000" PointerPressed="OnBackdropPointerPressed">
+    <Border MaxWidth="640"
+            MaxHeight="480"
             VerticalAlignment="Top"
             HorizontalAlignment="Stretch"
-            Margin="24,48,24,24"
-            CornerRadius="8"
+            Margin="24,52,24,24"
+            CornerRadius="12"
             Background="{DynamicResource BgElevated}"
             BorderBrush="{DynamicResource BorderStrong}"
             BorderThickness="1"
-            Padding="10"
+            BoxShadow="0 20 50 0 #70000000"
+            Padding="0"
+            ClipToBounds="True"
             PointerPressed="OnPanelPointerPressed">
-      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <TextBox x:Name="QueryBox"
-                   Grid.Column="0"
-                   Watermark="{loc:Tr QuickOpen_Watermark}"
-                   KeyDown="OnQueryBoxKeyDown"
-                   TextChanged="OnQueryBoxTextChanged" />
-          <Button Grid.Column="1"
-                  Classes="subtle compact"
-                  Content="Esc"
-                  Click="OnCloseClick" />
-        </Grid>
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <!-- 顶部搜索栏 -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource BgElevated}"
+                BorderBrush="{DynamicResource BorderSubtle}"
+                BorderThickness="0,0,0,1"
+                Padding="12,8">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <PathIcon Grid.Column="0"
+                      Width="14"
+                      Height="14"
+                      IsVisible="{Binding #QueryBox.IsVisible}"
+                      Foreground="{DynamicResource FgMuted}"
+                      Data="{StaticResource IconSearch}" />
+            <TextBox x:Name="QueryBox"
+                     Grid.Column="1"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Watermark="{loc:Tr QuickOpen_Watermark}"
+                     KeyDown="OnQueryBoxKeyDown"
+                     TextChanged="OnQueryBoxTextChanged" />
+            <Button Grid.Column="2"
+                    Classes="subtle compact"
+                    Padding="6,2"
+                    Click="OnCloseClick">
+              <Border Classes="kbd-badge">
+                <TextBlock FontFamily="Consolas, monospace"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource FgSecondary}"
+                           Text="Esc" />
+              </Border>
+            </Button>
+          </Grid>
+        </Border>
 
+        <!-- 状态/引导提示 -->
         <TextBlock x:Name="HintLabel"
                    Grid.Row="1"
+                   Margin="14,8,14,4"
                    FontSize="11.5"
                    TextWrapping="Wrap"
                    Foreground="{DynamicResource FgMuted}"
                    Text="{loc:Tr QuickOpen_HintDefault}" />
 
+        <!-- 候选结果列表 -->
         <ListBox x:Name="ResultList"
                  Grid.Row="2"
+                 Margin="8,2,8,8"
                  Classes="compact-list"
-                 Background="{DynamicResource BgSidebar}"
-                 BorderBrush="{DynamicResource BorderSubtle}"
-                 BorderThickness="1"
-                 CornerRadius="6"
+                 Background="Transparent"
+                 BorderThickness="0"
                  DoubleTapped="OnResultDoubleTapped"
                  KeyDown="OnResultListKeyDown">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="controls:QuickOpenEntry">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,3">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,2">
                 <Border Grid.Column="0"
-                        Background="{DynamicResource BgElevated}"
+                        Background="{DynamicResource BgBadge}"
+                        BorderBrush="{DynamicResource BorderSubtle}"
+                        BorderThickness="1"
                         CornerRadius="4"
                         Padding="6,1">
-                  <TextBlock FontSize="11"
-                             Foreground="{DynamicResource AccentBrush}"
+                  <TextBlock FontSize="10.5"
+                             FontWeight="Medium"
+                             Foreground="{DynamicResource FgSecondary}"
                              Text="{Binding KindBadge}" />
                 </Border>
                 <StackPanel Grid.Column="1" Spacing="1">
@@ -76,6 +105,18 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+
+        <!-- 底部快捷键提示条 -->
+        <Border Grid.Row="3"
+                Background="{DynamicResource BgShell}"
+                BorderBrush="{DynamicResource BorderSubtle}"
+                BorderThickness="0,1,0,0"
+                Padding="14,6">
+          <TextBlock FontSize="11"
+                     Foreground="{DynamicResource FgMuted}"
+                     TextTrimming="CharacterEllipsis"
+                     Text="{loc:Tr QuickOpen_FooterKeys}" />
+        </Border>
       </Grid>
     </Border>
   </Grid>

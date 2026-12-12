@@ -126,6 +126,9 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     [ObservableProperty]
     private string _lspTypeScriptArgs = "--stdio";
 
+    [ObservableProperty]
+    private int _selectedSectionIndex;
+
     public SettingsWindowViewModel(
         IKeybindingService keybindingService,
         IAppStorage storage,
@@ -575,5 +578,25 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         _conflictMessageFactory = null;
         HasConflict = false;
         ConflictMessage = string.Empty;
+    }
+
+    public bool IsKeybindingsSection => SelectedSectionIndex == 0;
+    public bool IsGeneralSection => SelectedSectionIndex == 1;
+    public bool IsLspSection => SelectedSectionIndex == 2;
+
+    partial void OnSelectedSectionIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsKeybindingsSection));
+        OnPropertyChanged(nameof(IsGeneralSection));
+        OnPropertyChanged(nameof(IsLspSection));
+    }
+
+    [RelayCommand]
+    private void SelectSection(string indexText)
+    {
+        if (int.TryParse(indexText, out var idx) && idx is >= 0 and <= 2)
+        {
+            SelectedSectionIndex = idx;
+        }
     }
 }
