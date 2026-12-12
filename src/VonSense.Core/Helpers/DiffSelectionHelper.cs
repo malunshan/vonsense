@@ -222,4 +222,49 @@ public static class DiffSelectionHelper
     }
 
     private static bool IsIdentifierChar(char ch) => char.IsLetterOrDigit(ch) || ch == '_';
+
+    public static IReadOnlyList<InlineWordSpan> ExcludeSelectionFromWordSpans(
+        IReadOnlyList<InlineWordSpan> wordSpans,
+        int textLength,
+        int selectionStart,
+        int selectionEnd)
+    {
+        if (wordSpans.Count == 0 || textLength <= 0)
+        {
+            return [];
+        }
+
+        var selStart = Math.Clamp(Math.Min(selectionStart, selectionEnd), 0, textLength);
+        var selEnd = Math.Clamp(Math.Max(selectionStart, selectionEnd), 0, textLength);
+        var hasSelection = selEnd > selStart;
+
+        var result = new List<InlineWordSpan>(wordSpans.Count);
+        foreach (var span in wordSpans)
+        {
+            var start = Math.Clamp(span.Start, 0, textLength);
+            var end = Math.Clamp(span.Start + span.Length, 0, textLength);
+            if (end <= start)
+            {
+                continue;
+            }
+
+            if (!hasSelection || end <= selStart || start >= selEnd)
+            {
+                result.Add(new InlineWordSpan(start, end - start));
+                continue;
+            }
+
+            if (start < selStart)
+            {
+                result.Add(new InlineWordSpan(start, selStart - start));
+            }
+
+            if (end > selEnd)
+            {
+                result.Add(new InlineWordSpan(selEnd, end - selEnd));
+            }
+        }
+
+        return result;
+    }
 }

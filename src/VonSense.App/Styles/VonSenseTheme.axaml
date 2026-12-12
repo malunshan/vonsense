@@ -18,14 +18,7 @@
       <SolidColorBrush x:Key="AccentHoverBrush">#67ABFA</SolidColorBrush>
       <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
 
-      <SolidColorBrush x:Key="DiffAddedBg">#172A21</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffAddedWordBg">#244D38</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffAddedGutterBg">#1A3126</SolidColorBrush>
       <SolidColorBrush x:Key="DiffAddedFg">#56C27D</SolidColorBrush>
-
-      <SolidColorBrush x:Key="DiffDeletedBg">#2B1A1E</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffDeletedWordBg">#55262E</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffDeletedGutterBg">#331E23</SolidColorBrush>
       <SolidColorBrush x:Key="DiffDeletedFg">#E57373</SolidColorBrush>
 
       <SolidColorBrush x:Key="DiffHunkBg">#1C2533</SolidColorBrush>
@@ -41,7 +34,6 @@
 
       <SolidColorBrush x:Key="LineFlashBg">#384F9CF9</SolidColorBrush>
       <SolidColorBrush x:Key="DiffSelectionBg">#5C3B82F6</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffSelectionOverlayBg">#484F9CF9</SolidColorBrush>
       <SolidColorBrush x:Key="DangerBrush">#EF5350</SolidColorBrush>
       <SolidColorBrush x:Key="SuccessBrush">#4AC97B</SolidColorBrush>
       <SolidColorBrush x:Key="WarningBrush">#F5A623</SolidColorBrush>
@@ -64,14 +56,7 @@
       <SolidColorBrush x:Key="AccentHoverBrush">#1A7AF0</SolidColorBrush>
       <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
 
-      <SolidColorBrush x:Key="DiffAddedBg">#EEFBF2</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffAddedWordBg">#C9F0D6</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffAddedGutterBg">#DCF6E5</SolidColorBrush>
       <SolidColorBrush x:Key="DiffAddedFg">#1A7F37</SolidColorBrush>
-
-      <SolidColorBrush x:Key="DiffDeletedBg">#FDF0EF</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffDeletedWordBg">#FAD1CE</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffDeletedGutterBg">#FBE0DD</SolidColorBrush>
       <SolidColorBrush x:Key="DiffDeletedFg">#CF222E</SolidColorBrush>
 
       <SolidColorBrush x:Key="DiffHunkBg">#EDF4FC</SolidColorBrush>
@@ -87,7 +72,6 @@
 
       <SolidColorBrush x:Key="LineFlashBg">#380969DA</SolidColorBrush>
       <SolidColorBrush x:Key="DiffSelectionBg">#4A0969DA</SolidColorBrush>
-      <SolidColorBrush x:Key="DiffSelectionOverlayBg">#3A0969DA</SolidColorBrush>
       <SolidColorBrush x:Key="DangerBrush">#CF222E</SolidColorBrush>
       <SolidColorBrush x:Key="SuccessBrush">#1A7F37</SolidColorBrush>
       <SolidColorBrush x:Key="WarningBrush">#BF8700</SolidColorBrush>

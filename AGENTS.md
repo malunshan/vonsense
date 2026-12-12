@@ -65,9 +65,9 @@
 
 1. **Avalonia 编译绑定与主题继承**：
    - `VonSense.App.csproj` 开启了 `<AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>`；所有 Window/UserControl 与 `DataTemplate` 必须显式声明 `x:DataType`。
-   - 自定义控件若继承内置可主题化控件（如 `SyntaxCodeBlock : SelectableTextBlock`），**必须重写 `StyleKeyOverride`**（例如 `protected override Type StyleKeyOverride => typeof(SelectableTextBlock);`），否则 `FluentTheme` 无法匹配基础 `ControlTheme`（会导致 `SelectionBrush` 为 `null` 等问题）。
+   - 自定义控件若继承内置可主题化控件（如 `SyntaxCodeBlock : SelectableTextBlock`），**必须重写 `StyleKeyOverride`**（例如 `protected override Type StyleKeyOverride => typeof(SelectableTextBlock);`），否则 `FluentTheme` 无法匹配基础 `ControlTheme`（会导致 `SelectionBrush` 为 `null` 等问题）；重写 `StyleKeyOverride` 后，样式选择器须匹配 `StyleKey`（例如 `SelectableTextBlock.diff-code`），而不能用子类类型选择器。
 2. **Diff 视图选区与交互约定**：
-   - Diff 页的文本选择由 `DiffViewerControl` + `DiffSelectionHelper` 统一托管，支持单行拖选、跨多行拖拽、`Split` 分栏锁定、双击选词、三击选整行、`ContainerPrepared` 虚拟化行复用同步、`Ctrl+C` 与右键保留选区，并通过 `SelectionOverlayBrush`（`DiffSelectionOverlayBg`）避免词级差异背景 `WordSpans` 遮挡选区高亮。
+   - Diff 页的文本选择由 `DiffViewerControl` + `DiffSelectionHelper` 统一托管，支持单行拖选、跨多行拖拽、`Split` 分栏锁定、双击选词、三击选整行、`ContainerPrepared` 虚拟化行复用同步、`Ctrl+C` 与右键保留选区，并在 `SyntaxCodeBlock.RenderTextLayout` 中于 `base.RenderTextLayout` 之前绘制已排除选区区间的 `WordSpans` 背景，避免词级差异高亮遮挡蓝色选区。
    - **不要**在 `DiffList` 上开启双击跳源码（双击代码区固定用于选词，跳转源码通过右键菜单「跳转到完整源码（对应行）」/「跳到左侧（旧版）源码行」或快捷键完成）。
    - 修改词级或行级配色时须经过 `ColorContrastHelper` 检查对比度，保证亮/暗主题文本可读。
 3. **Git 命令调用与解析规范**：

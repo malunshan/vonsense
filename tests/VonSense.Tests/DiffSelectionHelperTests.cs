@@ -97,4 +97,44 @@ public sealed class DiffSelectionHelperTests
         var spaced = "int   value;";
         Assert.Equal((3, 6), DiffSelectionHelper.FindWordBounds(spaced, 4));
     }
+
+    [Fact]
+    public void ExcludeSelectionFromWordSpans_HandlesAllOverlapCasesAndReversedSelection()
+    {
+        var spans = new InlineWordSpan[]
+        {
+            new(2, 6),   // [2, 8)
+            new(12, 8),  // [12, 20)
+            new(25, 10)  // [25, 35) -> clamped to [25, 30) when textLength = 30
+        };
+
+        // 空选区 / 折叠选区：保留原区间并裁剪越界值
+        Assert.Equal(
+            [new InlineWordSpan(2, 6), new InlineWordSpan(12, 8), new InlineWordSpan(25, 5)],
+            DiffSelectionHelper.ExcludeSelectionFromWordSpans(spans, textLength: 30, selectionStart: 5, selectionEnd: 5));
+
+        // 选区完全覆盖单个高亮时将其完整排除
+        Assert.Equal(
+            [new InlineWordSpan(12, 8), new InlineWordSpan(25, 5)],
+            DiffSelectionHelper.ExcludeSelectionFromWordSpans(spans, textLength: 30, selectionStart: 0, selectionEnd: 10));
+
+        // 选区覆盖左端与右端时精确裁剪（从 4 到 16：左端剩 [2,4)，右端剩 [16,20)）
+        Assert.Equal(
+            [new InlineWordSpan(2, 2), new InlineWordSpan(16, 4), new InlineWordSpan(25, 5)],
+            DiffSelectionHelper.ExcludeSelectionFromWordSpans(spans, textLength: 30, selectionStart: 4, selectionEnd: 16));
+
+        // 选区位于高亮内部时拆分为左右两段（[12, 20) 被 [14, 17) 拆成 [12, 2) 与 [17, 3)）
+        Assert.Equal(
+            [new InlineWordSpan(2, 6), new InlineWordSpan(12, 2), new InlineWordSpan(17, 3), new InlineWordSpan(25, 5)],
+            DiffSelectionHelper.ExcludeSelectionFromWordSpans(spans, textLength: 30, selectionStart: 14, selectionEnd: 17));
+
+        // 反向选区（selectionStart > selectionEnd）与跨多段选区
+        Assert.Equal(
+            [new InlineWordSpan(2, 1), new InlineWordSpan(28, 2)],
+            DiffSelectionHelper.ExcludeSelectionFromWordSpans(spans, textLength: 30, selectionStart: 28, selectionEnd: 3));
+
+        // 边界情况：空列表或无效文本长度
+        Assert.Empty(DiffSelectionHelper.ExcludeSelectionFromWordSpans([], textLength: 30, selectionStart: 0, selectionEnd: 5));
+        Assert.Empty(DiffSelectionHelper.ExcludeSelectionFromWordSpans(spans, textLength: 0, selectionStart: 0, selectionEnd: 5));
+    }
 }

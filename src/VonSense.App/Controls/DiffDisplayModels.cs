@@ -39,12 +39,6 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
     private Cursor? _ibeamCursor;
     private Cursor? _handCursor;
 
-    public SyntaxCodeBlock()
-    {
-        // 移除 SelectableTextBlock 默认仅含复制的 Flyout，让右键统一由 DiffViewerControl 上下文菜单处理
-        ContextFlyout = null;
-    }
-
     protected override Type StyleKeyOverride => typeof(SelectableTextBlock);
 
     public static readonly StyledProperty<FormattedCodePayload?> PayloadProperty =
@@ -55,9 +49,6 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
 
     public static readonly StyledProperty<DiffSide> SideProperty =
         AvaloniaProperty.Register<SyntaxCodeBlock, DiffSide>(nameof(Side), DiffSide.Right);
-
-    public static readonly StyledProperty<IBrush?> SelectionOverlayBrushProperty =
-        AvaloniaProperty.Register<SyntaxCodeBlock, IBrush?>(nameof(SelectionOverlayBrush));
 
     public static readonly RoutedEvent<SymbolClickedEventArgs> SymbolClickedEvent =
         RoutedEvent.Register<SyntaxCodeBlock, SymbolClickedEventArgs>(
@@ -86,19 +77,6 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
     {
         get => GetValue(SideProperty);
         set => SetValue(SideProperty, value);
-    }
-
-    public IBrush? SelectionOverlayBrush
-    {
-        get => GetValue(SelectionOverlayBrushProperty);
-        set => SetValue(SelectionOverlayBrushProperty, value);
-    }
-
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        ContextFlyout = null;
-        Cursor = EnsureIbeamCursor();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -155,27 +133,29 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
 
     protected override void RenderTextLayout(DrawingContext context, Point origin)
     {
-        base.RenderTextLayout(context, origin);
-
-        if (SelectionStart != SelectionEnd &&
-            SelectionOverlayBrush is { } overlay &&
-            Payload is { WordSpans.Count: > 0, Text.Length: > 0 })
+        if (Payload is { WordHighlightBrush: { } wordBrush, WordSpans.Count: > 0, Text.Length: > 0 })
         {
-            var start = Math.Clamp(Math.Min(SelectionStart, SelectionEnd), 0, Payload.Text.Length);
-            var end = Math.Clamp(Math.Max(SelectionStart, SelectionEnd), 0, Payload.Text.Length);
-            var length = end - start;
-            if (length > 0)
+            var visibleSpans = DiffSelectionHelper.ExcludeSelectionFromWordSpans(
+                Payload.WordSpans,
+                Payload.Text.Length,
+                SelectionStart,
+                SelectionEnd);
+            if (visibleSpans.Count > 0)
             {
-                var rects = TextLayout.HitTestTextRange(start, length);
                 using (context.PushTransform(Matrix.CreateTranslation(origin)))
                 {
-                    foreach (var rect in rects)
+                    foreach (var span in visibleSpans)
                     {
-                        context.FillRectangle(overlay, rect);
+                        foreach (var rect in TextLayout.HitTestTextRange(span.Start, span.Length))
+                        {
+                            context.FillRectangle(wordBrush, PixelRect.FromRect(rect, 1.0).ToRect(1.0));
+                        }
                     }
                 }
             }
         }
+
+        base.RenderTextLayout(context, origin);
     }
 
     public int HitTestCharOffset(Point localPoint)
@@ -294,7 +274,6 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
                 {
                     if (a >= w.Start && b <= w.Start + w.Length)
                     {
-                        run.Background = payload.WordHighlightBrush;
                         inWordSpan = true;
                         break;
                     }

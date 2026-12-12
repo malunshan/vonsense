@@ -37,7 +37,6 @@ public partial class DiffViewerControl : UserControl
     private readonly List<GapExpansionState> _gaps = [];
     private readonly Dictionary<DiffDisplayRow, int> _rowIndexMap = new(ReferenceEqualityComparer.Instance);
     private List<DiffDisplayRow> _rows = [];
-    private SyntaxCodeBlock? _lastCodeBlock;
     private DiffSelectionRange? _selection;
     private bool _isDraggingSelection;
     private (int RowIndex, int CharOffset, DiffSide Side)? _lastCaretLocation;
@@ -377,7 +376,6 @@ public partial class DiffViewerControl : UserControl
         _selection = null;
         _isDraggingSelection = false;
         _lastCaretLocation = null;
-        _lastCodeBlock = null;
         _rowIndexMap.Clear();
 
         if (_fileDiff is null)
@@ -735,7 +733,6 @@ public partial class DiffViewerControl : UserControl
         {
             if (scb is not null)
             {
-                _lastCodeBlock = scb;
                 var rowItem = scb.FindAncestorOfType<ListBoxItem>();
                 if (rowItem?.DataContext is DiffDisplayRow row && _rowIndexMap.TryGetValue(row, out var rowIdx))
                 {
@@ -779,7 +776,6 @@ public partial class DiffViewerControl : UserControl
         DiffList.Focus();
 
         var offset = scb.HitTestCharOffset(e.GetPosition(scb));
-        _lastCodeBlock = scb;
         _lastCaretLocation = (rowIndex, offset, scb.Side);
 
         var lineText = scb.Payload?.Text ?? string.Empty;

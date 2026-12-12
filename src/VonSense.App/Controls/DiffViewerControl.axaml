@@ -16,9 +16,8 @@
     <Style Selector="ListBox.diff-list > ListBoxItem:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="controls|SyntaxCodeBlock">
+    <Style Selector="SelectableTextBlock.diff-code">
       <Setter Property="SelectionBrush" Value="{DynamicResource DiffSelectionBg}" />
-      <Setter Property="SelectionOverlayBrush" Value="{DynamicResource DiffSelectionOverlayBg}" />
       <Setter Property="ContextFlyout" Value="{x:Null}" />
       <Setter Property="Cursor" Value="Ibeam" />
     </Style>
@@ -178,6 +177,7 @@
                        Foreground="{Binding MarkerForeground}"
                        Text="{Binding Marker}" />
             <controls:SyntaxCodeBlock Grid.Column="3"
+                                      Classes="diff-code"
                                       Margin="4,1,8,1"
                                       FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
                                       FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
@@ -208,6 +208,7 @@
                          Foreground="{Binding Left.MarkerForeground}"
                          Text="{Binding Left.Marker}" />
               <controls:SyntaxCodeBlock Grid.Column="2"
+                                        Classes="diff-code"
                                         Margin="4,1,6,1"
                                         FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
                                         FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
@@ -237,6 +238,7 @@
                          Foreground="{Binding Right.MarkerForeground}"
                          Text="{Binding Right.Marker}" />
               <controls:SyntaxCodeBlock Grid.Column="2"
+                                        Classes="diff-code"
                                         Margin="4,1,6,1"
                                         FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
                                         FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
