@@ -1,0 +1,310 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:VonSense.App.Controls"
+             x:Class="VonSense.App.Controls.DiffViewerControl">
+  <UserControl.Styles>
+    <Style Selector="ListBox.diff-list > ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox.diff-list > ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.diff-list > ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="controls|SyntaxCodeBlock">
+      <Setter Property="SelectionBrush" Value="{DynamicResource DiffSelectionBg}" />
+      <Setter Property="SelectionOverlayBrush" Value="{DynamicResource DiffSelectionOverlayBg}" />
+      <Setter Property="ContextFlyout" Value="{x:Null}" />
+      <Setter Property="Cursor" Value="Ibeam" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*" Background="{DynamicResource BgCanvas}">
+    <!-- Submodule 变更提示横幅 -->
+    <Border x:Name="SubmoduleBanner"
+            Grid.Row="0"
+            IsVisible="False"
+            Background="{DynamicResource BgHeader}"
+            BorderBrush="{DynamicResource BorderSubtle}"
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+      <StackPanel Spacing="6">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="6,2">
+              <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF" Text="子模块" />
+            </Border>
+            <TextBlock x:Name="SubmoduleSummaryText"
+                       VerticalAlignment="Center"
+                       FontSize="12.5"
+                       FontWeight="Medium"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+          <Button x:Name="OpenSubmoduleBtn"
+                  Grid.Column="1"
+                  Classes="primary"
+                  Padding="10,4"
+                  FontSize="12"
+                  Content="在新标签页打开子模块"
+                  Click="OnOpenSubmoduleClick" />
+        </Grid>
+        <TextBlock x:Name="SubmoduleCommitsText"
+                   IsVisible="False"
+                   FontFamily="Consolas, Cascadia Code, monospace"
+                   FontSize="11.5"
+                   Foreground="{DynamicResource FgSecondary}"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+
+    <ListBox x:Name="DiffList"
+             Grid.Row="1"
+             Focusable="True"
+             Classes="diff-list"
+             Background="{DynamicResource BgCanvas}"
+             BorderThickness="0"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+
+      <ListBox.ContextMenu>
+        <ContextMenu>
+          <MenuItem Header="复制选中文本" Click="OnCopySelectedTextMenuClick" />
+          <MenuItem Header="全局快搜选中文本" Click="OnGlobalSearchMenuClick" />
+          <Separator />
+          <MenuItem Header="跳转到完整源码（对应行）" Click="OnJumpToSourceMenuClick" />
+          <MenuItem Header="跳到左侧（旧版）源码行" Click="OnJumpLeftToSourceMenuClick" />
+          <Separator />
+          <MenuItem Header="在此行添加 Review 批注..." Click="OnAddCommentMenuClick" />
+        </ContextMenu>
+      </ListBox.ContextMenu>
+
+      <ListBox.DataTemplates>
+        <DataTemplate DataType="controls:DiffHunkHeaderRow">
+          <Border Background="{DynamicResource DiffHunkBg}"
+                  BorderBrush="{DynamicResource BorderSubtle}"
+                  BorderThickness="0,1,0,1"
+                  Padding="10,4">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         VerticalAlignment="Center"
+                         FontFamily="Consolas, Cascadia Code, monospace"
+                         FontSize="12"
+                         Foreground="{DynamicResource DiffHunkFg}"
+                         Text="{Binding HeaderText}"
+                         TextTrimming="CharacterEllipsis" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <Button Classes="pill"
+                        IsVisible="{Binding CanStageHunk}"
+                        FontSize="11"
+                        Padding="8,2"
+                        Content="暂存块"
+                        Click="OnStageHunkClick" />
+                <Button Classes="pill"
+                        IsVisible="{Binding CanUnstageHunk}"
+                        FontSize="11"
+                        Padding="8,2"
+                        Content="取消暂存块"
+                        Click="OnUnstageHunkClick" />
+                <Button Classes="pill"
+                        IsVisible="{Binding CanDiscardHunk}"
+                        FontSize="11"
+                        Padding="8,2"
+                        Foreground="{DynamicResource DangerBrush}"
+                        Content="丢弃块"
+                        Click="OnDiscardHunkClick" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="controls:DiffExpandGapRow">
+          <Border Background="{DynamicResource DiffGhostBg}"
+                  BorderBrush="{DynamicResource BorderSubtle}"
+                  BorderThickness="0,0,0,1"
+                  Padding="12,3">
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+              <Button Classes="subtle"
+                      IsVisible="{Binding CanStepExpand}"
+                      FontSize="11"
+                      Padding="6,1"
+                      Content="↑ 展开 20 行"
+                      Click="OnExpandTopClick" />
+              <Button Classes="subtle"
+                      FontSize="11"
+                      Padding="8,1"
+                      Foreground="{DynamicResource AccentBrush}"
+                      Content="{Binding HiddenCount, StringFormat='展开全部隐藏行 ({0} 行)'}"
+                      Click="OnExpandAllClick" />
+              <Button Classes="subtle"
+                      IsVisible="{Binding CanStepExpand}"
+                      FontSize="11"
+                      Padding="6,1"
+                      Content="↓ 展开 20 行"
+                      Click="OnExpandBottomClick" />
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="controls:DiffUnifiedLineRow">
+          <Grid ColumnDefinitions="48,48,20,*" Background="{Binding RowBackground}">
+            <Border Grid.Column="0" Background="{Binding GutterBackground}" Padding="4,1">
+              <TextBlock FontFamily="Consolas, Cascadia Code, monospace"
+                         FontSize="12"
+                         HorizontalAlignment="Right"
+                         Foreground="{DynamicResource FgMuted}"
+                         Text="{Binding OldNumberText}" />
+            </Border>
+            <Border Grid.Column="1" Background="{Binding GutterBackground}" Padding="4,1"
+                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
+              <TextBlock FontFamily="Consolas, Cascadia Code, monospace"
+                         FontSize="12"
+                         HorizontalAlignment="Right"
+                         Foreground="{DynamicResource FgMuted}"
+                         Text="{Binding NewNumberText}" />
+            </Border>
+            <TextBlock Grid.Column="2"
+                       FontFamily="Consolas, Cascadia Code, monospace"
+                       FontSize="13"
+                       HorizontalAlignment="Center"
+                       Foreground="{Binding MarkerForeground}"
+                       Text="{Binding Marker}" />
+            <controls:SyntaxCodeBlock Grid.Column="3"
+                                      Margin="4,1,8,1"
+                                      FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
+                                      FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
+                                      Foreground="{DynamicResource FgPrimary}"
+                                      TextWrapping="Wrap"
+                                      LineNumber="{Binding TargetLine}"
+                                      Side="{Binding TargetSide}"
+                                      Payload="{Binding CodePayload}" />
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="controls:DiffSplitLineRow">
+          <Grid ColumnDefinitions="*,1,*">
+            <!-- 左侧旧版 -->
+            <Grid Grid.Column="0" ColumnDefinitions="46,18,*" Background="{Binding Left.Background}">
+              <Border Grid.Column="0" Background="{Binding Left.GutterBackground}" Padding="4,1"
+                      BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
+                <TextBlock FontFamily="Consolas, Cascadia Code, monospace"
+                           FontSize="12"
+                           HorizontalAlignment="Right"
+                           Foreground="{DynamicResource FgMuted}"
+                           Text="{Binding Left.NumberText}" />
+              </Border>
+              <TextBlock Grid.Column="1"
+                         FontFamily="Consolas, Cascadia Code, monospace"
+                         FontSize="13"
+                         HorizontalAlignment="Center"
+                         Foreground="{Binding Left.MarkerForeground}"
+                         Text="{Binding Left.Marker}" />
+              <controls:SyntaxCodeBlock Grid.Column="2"
+                                        Margin="4,1,6,1"
+                                        FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
+                                        FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
+                                        Foreground="{DynamicResource FgPrimary}"
+                                        TextWrapping="Wrap"
+                                        LineNumber="{Binding Left.LineNumber}"
+                                        Side="Left"
+                                        Payload="{Binding Left.CodePayload}" />
+            </Grid>
+
+            <Border Grid.Column="1" Background="{DynamicResource BorderSubtle}" />
+
+            <!-- 右侧新版 -->
+            <Grid Grid.Column="2" ColumnDefinitions="46,18,*" Background="{Binding Right.Background}">
+              <Border Grid.Column="0" Background="{Binding Right.GutterBackground}" Padding="4,1"
+                      BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
+                <TextBlock FontFamily="Consolas, Cascadia Code, monospace"
+                           FontSize="12"
+                           HorizontalAlignment="Right"
+                           Foreground="{DynamicResource FgMuted}"
+                           Text="{Binding Right.NumberText}" />
+              </Border>
+              <TextBlock Grid.Column="1"
+                         FontFamily="Consolas, Cascadia Code, monospace"
+                         FontSize="13"
+                         HorizontalAlignment="Center"
+                         Foreground="{Binding Right.MarkerForeground}"
+                         Text="{Binding Right.Marker}" />
+              <controls:SyntaxCodeBlock Grid.Column="2"
+                                        Margin="4,1,6,1"
+                                        FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
+                                        FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
+                                        Foreground="{DynamicResource FgPrimary}"
+                                        TextWrapping="Wrap"
+                                        LineNumber="{Binding Right.LineNumber}"
+                                        Side="Right"
+                                        Payload="{Binding Right.CodePayload}" />
+            </Grid>
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="controls:DiffInlineCommentRow">
+          <Border Margin="36,4,16,6"
+                  Padding="10,8"
+                  CornerRadius="6"
+                  Background="{DynamicResource BgElevated}"
+                  BorderBrush="{Binding SeverityBrush}"
+                  BorderThickness="3,1,1,1">
+            <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
+              <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
+                <Border Grid.Column="0"
+                        Background="{Binding SeverityBrush}"
+                        CornerRadius="4"
+                        Padding="6,1">
+                  <TextBlock FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="#FFFFFF"
+                             Text="{Binding SeverityLabel}" />
+                </Border>
+                <TextBlock Grid.Column="1"
+                           VerticalAlignment="Center"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource FgSecondary}"
+                           Text="{Binding LineRangeText}" />
+                <Button Grid.Column="3"
+                        Classes="subtle"
+                        FontSize="11"
+                        Padding="6,1"
+                        Content="编辑"
+                        Click="OnEditInlineCommentClick" />
+                <Button Grid.Column="4"
+                        Classes="subtle"
+                        FontSize="11"
+                        Padding="6,1"
+                        Foreground="{DynamicResource DangerBrush}"
+                        Content="删除"
+                        Click="OnDeleteInlineCommentClick" />
+              </Grid>
+              <TextBlock Grid.Row="1"
+                         FontSize="13"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource FgPrimary}"
+                         Text="{Binding Comment.Body}" />
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ListBox.DataTemplates>
+    </ListBox>
+
+    <Border x:Name="InfoOverlay"
+            Grid.Row="1"
+            IsVisible="False"
+            Background="{DynamicResource BgCanvas}">
+      <TextBlock x:Name="InfoOverlayText"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 FontSize="14"
+                 Foreground="{DynamicResource FgMuted}" />
+    </Border>
+  </Grid>
+</UserControl>

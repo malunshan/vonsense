@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\VonSense.Core\VonSense.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="DiffPlex" />
+  </ItemGroup>
+</Project>

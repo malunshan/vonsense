@@ -1,0 +1,129 @@
+using Microsoft.Data.Sqlite;
+using VonSense.Core.Models;
+using VonSense.Storage;
+using Xunit;
+
+namespace VonSense.Tests;
+
+public sealed class ReviewStorageAndExportTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public ReviewStorageAndExportTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), "VonSense_RevTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    [Fact]
+    public async Task Storage_ShouldPersistDiffColorsReviewStatesAndComments()
+    {
+        var paths = new AppPaths(_tempDir);
+        var storage = new SqliteStorage(paths);
+
+        var customColors = new DiffColorPaletteConfig(
+            DiffColorPreset.Custom,
+            new DiffThemeColors("#112233", "#224466", "#331122", "#662244"),
+            new DiffThemeColors("#DDEEFF", "#AACCEE", "#FFDDEE", "#EEBBCC"));
+        var settings = AppSettings.Default with { DiffColors = customColors };
+        await storage.SaveSettingsAsync(settings);
+
+        var reloaded = await storage.GetSettingsAsync();
+        Assert.Equal(DiffColorPreset.Custom, reloaded.EffectiveDiffColors.Preset);
+        Assert.Equal("#112233", reloaded.EffectiveDiffColors.Dark.AddedBg);
+        Assert.Equal("#EEBBCC", reloaded.EffectiveDiffColors.Light.DeletedWordBg);
+
+        await storage.SetFileReviewedAsync(_tempDir, "working-tree", "src/Foo.cs", true);
+        var states = await storage.GetFileReviewStatesAsync(_tempDir, "working-tree");
+        Assert.True(states["src/Foo.cs"]);
+
+        var now = DateTimeOffset.UtcNow;
+        var comment = new ReviewComment(
+            "c1",
+            _tempDir,
+            "working-tree",
+            "src/Foo.cs",
+            10,
+            12,
+            DiffSide.Right,
+            ReviewSeverity.Bug,
+            "空指针未判空",
+            now,
+            now);
+        await storage.UpsertReviewCommentAsync(comment);
+
+        var list = await storage.GetReviewCommentsAsync(_tempDir, "working-tree", "src/Foo.cs");
+        Assert.Single(list);
+        Assert.Equal(ReviewSeverity.Bug, list[0].Severity);
+        Assert.Equal("空指针未判空", list[0].Body);
+
+        await storage.UpsertReviewCommentAsync(comment with { Body = "已更新说明" });
+        var afterUpdate = await storage.GetReviewCommentsAsync(_tempDir, "working-tree");
+        Assert.Single(afterUpdate);
+        Assert.Equal("已更新说明", afterUpdate[0].Body);
+
+        await storage.DeleteReviewCommentAsync("c1");
+        Assert.Empty(await storage.GetReviewCommentsAsync(_tempDir, "working-tree"));
+    }
+
+    [Fact]
+    public void ReviewExporter_ShouldFormatMarkdownAndAiFixPrompt()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var comments = new List<ReviewComment>
+        {
+            new("1", "/repo", "working-tree", "src/Auth.cs", 20, 22, DiffSide.Right, ReviewSeverity.Bug, "Token 未校验过期时间", now, now),
+            new("2", "/repo", "working-tree", "src/Auth.cs", 30, 30, DiffSide.Right, ReviewSeverity.Nit, "变量名可更清晰", now, now)
+        };
+
+        var target = new WorkingTreeTarget(false);
+        string? Resolver(ReviewComment c) => c.Id == "1" ? "if (token == null) return false;" : "var t = GetToken();";
+
+        var md = ReviewExporter.ExportMarkdown("DemoRepo", target, comments, Resolver);
+        Assert.Contains("# Code Review 报告 — DemoRepo", md);
+        Assert.Contains("[Bug] L20-L22", md);
+        Assert.Contains("```csharp", md);
+        Assert.Contains("Token 未校验过期时间", md);
+
+        var prompt = ReviewExporter.ExportAiFixPrompt("DemoRepo", "feat/auth", target, comments, Resolver);
+        Assert.Contains("DemoRepo", prompt);
+        Assert.Contains("`src/Auth.cs:20-22`", prompt);
+        Assert.Contains("Token 未校验过期时间", prompt);
+    }
+
+    [Fact]
+    public async Task Storage_ShouldPersistLspSettingsRoundTrip()
+    {
+        var paths = new AppPaths(_tempDir);
+        var storage = new SqliteStorage(paths);
+        await storage.InitializeAsync();
+
+        var customLsp = new LspSettings(
+            Enabled: true,
+            Cpp: new LspServerConfig("clangd-19", "--clang-tidy"),
+            CSharp: new LspServerConfig("omnisharp", "--languageserver"),
+            Python: new LspServerConfig("pylsp", ""),
+            TypeScript: new LspServerConfig("vtsls", "--stdio"));
+
+        var saved = AppSettings.Default with { Lsp = customLsp };
+        await storage.SaveSettingsAsync(saved);
+
+        var loaded = await storage.GetSettingsAsync();
+        Assert.NotNull(loaded.Lsp);
+        Assert.True(loaded.EffectiveLsp.Enabled);
+        Assert.Equal("clangd-19", loaded.EffectiveLsp.Cpp.Command);
+        Assert.Equal("--clang-tidy", loaded.EffectiveLsp.Cpp.Arguments);
+        Assert.Equal("omnisharp", loaded.EffectiveLsp.CSharp.Command);
+        Assert.Equal("pylsp", loaded.EffectiveLsp.Python.Command);
+        Assert.Equal("vtsls", loaded.EffectiveLsp.TypeScript.Command);
+    }
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_tempDir))
+        {
+            Directory.Delete(_tempDir, recursive: true);
+        }
+    }
+}

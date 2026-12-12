@@ -1,0 +1,505 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using VonSense.App.Services;
+using VonSense.App.ViewModels;
+using VonSense.Core.Interfaces;
+using VonSense.Core.Models;
+
+namespace VonSense.App.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly MainWindowViewModel _vm;
+    private readonly IKeybindingService _keybindings;
+    private readonly IAppStorage _storage;
+    private readonly SyntaxHighlightService _syntaxService;
+    private readonly KeybindingRouter _router;
+
+    private bool _switchingListSelection;
+
+    public MainWindow()
+    {
+        throw new InvalidOperationException("请使用带依赖注入的构造函数创建 MainWindow。");
+    }
+
+    public MainWindow(
+        MainWindowViewModel vm,
+        IKeybindingService keybindings,
+        IAppStorage storage,
+        SyntaxHighlightService syntaxService)
+    {
+        InitializeComponent();
+
+        _vm = vm;
+        _keybindings = keybindings;
+        _storage = storage;
+        _syntaxService = syntaxService;
+        DataContext = vm;
+
+        DiffViewer.Configure(syntaxService, vm.Settings.CodeFontFamily, vm.Settings.CodeFontSize, vm.Settings.EffectiveDiffColors);
+        SourceViewer.Configure(syntaxService, vm.Settings.CodeFontFamily, vm.Settings.CodeFontSize);
+        BlameViewer.Configure(syntaxService, vm.Settings.CodeFontFamily, vm.Settings.CodeFontSize);
+
+        WireViewModelCallbacks();
+
+        _router = new KeybindingRouter(this, keybindings);
+        RegisterShortcutHandlers();
+        UpdateShortcutTooltips();
+        _keybindings.BindingsChanged += (_, _) => UpdateShortcutTooltips();
+
+        Closed += (_, _) =>
+        {
+            _router.Dispose();
+            _vm.Dispose();
+        };
+    }
+
+    private void WireViewModelCallbacks()
+    {
+        _vm.PickFolderAsync = PickRepositoryFolderAsync;
+        _vm.ConfirmActionAsync = ShowConfirmDialogAsync;
+        _vm.OpenSettingsRequested = OpenSettingsDialog;
+
+        _vm.GetCurrentEditorLine = () => _vm.CurrentViewMode switch
+        {
+            CodeViewMode.Diff => DiffViewer.GetAnchorLine(),
+            CodeViewMode.Source => SourceViewer.CurrentLine,
+            CodeViewMode.Blame => BlameViewer.CurrentLine,
+            _ => 1
+        };
+
+        _vm.RenderDiff = (diff, oldContent, newContent, layout, isWt, line, comments, submoduleSummary) =>
+            DiffViewer.LoadDiff(diff, oldContent, newContent, layout, isWt, line, comments, submoduleSummary);
+
+        _vm.RenderSource = (filePath, content, diff, line) =>
+            SourceViewer.LoadDocument(filePath, content, diff, line);
+
+        _vm.RenderBlame = (blame, line) =>
+            BlameViewer.LoadBlame(blame, line);
+
+        _vm.UpdateBlameTrailUI = (trail, revision, filePath) =>
+            BlameViewer.SetReblameTrail(trail, revision, filePath);
+
+        _vm.UpdateDiffLayoutOnly = layout => DiffViewer.SetLayoutMode(layout);
+        _vm.JumpToNextHunkAction = () => DiffViewer.JumpToNextHunk();
+        _vm.JumpToPrevHunkAction = () => DiffViewer.JumpToPreviousHunk();
+        _vm.RequestJumpToSourceFromDiffAction = () => DiffViewer.RequestJumpToSelectedOrAnchor();
+        _vm.OpenFindInSourceAction = () => SourceViewer.OpenFindBar();
+        _vm.ApplyAppSettings = settings => ApplyThemeAndFonts(settings);
+        _vm.GetSourceCaretSymbolAction = () => SourceViewer.TryGetSymbolAtCaret();
+        _vm.GetDiffFocusedSymbolAction = () => DiffViewer.TryGetSelectedSymbol();
+        _vm.GetSourceSelectedRangeAction = () => SourceViewer.GetSelectedLineRange();
+        _vm.GetDiffAnchorAction = () => DiffViewer.GetAnchorLineAndSide();
+        _vm.OpenCommentDialogAsync = ShowCommentDialogAsync;
+        _vm.CopyToClipboardAsync = async text =>
+        {
+            if (Clipboard is not null)
+            {
+                await Clipboard.SetTextAsync(text);
+            }
+        };
+        _vm.SaveMarkdownFileAsync = SaveMarkdownFileDialogAsync;
+        _vm.ShowQuickOpenAction = (files, symbolSearch, textSearch, initialQuery) =>
+        {
+            _router.IsSuspended = true;
+            QuickOpenOverlay.OpenQuickSearch(files, symbolSearch, textSearch, initialQuery);
+        };
+        _vm.ShowSymbolCandidatesAction = (symName, candidates) =>
+        {
+            _router.IsSuspended = true;
+            QuickOpenOverlay.OpenSymbolCandidates(symName, candidates);
+        };
+
+        DiffViewer.JumpToSourceRequested += async (_, args) =>
+            await _vm.JumpFromDiffToSourceAsync(args.LineNumber, args.Side);
+        DiffViewer.GoToDefinitionRequested += async (_, args) =>
+        {
+            if (_vm.ActiveTab is not null)
+            {
+                await _vm.NavigateToDefinitionAsync(args.LineNumber, args.Column, args.SymbolName, _vm.ActiveTab.Target);
+            }
+        };
+        DiffViewer.StageHunkRequested += async (_, hunk) => await _vm.HandleStageHunkAsync(hunk);
+        DiffViewer.UnstageHunkRequested += async (_, hunk) => await _vm.HandleUnstageHunkAsync(hunk);
+        DiffViewer.DiscardHunkRequested += async (_, hunk) => await _vm.HandleDiscardHunkAsync(hunk);
+        DiffViewer.AddCommentRequested += async (_, args) =>
+            await _vm.AddCommentAsync(args.StartLine, args.EndLine, args.Side);
+        DiffViewer.EditCommentRequested += async (_, comment) => await _vm.EditCommentAsync(comment);
+        DiffViewer.DeleteCommentRequested += async (_, comment) => await _vm.DeleteCommentAsync(comment);
+        DiffViewer.GlobalSearchRequested += async (_, q) =>
+            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
+        DiffViewer.OpenSubmoduleRequested += async (_, _) =>
+            await _vm.OpenSubmoduleInNewTabAsync();
+
+        SourceViewer.GoToDefinitionRequested += async (_, args) =>
+        {
+            if (_vm.ActiveTab is not null)
+            {
+                await _vm.NavigateToDefinitionAsync(args.LineNumber, args.Column, args.SymbolName, _vm.ActiveTab.Target);
+            }
+        };
+        SourceViewer.AddCommentRequested += async (_, args) =>
+        {
+            var side = _vm.ActiveTab?.Side ?? DiffSide.Right;
+            await _vm.AddCommentAsync(args.StartLine, args.EndLine, side);
+        };
+        SourceViewer.GlobalSearchRequested += async (_, q) =>
+            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
+
+        BlameViewer.CommitClicked += async (_, blameLine) =>
+            await _vm.OpenCommitFromBlameAsync(blameLine);
+        BlameViewer.GlobalSearchRequested += async (_, q) =>
+            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
+        BlameViewer.ReblameParentRequested += async (_, blameLine) =>
+            await _vm.ReblameParentAsync(blameLine);
+        BlameViewer.ReblameBackRequested += async (_, _) =>
+            await _vm.ReblameBackAsync();
+        BlameViewer.ReblameResetRequested += async (_, _) =>
+            await _vm.ReblameResetAsync();
+
+        QuickOpenOverlay.EntryActivated += async (_, entry) =>
+            await _vm.OpenQuickOpenSelectionAsync(entry.FilePath, entry.LineNumber);
+        QuickOpenOverlay.Closed += (_, _) => _router.IsSuspended = false;
+    }
+
+    private void RegisterShortcutHandlers()
+    {
+        _router.Register(AppCommandIds.ViewSource, () => _vm.SetViewSourceCommand.Execute(null));
+        _router.Register(AppCommandIds.ViewDiff, () => _vm.SetViewDiffCommand.Execute(null));
+        _router.Register(AppCommandIds.ViewBlame, () => _vm.SetViewBlameCommand.Execute(null));
+        _router.Register(AppCommandIds.ToggleDiffLayout, () => _vm.ToggleDiffLayoutCommand.Execute(null));
+        _router.RegisterAsync(AppCommandIds.ToggleWhitespace, () => _vm.ToggleWhitespaceCommand.ExecuteAsync(null));
+        _router.Register(AppCommandIds.NextHunk, () => _vm.JumpToNextHunkCommand.Execute(null));
+        _router.Register(AppCommandIds.PrevHunk, () => _vm.JumpToPrevHunkCommand.Execute(null));
+        _router.Register(AppCommandIds.JumpDiffToSource, () => _vm.JumpDiffToSourceCommand.Execute(null));
+        _router.RegisterAsync(AppCommandIds.NavigateBack, () => _vm.GoBackCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.NavigateForward, () => _vm.GoForwardCommand.ExecuteAsync(null));
+        _router.Register(AppCommandIds.FindInFile, () => _vm.FindInCurrentViewCommand.Execute(null));
+        _router.Register(AppCommandIds.ToggleSidebar, () => _vm.ToggleSidebarCommand.Execute(null));
+        _router.RegisterAsync(AppCommandIds.RefreshRepo, () => _vm.RefreshAllCommand.ExecuteAsync(null));
+        _router.Register(AppCommandIds.OpenSettings, () => _vm.OpenSettingsCommand.Execute(null));
+        _router.RegisterAsync(AppCommandIds.CloseTab, () => _vm.CloseTabCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.QuickOpen, () => _vm.OpenQuickOpenCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.GoToDefinition, () => _vm.GoToDefinitionCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.AddReviewComment, () => _vm.AddReviewCommentOnCurrentViewCommand.ExecuteAsync(null));
+    }
+
+    private void UpdateShortcutTooltips()
+    {
+        string Tip(string label, string cmd) =>
+            $"{label} ({_keybindings.FormatForDisplay(_keybindings.GetGesture(cmd))})";
+
+        ToolTip.SetTip(SidebarToggleBtn, Tip("折叠/展开侧边栏", AppCommandIds.ToggleSidebar));
+        ToolTip.SetTip(QuickOpenBtn, Tip("快速搜索文件 / @符号", AppCommandIds.QuickOpen));
+        ToolTip.SetTip(RefreshBtn, Tip("刷新仓库", AppCommandIds.RefreshRepo));
+        ToolTip.SetTip(SettingsBtn, Tip("打开设置与快捷键", AppCommandIds.OpenSettings));
+        ToolTip.SetTip(BackBtn, Tip("导航后退", AppCommandIds.NavigateBack));
+        ToolTip.SetTip(ForwardBtn, Tip("导航前进", AppCommandIds.NavigateForward));
+        ToolTip.SetTip(SourceViewBtn, Tip("仅看源码", AppCommandIds.ViewSource));
+        ToolTip.SetTip(DiffViewBtn, Tip("源码对比", AppCommandIds.ViewDiff));
+        ToolTip.SetTip(BlameViewBtn, Tip("Blame 查看", AppCommandIds.ViewBlame));
+    }
+
+    private void ApplyThemeAndFonts(AppSettings settings)
+    {
+        if (Application.Current is not null)
+        {
+            Application.Current.RequestedThemeVariant = settings.Theme switch
+            {
+                AppThemeMode.Dark => ThemeVariant.Dark,
+                AppThemeMode.Light => ThemeVariant.Light,
+                _ => ThemeVariant.Default
+            };
+            _syntaxService.SyncTheme(Application.Current.ActualThemeVariant);
+        }
+
+        SourceViewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
+        BlameViewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
+        DiffViewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize, settings.EffectiveDiffColors);
+        DiffViewer.RefreshTheme();
+    }
+
+    private async Task<string?> PickRepositoryFolderAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "选择 Git 仓库目录",
+            AllowMultiple = false
+        });
+        return folders.FirstOrDefault()?.TryGetLocalPath();
+    }
+
+    private async void OpenSettingsDialog()
+    {
+        var settingsVm = new SettingsWindowViewModel(
+            _keybindings,
+            _storage,
+            _vm.Settings,
+            updated => _vm.ApplySettings(updated));
+
+        var dlg = new SettingsWindow(settingsVm, _router);
+        _router.IsSuspended = true;
+        try
+        {
+            await dlg.ShowDialog(this);
+        }
+        finally
+        {
+            _router.IsSuspended = false;
+        }
+    }
+
+    private async Task<bool> ShowConfirmDialogAsync(string title, string message)
+    {
+        var tcs = new TaskCompletionSource<bool>();
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 420,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = this.FindResource("BgCanvas") as IBrush,
+            Foreground = this.FindResource("FgPrimary") as IBrush
+        };
+
+        var cancelBtn = new Button { Content = "取消", Classes = { "pill" } };
+        var okBtn = new Button { Content = "确认丢弃", Classes = { "primary" } };
+        cancelBtn.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
+        okBtn.Click += (_, _) => { tcs.TrySetResult(true); dialog.Close(); };
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(18),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 13.5 },
+                new StackPanel
+                {
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { cancelBtn, okBtn }
+                }
+            }
+        };
+
+        dialog.Closed += (_, _) => tcs.TrySetResult(false);
+        await dialog.ShowDialog(this);
+        return await tcs.Task;
+    }
+
+    private async void OnRecentRepoClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: RecentRepoItem item })
+        {
+            await _vm.OpenRepositoryAsync(item.Path);
+        }
+    }
+
+    private async void OnWorkingFileSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_switchingListSelection || sender is not ListBox list || list.SelectedItem is not FileChangeItemViewModel item)
+        {
+            return;
+        }
+
+        _switchingListSelection = true;
+        try
+        {
+            if (ReferenceEquals(list, StagedList))
+            {
+                UnstagedList.SelectedItem = null;
+            }
+            else
+            {
+                StagedList.SelectedItem = null;
+            }
+        }
+        finally
+        {
+            _switchingListSelection = false;
+        }
+
+        var target = new WorkingTreeTarget(item.IsStaged);
+        await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
+    }
+
+    private async void OnCommitFileSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox { SelectedItem: FileChangeItemViewModel item })
+        {
+            var target = _vm.GetCurrentHistoryTarget();
+            if (target is not null)
+            {
+                await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
+            }
+        }
+    }
+
+    private async void OnCommitsSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox list)
+        {
+            var selected = list.SelectedItems?.OfType<CommitItemViewModel>().ToList() ?? [];
+            await _vm.HandleCommitSelectionChangedAsync(selected);
+        }
+    }
+
+    private async void OnCompareFileSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox { SelectedItem: FileChangeItemViewModel item } &&
+            _vm.CompareBaseBranch is not null &&
+            _vm.CompareTargetBranch is not null)
+        {
+            var target = new BranchCompareTarget(
+                _vm.CompareBaseBranch.Name,
+                _vm.CompareTargetBranch.Name,
+                _vm.CompareThreeDot);
+            await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
+        }
+    }
+
+    private async void OnStashFileSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox { SelectedItem: FileChangeItemViewModel item } && _vm.SelectedStash is not null)
+        {
+            var target = new StashTarget(_vm.SelectedStash.RefName, _vm.SelectedStash.Message);
+            await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
+        }
+    }
+
+    private async void OnSwitchBranchClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: GitBranch branch } btn)
+        {
+            var popup = btn.FindAncestorOfType<Avalonia.Controls.Primitives.Popup>();
+            popup?.Close();
+            await _vm.SwitchBranchAsync(branch);
+        }
+    }
+
+    private async void OnRepoTabSelectClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: RepoTabViewModel tab })
+        {
+            await _vm.SelectRepoTabCommand.ExecuteAsync(tab);
+        }
+    }
+
+    private async void OnRepoTabCloseClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: RepoTabViewModel tab })
+        {
+            await _vm.CloseRepoTabCommand.ExecuteAsync(tab);
+        }
+    }
+
+    private async void OnLogSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            await _vm.LoadLogAsync();
+        }
+    }
+
+    private async void OnTabSelectClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: CodeTabViewModel tab })
+        {
+            await _vm.SelectTabCommand.ExecuteAsync(tab);
+        }
+    }
+
+    private async void OnTabCloseClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: CodeTabViewModel tab })
+        {
+            await _vm.CloseTabCommand.ExecuteAsync(tab);
+        }
+    }
+
+    private void OnTabDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Border { DataContext: CodeTabViewModel tab })
+        {
+            _vm.PinTab(tab);
+        }
+    }
+
+    private async Task<ReviewCommentDraft?> ShowCommentDialogAsync(
+        string filePath,
+        DiffSide side,
+        int startLine,
+        int endLine,
+        ReviewSeverity severity,
+        string body)
+    {
+        var dlg = new ReviewCommentDialog();
+        dlg.Initialize(filePath, side, startLine, endLine, severity, body);
+        _router.IsSuspended = true;
+        try
+        {
+            await dlg.ShowDialog(this);
+            return dlg.ResultDraft;
+        }
+        finally
+        {
+            _router.IsSuspended = false;
+        }
+    }
+
+    private async Task<bool> SaveMarkdownFileDialogAsync(string suggestedFileName, string content)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "导出 Review 文档",
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = "md",
+            FileTypeChoices =
+            [
+                new FilePickerFileType("Markdown 文档") { Patterns = ["*.md"] }
+            ]
+        });
+
+        var localPath = file?.TryGetLocalPath();
+        if (string.IsNullOrEmpty(localPath))
+        {
+            return false;
+        }
+
+        await File.WriteAllTextAsync(localPath, content);
+        return true;
+    }
+
+    private async void OnDrawerCommentSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox { SelectedItem: ReviewCommentItemViewModel item })
+        {
+            await _vm.JumpToCommentAsync(item.Model);
+        }
+    }
+
+    private async void OnDrawerEditCommentClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ReviewCommentItemViewModel item })
+        {
+            await _vm.EditCommentAsync(item.Model);
+        }
+    }
+
+    private async void OnDrawerDeleteCommentClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ReviewCommentItemViewModel item })
+        {
+            await _vm.DeleteCommentAsync(item.Model);
+        }
+    }
+}

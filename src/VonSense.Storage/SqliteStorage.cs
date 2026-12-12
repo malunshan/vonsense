@@ -1,0 +1,490 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using VonSense.Core.Interfaces;
+using VonSense.Core.Models;
+
+namespace VonSense.Storage;
+
+public sealed class SqliteStorage : IAppStorage
+{
+    private readonly AppPaths _paths;
+    private readonly string _connectionString;
+    private readonly SemaphoreSlim _initLock = new(1, 1);
+    private bool _initialized;
+
+    public SqliteStorage(AppPaths paths)
+    {
+        _paths = paths;
+        var builder = new SqliteConnectionStringBuilder
+        {
+            DataSource = paths.DatabasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared
+        };
+        _connectionString = builder.ToString();
+    }
+
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        if (_initialized)
+        {
+            return;
+        }
+
+        await _initLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_initialized)
+            {
+                return;
+            }
+
+            _paths.EnsureDirectoryExists();
+
+            await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+
+            await using (var pragmaCmd = conn.CreateCommand())
+            {
+                pragmaCmd.CommandText = "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;";
+                await pragmaCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            await ApplyMigrationsAsync(conn, ct).ConfigureAwait(false);
+            _initialized = true;
+        }
+        finally
+        {
+            _initLock.Release();
+        }
+    }
+
+    public async Task<string> GetJournalModeAsync(CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "PRAGMA journal_mode;";
+        var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return Convert.ToString(result, CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    public async Task<IReadOnlyList<RecentRepoItem>> GetRecentReposAsync(CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT path, display_name, last_opened_utc
+            FROM recent_repos
+            ORDER BY last_opened_utc DESC
+            LIMIT 20;
+            """;
+
+        var list = new List<RecentRepoItem>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var path = reader.GetString(0);
+            var displayName = reader.GetString(1);
+            var rawTime = reader.GetString(2);
+            var lastOpened = DateTimeOffset.TryParse(
+                rawTime,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var dt)
+                ? dt
+                : DateTimeOffset.UtcNow;
+
+            list.Add(new RecentRepoItem(path, displayName, lastOpened));
+        }
+
+        return list;
+    }
+
+    public async Task UpsertRecentRepoAsync(string path, string? displayName = null, CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        var normalized = Path.GetFullPath(path);
+        var name = string.IsNullOrWhiteSpace(displayName)
+            ? Path.GetFileName(normalized.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+            : displayName.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            name = normalized;
+        }
+
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO recent_repos (path, display_name, last_opened_utc)
+            VALUES ($path, $name, $ts)
+            ON CONFLICT(path) DO UPDATE SET
+                display_name = excluded.display_name,
+                last_opened_utc = excluded.last_opened_utc;
+            """;
+        cmd.Parameters.AddWithValue("$path", normalized);
+        cmd.Parameters.AddWithValue("$name", name);
+        cmd.Parameters.AddWithValue("$ts", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task RemoveRecentRepoAsync(string path, CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        var normalized = Path.GetFullPath(path);
+
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM recent_repos WHERE path = $path;";
+        cmd.Parameters.AddWithValue("$path", normalized);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<AppSettings> GetSettingsAsync(CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT key, value FROM app_settings;";
+
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            map[reader.GetString(0)] = reader.GetString(1);
+        }
+
+        var defaults = AppSettings.Default;
+
+        var theme = map.TryGetValue("theme", out var rawTheme) && Enum.TryParse<AppThemeMode>(rawTheme, out var parsedTheme)
+            ? parsedTheme
+            : defaults.Theme;
+
+        var fontFamily = map.TryGetValue("code_font_family", out var rawFont) && !string.IsNullOrWhiteSpace(rawFont)
+            ? rawFont
+            : defaults.CodeFontFamily;
+
+        var fontSize = map.TryGetValue("code_font_size", out var rawSize) &&
+                       double.TryParse(rawSize, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSize)
+            ? Math.Clamp(parsedSize, 9.0, 28.0)
+            : defaults.CodeFontSize;
+
+        var diffLayout = map.TryGetValue("default_diff_layout", out var rawLayout) &&
+                         Enum.TryParse<DiffLayoutMode>(rawLayout, out var parsedLayout)
+            ? parsedLayout
+            : defaults.DefaultDiffLayout;
+
+        var customGit = map.TryGetValue("custom_git_path", out var rawGit)
+            ? rawGit
+            : defaults.CustomGitPath;
+
+        var diffColors = DiffColorPaletteConfig.DefaultSoft;
+        if (map.TryGetValue("diff_color_palette", out var rawPalette) && !string.IsNullOrWhiteSpace(rawPalette))
+        {
+            try
+            {
+                diffColors = JsonSerializer.Deserialize<DiffColorPaletteConfig>(rawPalette) ?? DiffColorPaletteConfig.DefaultSoft;
+            }
+            catch
+            {
+                diffColors = DiffColorPaletteConfig.DefaultSoft;
+            }
+        }
+
+        var lspSettings = LspSettings.Default;
+        if (map.TryGetValue("lsp_settings", out var rawLsp) && !string.IsNullOrWhiteSpace(rawLsp))
+        {
+            try
+            {
+                lspSettings = JsonSerializer.Deserialize<LspSettings>(rawLsp) ?? LspSettings.Default;
+            }
+            catch
+            {
+                lspSettings = LspSettings.Default;
+            }
+        }
+
+        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings);
+    }
+
+    public async Task SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        var paletteJson = JsonSerializer.Serialize(settings.EffectiveDiffColors);
+        var lspJson = JsonSerializer.Serialize(settings.EffectiveLsp);
+        var pairs = new (string Key, string Value)[]
+        {
+            ("theme", settings.Theme.ToString()),
+            ("code_font_family", settings.CodeFontFamily),
+            ("code_font_size", settings.CodeFontSize.ToString(CultureInfo.InvariantCulture)),
+            ("default_diff_layout", settings.DefaultDiffLayout.ToString()),
+            ("custom_git_path", settings.CustomGitPath),
+            ("diff_color_palette", paletteJson),
+            ("lsp_settings", lspJson)
+        };
+
+        foreach (var (key, value) in pairs)
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.Transaction = (SqliteTransaction)tx;
+            cmd.CommandText = """
+                INSERT INTO app_settings (key, value)
+                VALUES ($k, $v)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+                """;
+            cmd.Parameters.AddWithValue("$k", key);
+            cmd.Parameters.AddWithValue("$v", value);
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyDictionary<string, bool>> GetFileReviewStatesAsync(
+        string repoPath,
+        string targetKey,
+        CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        var normalizedRepo = Path.GetFullPath(repoPath);
+
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT file_path, is_reviewed
+            FROM file_review_states
+            WHERE repo_path = $repo AND target_key = $target;
+            """;
+        cmd.Parameters.AddWithValue("$repo", normalizedRepo);
+        cmd.Parameters.AddWithValue("$target", targetKey);
+
+        var result = new Dictionary<string, bool>(StringComparer.Ordinal);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result[reader.GetString(0)] = reader.GetInt32(1) != 0;
+        }
+
+        return result;
+    }
+
+    public async Task SetFileReviewedAsync(
+        string repoPath,
+        string targetKey,
+        string filePath,
+        bool isReviewed,
+        CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        var normalizedRepo = Path.GetFullPath(repoPath);
+
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO file_review_states (repo_path, target_key, file_path, is_reviewed, updated_utc)
+            VALUES ($repo, $target, $file, $rev, $ts)
+            ON CONFLICT(repo_path, target_key, file_path) DO UPDATE SET
+                is_reviewed = excluded.is_reviewed,
+                updated_utc = excluded.updated_utc;
+            """;
+        cmd.Parameters.AddWithValue("$repo", normalizedRepo);
+        cmd.Parameters.AddWithValue("$target", targetKey);
+        cmd.Parameters.AddWithValue("$file", filePath);
+        cmd.Parameters.AddWithValue("$rev", isReviewed ? 1 : 0);
+        cmd.Parameters.AddWithValue("$ts", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ReviewComment>> GetReviewCommentsAsync(
+        string repoPath,
+        string targetKey,
+        string? filePath = null,
+        CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        var normalizedRepo = Path.GetFullPath(repoPath);
+
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        if (string.IsNullOrEmpty(filePath))
+        {
+            cmd.CommandText = """
+                SELECT id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc
+                FROM review_comments
+                WHERE repo_path = $repo AND target_key = $target
+                ORDER BY file_path ASC, start_line ASC, created_utc ASC;
+                """;
+        }
+        else
+        {
+            cmd.CommandText = """
+                SELECT id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc
+                FROM review_comments
+                WHERE repo_path = $repo AND target_key = $target AND file_path = $file
+                ORDER BY start_line ASC, created_utc ASC;
+                """;
+            cmd.Parameters.AddWithValue("$file", filePath);
+        }
+
+        cmd.Parameters.AddWithValue("$repo", normalizedRepo);
+        cmd.Parameters.AddWithValue("$target", targetKey);
+
+        var list = new List<ReviewComment>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var side = Enum.TryParse<DiffSide>(reader.GetString(6), out var parsedSide) ? parsedSide : DiffSide.Right;
+            var severity = Enum.TryParse<ReviewSeverity>(reader.GetString(7), out var parsedSev) ? parsedSev : ReviewSeverity.Suggestion;
+            var created = DateTimeOffset.TryParse(reader.GetString(9), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var cDt)
+                ? cDt
+                : DateTimeOffset.UtcNow;
+            var updated = DateTimeOffset.TryParse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var uDt)
+                ? uDt
+                : DateTimeOffset.UtcNow;
+
+            list.Add(new ReviewComment(
+                Id: reader.GetString(0),
+                RepoPath: reader.GetString(1),
+                TargetKey: reader.GetString(2),
+                FilePath: reader.GetString(3),
+                StartLine: reader.GetInt32(4),
+                EndLine: reader.GetInt32(5),
+                Side: side,
+                Severity: severity,
+                Body: reader.GetString(8),
+                CreatedUtc: created,
+                UpdatedUtc: updated));
+        }
+
+        return list;
+    }
+
+    public async Task UpsertReviewCommentAsync(ReviewComment comment, CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        var normalizedRepo = Path.GetFullPath(comment.RepoPath);
+
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO review_comments (id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc)
+            VALUES ($id, $repo, $target, $file, $start, $end, $side, $sev, $body, $created, $updated)
+            ON CONFLICT(id) DO UPDATE SET
+                start_line = excluded.start_line,
+                end_line = excluded.end_line,
+                side = excluded.side,
+                severity = excluded.severity,
+                body = excluded.body,
+                updated_utc = excluded.updated_utc;
+            """;
+        cmd.Parameters.AddWithValue("$id", comment.Id);
+        cmd.Parameters.AddWithValue("$repo", normalizedRepo);
+        cmd.Parameters.AddWithValue("$target", comment.TargetKey);
+        cmd.Parameters.AddWithValue("$file", comment.FilePath);
+        cmd.Parameters.AddWithValue("$start", comment.StartLine);
+        cmd.Parameters.AddWithValue("$end", comment.EndLine);
+        cmd.Parameters.AddWithValue("$side", comment.Side.ToString());
+        cmd.Parameters.AddWithValue("$sev", comment.Severity.ToString());
+        cmd.Parameters.AddWithValue("$body", comment.Body);
+        cmd.Parameters.AddWithValue("$created", comment.CreatedUtc.ToString("O", CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$updated", comment.UpdatedUtc.ToString("O", CultureInfo.InvariantCulture));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task DeleteReviewCommentAsync(string commentId, CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM review_comments WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", commentId);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken ct)
+    {
+        var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        return conn;
+    }
+
+    private static async Task ApplyMigrationsAsync(SqliteConnection conn, CancellationToken ct)
+    {
+        await using (var createMigrations = conn.CreateCommand())
+        {
+            createMigrations.CommandText = """
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_utc TEXT NOT NULL
+                );
+                """;
+            await createMigrations.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        var currentVersion = 0;
+        await using (var checkCmd = conn.CreateCommand())
+        {
+            checkCmd.CommandText = "SELECT COALESCE(MAX(version), 0) FROM schema_migrations;";
+            var scalar = await checkCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            currentVersion = Convert.ToInt32(scalar, CultureInfo.InvariantCulture);
+        }
+
+        if (currentVersion < 1)
+        {
+            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using (var ddl = conn.CreateCommand())
+            {
+                ddl.Transaction = (SqliteTransaction)tx;
+                ddl.CommandText = """
+                    CREATE TABLE IF NOT EXISTS recent_repos (
+                        path TEXT PRIMARY KEY,
+                        display_name TEXT NOT NULL,
+                        last_opened_utc TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS app_settings (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS file_review_states (
+                        repo_path TEXT NOT NULL,
+                        target_key TEXT NOT NULL,
+                        file_path TEXT NOT NULL,
+                        is_reviewed INTEGER NOT NULL,
+                        updated_utc TEXT NOT NULL,
+                        PRIMARY KEY (repo_path, target_key, file_path)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS review_comments (
+                        id TEXT PRIMARY KEY,
+                        repo_path TEXT NOT NULL,
+                        target_key TEXT NOT NULL,
+                        file_path TEXT NOT NULL,
+                        start_line INTEGER NOT NULL,
+                        end_line INTEGER NOT NULL,
+                        side TEXT NOT NULL,
+                        severity TEXT NOT NULL,
+                        body TEXT NOT NULL,
+                        created_utc TEXT NOT NULL,
+                        updated_utc TEXT NOT NULL
+                    );
+
+                    CREATE INDEX IF NOT EXISTS idx_review_comments_lookup
+                        ON review_comments (repo_path, target_key, file_path);
+
+                    INSERT INTO schema_migrations (version, applied_utc)
+                    VALUES (1, $now);
+                    """;
+                ddl.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+                await ddl.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }
+    }
+}

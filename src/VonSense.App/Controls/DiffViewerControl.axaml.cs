@@ -1,0 +1,1271 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using VonSense.App.Services;
+using VonSense.Core.Helpers;
+using VonSense.Core.Models;
+
+namespace VonSense.App.Controls;
+
+public partial class DiffViewerControl : UserControl
+{
+    private sealed class GapExpansionState
+    {
+        public int OldStart { get; init; }
+        public int NewStart { get; init; }
+        public int TotalCount { get; init; }
+        public int HeadExpanded { get; set; }
+        public int TailExpanded { get; set; }
+        public int Remaining => Math.Max(0, TotalCount - HeadExpanded - TailExpanded);
+    }
+
+    private SyntaxHighlightService? _syntaxService;
+    private FileDiff? _fileDiff;
+    private IReadOnlyList<string> _oldLines = [];
+    private IReadOnlyList<string> _newLines = [];
+    private IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>> _oldSyntax = [];
+    private IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>> _newSyntax = [];
+    private IReadOnlyList<ReviewComment> _comments = [];
+    private DiffColorPaletteConfig _diffColors = DiffColorPaletteConfig.DefaultSoft;
+    private DiffLayoutMode _layoutMode = DiffLayoutMode.Split;
+    private bool _isWorkingTree;
+    private readonly List<GapExpansionState> _gaps = [];
+    private readonly Dictionary<DiffDisplayRow, int> _rowIndexMap = new(ReferenceEqualityComparer.Instance);
+    private List<DiffDisplayRow> _rows = [];
+    private SyntaxCodeBlock? _lastCodeBlock;
+    private DiffSelectionRange? _selection;
+    private bool _isDraggingSelection;
+    private (int RowIndex, int CharOffset, DiffSide Side)? _lastCaretLocation;
+
+    public static readonly StyledProperty<FontFamily> CodeFontFamilyProperty =
+        AvaloniaProperty.Register<DiffViewerControl, FontFamily>(
+            nameof(CodeFontFamily),
+            FontFamily.Parse("Cascadia Code, Consolas, monospace"));
+
+    public static readonly StyledProperty<double> CodeFontSizeProperty =
+        AvaloniaProperty.Register<DiffViewerControl, double>(nameof(CodeFontSize), 13.0);
+
+    public DiffViewerControl()
+    {
+        InitializeComponent();
+        ActualThemeVariantChanged += (_, _) => RefreshTheme();
+        AddHandler(SyntaxCodeBlock.SymbolClickedEvent, OnSymbolClicked);
+        AddHandler(PointerPressedEvent, OnDiffPointerPressedTunnel, RoutingStrategies.Tunnel);
+        AddHandler(PointerMovedEvent, OnDiffPointerMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, OnDiffPointerReleased, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        DiffList.ContainerPrepared += OnDiffContainerPrepared;
+        DiffList.ContainerClearing += OnDiffContainerClearing;
+    }
+
+    public FontFamily CodeFontFamily
+    {
+        get => GetValue(CodeFontFamilyProperty);
+        set => SetValue(CodeFontFamilyProperty, value);
+    }
+
+    public double CodeFontSize
+    {
+        get => GetValue(CodeFontSizeProperty);
+        set => SetValue(CodeFontSizeProperty, value);
+    }
+
+    public event EventHandler<(int LineNumber, DiffSide Side)>? JumpToSourceRequested;
+    public event EventHandler<(int LineNumber, DiffSide Side, int Column, string SymbolName)>? GoToDefinitionRequested;
+    public event EventHandler<DiffHunk>? StageHunkRequested;
+    public event EventHandler<DiffHunk>? UnstageHunkRequested;
+    public event EventHandler<DiffHunk>? DiscardHunkRequested;
+    public event EventHandler<(int StartLine, int EndLine, DiffSide Side)>? AddCommentRequested;
+    public event EventHandler<ReviewComment>? EditCommentRequested;
+    public event EventHandler<ReviewComment>? DeleteCommentRequested;
+    public event EventHandler<string>? GlobalSearchRequested;
+    public event EventHandler? OpenSubmoduleRequested;
+
+    public void Configure(
+        SyntaxHighlightService syntaxService,
+        string fontFamily,
+        double fontSize,
+        DiffColorPaletteConfig? diffColors = null)
+    {
+        _syntaxService = syntaxService;
+        CodeFontFamily = FontFamily.Parse(fontFamily);
+        CodeFontSize = fontSize;
+        if (diffColors is not null)
+        {
+            _diffColors = diffColors;
+        }
+    }
+
+    public void LoadDiff(
+        FileDiff? diff,
+        string oldContent,
+        string newContent,
+        DiffLayoutMode layoutMode,
+        bool isWorkingTree,
+        int? scrollToLine = null,
+        IReadOnlyList<ReviewComment>? comments = null,
+        SubmoduleDiffSummary? submoduleSummary = null)
+    {
+        _fileDiff = diff;
+        _layoutMode = layoutMode;
+        _isWorkingTree = isWorkingTree;
+        _comments = comments ?? [];
+        _oldLines = SplitLines(oldContent);
+        _newLines = SplitLines(newContent);
+        _oldSyntax = _syntaxService?.TokenizeLines(diff?.OldFilePath ?? diff?.FilePath, _oldLines) ?? [];
+        _newSyntax = _syntaxService?.TokenizeLines(diff?.FilePath, _newLines) ?? [];
+
+        SetSubmoduleSummary(submoduleSummary);
+        ResetGaps();
+        RebuildRows();
+
+        if (scrollToLine is > 0)
+        {
+            ScrollToLine(scrollToLine.Value);
+        }
+    }
+
+    public void SetSubmoduleSummary(SubmoduleDiffSummary? summary)
+    {
+        if (summary is null)
+        {
+            SubmoduleBanner.IsVisible = false;
+            SubmoduleSummaryText.Text = string.Empty;
+            SubmoduleCommitsText.Text = string.Empty;
+            SubmoduleCommitsText.IsVisible = false;
+            return;
+        }
+
+        SubmoduleBanner.IsVisible = true;
+        SubmoduleSummaryText.Text = summary.SummaryText;
+        if (summary.Commits is { Count: > 0 })
+        {
+            SubmoduleCommitsText.Text = string.Join('\n', summary.Commits);
+            SubmoduleCommitsText.IsVisible = true;
+        }
+        else
+        {
+            SubmoduleCommitsText.Text = string.Empty;
+            SubmoduleCommitsText.IsVisible = false;
+        }
+    }
+
+    private void OnOpenSubmoduleClick(object? sender, RoutedEventArgs e)
+    {
+        OpenSubmoduleRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetComments(IReadOnlyList<ReviewComment> comments)
+    {
+        _comments = comments;
+        RebuildRows();
+    }
+
+    public void SetLayoutMode(DiffLayoutMode layoutMode)
+    {
+        if (_layoutMode == layoutMode)
+        {
+            return;
+        }
+
+        _layoutMode = layoutMode;
+        RebuildRows();
+    }
+
+    public void RefreshTheme()
+    {
+        if (_fileDiff is null)
+        {
+            return;
+        }
+
+        _oldSyntax = _syntaxService?.TokenizeLines(_fileDiff.OldFilePath ?? _fileDiff.FilePath, _oldLines) ?? [];
+        _newSyntax = _syntaxService?.TokenizeLines(_fileDiff.FilePath, _newLines) ?? [];
+        RebuildRows();
+    }
+
+    public int GetAnchorLine()
+    {
+        if (DiffList.SelectedItem is DiffDisplayRow selected && selected.AnchorLine is > 0)
+        {
+            return selected.AnchorLine.Value;
+        }
+
+        if (_fileDiff is { Hunks.Count: > 0 })
+        {
+            var first = _fileDiff.Hunks[0];
+            return first.NewStart > 0 ? first.NewStart : Math.Max(1, first.OldStart);
+        }
+
+        return 1;
+    }
+
+    public (int Line, DiffSide Side) GetAnchorLineAndSide()
+    {
+        if (DiffList.SelectedItem is DiffDisplayRow selected && selected.AnchorLine is > 0)
+        {
+            return (selected.AnchorLine.Value, selected.AnchorSide);
+        }
+
+        return (GetAnchorLine(), DiffSide.Right);
+    }
+
+    public (int Line, DiffSide Side, int Column, string SymbolName)? TryGetSelectedSymbol()
+    {
+        var selected = GetSelectedText();
+        if (!string.IsNullOrWhiteSpace(selected) && _selection is not null)
+        {
+            var ident = IdentifierExtractor.ExtractIdentifierAt(selected.Trim(), 0);
+            if (ident is { } valid)
+            {
+                var (start, _) = _selection.GetOrdered();
+                var lineInfo = ResolveSelectableLine(start.RowIndex, _selection.Side);
+                var lineNum = lineInfo?.LineNumber ?? GetAnchorLine();
+                return (lineNum, _selection.Side, Math.Max(1, start.CharOffset + 1), valid.Name);
+            }
+        }
+
+        if (_lastCaretLocation is { } caret)
+        {
+            var lineInfo = ResolveSelectableLine(caret.RowIndex, caret.Side);
+            if (lineInfo is { Text.Length: > 0 } info)
+            {
+                var ident = IdentifierExtractor.ExtractIdentifierAt(info.Text, caret.CharOffset);
+                if (ident is { } valid)
+                {
+                    return (info.LineNumber ?? GetAnchorLine(), caret.Side, valid.Start + 1, valid.Name);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public void RequestJumpToSelectedOrAnchor()
+    {
+        if (DiffList.SelectedItem is DiffDisplayRow row && row.AnchorLine is > 0)
+        {
+            JumpToSourceRequested?.Invoke(this, (row.AnchorLine.Value, row.AnchorSide));
+            return;
+        }
+
+        JumpToSourceRequested?.Invoke(this, (GetAnchorLine(), DiffSide.Right));
+    }
+
+    public void ScrollToLine(int targetLine)
+    {
+        var match = _rows.FirstOrDefault(r => r is not DiffInlineCommentRow && r.AnchorLine == targetLine)
+                    ?? _rows.FirstOrDefault(r => r is not DiffInlineCommentRow && r.AnchorLine is > 0 && r.AnchorLine >= targetLine);
+        if (match is not null)
+        {
+            DiffList.SelectedItem = match;
+            DiffList.ScrollIntoView(match);
+        }
+    }
+
+    public void JumpToNextHunk()
+    {
+        var hunkRows = _rows.OfType<DiffHunkHeaderRow>().ToList();
+        if (hunkRows.Count == 0)
+        {
+            return;
+        }
+
+        var currentIdx = DiffList.SelectedIndex;
+        var next = _rows
+            .Select((r, idx) => (Row: r, Index: idx))
+            .FirstOrDefault(x => x.Index > currentIdx && x.Row is DiffHunkHeaderRow)
+            .Row ?? hunkRows[0];
+
+        DiffList.SelectedItem = next;
+        DiffList.ScrollIntoView(next);
+    }
+
+    public void JumpToPreviousHunk()
+    {
+        var hunkRows = _rows.OfType<DiffHunkHeaderRow>().ToList();
+        if (hunkRows.Count == 0)
+        {
+            return;
+        }
+
+        var currentIdx = DiffList.SelectedIndex;
+        if (currentIdx < 0)
+        {
+            currentIdx = _rows.Count;
+        }
+
+        var prev = _rows
+            .Select((r, idx) => (Row: r, Index: idx))
+            .LastOrDefault(x => x.Index < currentIdx && x.Row is DiffHunkHeaderRow)
+            .Row ?? hunkRows[^1];
+
+        DiffList.SelectedItem = prev;
+        DiffList.ScrollIntoView(prev);
+    }
+
+    private void OnSymbolClicked(object? sender, SymbolClickedEventArgs e)
+    {
+        if (e.LineNumber is > 0)
+        {
+            GoToDefinitionRequested?.Invoke(this, (e.LineNumber.Value, e.Side, e.Column, e.SymbolName));
+        }
+    }
+
+    private void ResetGaps()
+    {
+        _gaps.Clear();
+        if (_fileDiff is null || _fileDiff.IsBinary || _fileDiff.Hunks.Count == 0)
+        {
+            return;
+        }
+
+        var prevOldEnd = 1;
+        var prevNewEnd = 1;
+        foreach (var hunk in _fileDiff.Hunks)
+        {
+            var newGapStart = prevNewEnd;
+            var newGapCount = Math.Max(0, hunk.NewStart - newGapStart);
+            var oldGapStart = prevOldEnd;
+            var oldGapCount = Math.Max(0, hunk.OldStart - oldGapStart);
+            var count = Math.Min(newGapCount, oldGapCount);
+
+            if (count > 0 && _newLines.Count >= newGapStart + count - 1)
+            {
+                _gaps.Add(new GapExpansionState
+                {
+                    OldStart = oldGapStart,
+                    NewStart = newGapStart,
+                    TotalCount = count
+                });
+            }
+            else
+            {
+                _gaps.Add(new GapExpansionState { TotalCount = 0 });
+            }
+
+            prevOldEnd = Math.Max(prevOldEnd, hunk.OldStart + hunk.OldCount);
+            prevNewEnd = Math.Max(prevNewEnd, hunk.NewStart + hunk.NewCount);
+        }
+
+        var tailNewCount = Math.Max(0, _newLines.Count - prevNewEnd + 1);
+        var tailOldCount = Math.Max(0, _oldLines.Count - prevOldEnd + 1);
+        var tailCount = Math.Min(tailNewCount, tailOldCount);
+        if (tailCount > 0)
+        {
+            _gaps.Add(new GapExpansionState
+            {
+                OldStart = prevOldEnd,
+                NewStart = prevNewEnd,
+                TotalCount = tailCount
+            });
+        }
+        else
+        {
+            _gaps.Add(new GapExpansionState { TotalCount = 0 });
+        }
+    }
+
+    private void RebuildRows()
+    {
+        _selection = null;
+        _isDraggingSelection = false;
+        _lastCaretLocation = null;
+        _lastCodeBlock = null;
+        _rowIndexMap.Clear();
+
+        if (_fileDiff is null)
+        {
+            InfoOverlayText.Text = "从左侧选择文件开始审查";
+            InfoOverlay.IsVisible = true;
+            DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
+            _rows = [];
+            return;
+        }
+
+        if (_fileDiff.IsBinary)
+        {
+            InfoOverlayText.Text = $"二进制文件（{_fileDiff.FilePath}），暂不支持文本 Diff 对比";
+            InfoOverlay.IsVisible = true;
+            DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
+            _rows = [];
+            return;
+        }
+
+        if (_fileDiff.Hunks.Count == 0)
+        {
+            InfoOverlayText.Text = "该文件在此视图下无文本差异（或仅存在权限 / 空行变更）";
+            InfoOverlay.IsVisible = true;
+            DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
+            _rows = [];
+            return;
+        }
+
+        InfoOverlay.IsVisible = false;
+        var rows = new List<DiffDisplayRow>();
+        var palette = ResolvePalette();
+        var emittedComments = new HashSet<string>(StringComparer.Ordinal);
+
+        void EmitMatchingComments(int? oldLine, int? newLine)
+        {
+            if (_comments.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var c in _comments)
+            {
+                if (emittedComments.Contains(c.Id))
+                {
+                    continue;
+                }
+
+                var hit = (c.Side == DiffSide.Right && newLine == c.EndLine) ||
+                          (c.Side == DiffSide.Left && oldLine == c.EndLine);
+                if (hit)
+                {
+                    emittedComments.Add(c.Id);
+                    rows.Add(CreateInlineCommentRow(c, palette));
+                }
+            }
+        }
+
+        for (var hIdx = 0; hIdx < _fileDiff.Hunks.Count; hIdx++)
+        {
+            if (hIdx < _gaps.Count)
+            {
+                AppendGapRows(rows, hIdx, _gaps[hIdx], palette, EmitMatchingComments);
+            }
+
+            var hunk = _fileDiff.Hunks[hIdx];
+            var canStage = _isWorkingTree && !_fileDiff.IsStaged && _fileDiff.Status != FileChangeStatus.Untracked;
+            var canUnstage = _isWorkingTree && _fileDiff.IsStaged;
+            var canDiscard = _isWorkingTree && !_fileDiff.IsStaged && _fileDiff.Status != FileChangeStatus.Untracked;
+
+            rows.Add(new DiffHunkHeaderRow(hunk, hunk.Header, canStage, canUnstage, canDiscard));
+
+            if (_layoutMode == DiffLayoutMode.Unified)
+            {
+                foreach (var line in hunk.Lines)
+                {
+                    rows.Add(CreateUnifiedRow(line, palette));
+                    EmitMatchingComments(line.OldLineNumber, line.NewLineNumber);
+                }
+            }
+            else
+            {
+                AppendSplitHunkRows(rows, hunk.Lines, palette, EmitMatchingComments);
+            }
+        }
+
+        var tailIdx = _fileDiff.Hunks.Count;
+        if (tailIdx < _gaps.Count)
+        {
+            AppendGapRows(rows, tailIdx, _gaps[tailIdx], palette, EmitMatchingComments);
+        }
+
+        // 未命中展开行号（例如在折叠区内）的批注仍兜底展示在末尾，避免批注丢失不可见
+        foreach (var c in _comments)
+        {
+            if (!emittedComments.Contains(c.Id))
+            {
+                rows.Add(CreateInlineCommentRow(c, palette));
+            }
+        }
+
+        _rows = rows;
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            _rowIndexMap[_rows[i]] = i;
+        }
+
+        DiffList.ItemsSource = _rows;
+    }
+
+    private void AppendGapRows(
+        List<DiffDisplayRow> rows,
+        int gapIndex,
+        GapExpansionState gap,
+        DiffPalette palette,
+        Action<int?, int?> emitComments)
+    {
+        if (gap.TotalCount <= 0)
+        {
+            return;
+        }
+
+        for (var i = 0; i < gap.HeadExpanded; i++)
+        {
+            var oldNum = gap.OldStart + i;
+            var newNum = gap.NewStart + i;
+            var text = GetNewLineText(newNum);
+            var ctxLine = new DiffLine(DiffLineKind.Context, oldNum, newNum, text, false, []);
+            rows.Add(_layoutMode == DiffLayoutMode.Unified
+                ? CreateUnifiedRow(ctxLine, palette)
+                : CreateSplitContextRow(ctxLine, palette));
+            emitComments(oldNum, newNum);
+        }
+
+        if (gap.Remaining > 0)
+        {
+            rows.Add(new DiffExpandGapRow(gapIndex, gap.Remaining, gap.Remaining > 20));
+        }
+
+        var tailStartOffset = gap.TotalCount - gap.TailExpanded;
+        for (var i = tailStartOffset; i < gap.TotalCount; i++)
+        {
+            var oldNum = gap.OldStart + i;
+            var newNum = gap.NewStart + i;
+            var text = GetNewLineText(newNum);
+            var ctxLine = new DiffLine(DiffLineKind.Context, oldNum, newNum, text, false, []);
+            rows.Add(_layoutMode == DiffLayoutMode.Unified
+                ? CreateUnifiedRow(ctxLine, palette)
+                : CreateSplitContextRow(ctxLine, palette));
+            emitComments(oldNum, newNum);
+        }
+    }
+
+    private void AppendSplitHunkRows(
+        List<DiffDisplayRow> rows,
+        IReadOnlyList<DiffLine> lines,
+        DiffPalette palette,
+        Action<int?, int?> emitComments)
+    {
+        var i = 0;
+        while (i < lines.Count)
+        {
+            if (lines[i].Kind == DiffLineKind.Context)
+            {
+                var ctx = lines[i];
+                rows.Add(CreateSplitContextRow(ctx, palette));
+                emitComments(ctx.OldLineNumber, ctx.NewLineNumber);
+                i++;
+                continue;
+            }
+
+            var dels = new List<DiffLine>();
+            while (i < lines.Count && lines[i].Kind == DiffLineKind.Deleted)
+            {
+                dels.Add(lines[i]);
+                i++;
+            }
+
+            var adds = new List<DiffLine>();
+            while (i < lines.Count && lines[i].Kind == DiffLineKind.Added)
+            {
+                adds.Add(lines[i]);
+                i++;
+            }
+
+            var pairCount = Math.Max(dels.Count, adds.Count);
+            for (var p = 0; p < pairCount; p++)
+            {
+                var leftLine = p < dels.Count ? dels[p] : null;
+                var rightLine = p < adds.Count ? adds[p] : null;
+                rows.Add(new DiffSplitLineRow(
+                    CreateSplitCell(leftLine, DiffSide.Left, palette),
+                    CreateSplitCell(rightLine, DiffSide.Right, palette)));
+                emitComments(leftLine?.OldLineNumber, rightLine?.NewLineNumber);
+            }
+        }
+    }
+
+    private DiffUnifiedLineRow CreateUnifiedRow(DiffLine line, DiffPalette palette)
+    {
+        var syntax = line.Kind == DiffLineKind.Deleted
+            ? GetOldSyntax(line.OldLineNumber)
+            : GetNewSyntax(line.NewLineNumber);
+
+        var (bg, gutter, marker, markerFg, wordBg) = line.Kind switch
+        {
+            DiffLineKind.Added => (palette.AddedBg, palette.AddedGutter, "+", palette.AddedFg, palette.AddedWordBg),
+            DiffLineKind.Deleted => (palette.DeletedBg, palette.DeletedGutter, "-", palette.DeletedFg, palette.DeletedWordBg),
+            _ => (palette.CanvasBg, palette.GutterBg, " ", palette.MutedFg, null)
+        };
+
+        var payload = new FormattedCodePayload(line.Text, syntax, line.WordHighlights, wordBg, bg, palette.PrimaryFg);
+        var targetLine = line.NewLineNumber ?? line.OldLineNumber;
+        var targetSide = line.NewLineNumber.HasValue ? DiffSide.Right : DiffSide.Left;
+
+        return new DiffUnifiedLineRow(
+            line.OldLineNumber?.ToString() ?? string.Empty,
+            line.NewLineNumber?.ToString() ?? string.Empty,
+            marker,
+            bg,
+            gutter,
+            markerFg,
+            payload,
+            targetLine,
+            targetSide);
+    }
+
+    private DiffSplitLineRow CreateSplitContextRow(DiffLine line, DiffPalette palette)
+    {
+        return new DiffSplitLineRow(
+            CreateSplitCell(line, DiffSide.Left, palette),
+            CreateSplitCell(line, DiffSide.Right, palette));
+    }
+
+    private DiffSplitCell CreateSplitCell(DiffLine? line, DiffSide side, DiffPalette palette)
+    {
+        if (line is null)
+        {
+            return new DiffSplitCell(string.Empty, string.Empty, palette.GhostBg, palette.GhostBg, palette.MutedFg, null, null, side);
+        }
+
+        var lineNum = side == DiffSide.Left ? line.OldLineNumber : line.NewLineNumber;
+        var syntax = side == DiffSide.Left ? GetOldSyntax(lineNum) : GetNewSyntax(lineNum);
+
+        var (bg, gutter, marker, markerFg, wordBg) = line.Kind switch
+        {
+            DiffLineKind.Added => (palette.AddedBg, palette.AddedGutter, "+", palette.AddedFg, palette.AddedWordBg),
+            DiffLineKind.Deleted => (palette.DeletedBg, palette.DeletedGutter, "-", palette.DeletedFg, palette.DeletedWordBg),
+            _ => (palette.CanvasBg, palette.GutterBg, " ", palette.MutedFg, null)
+        };
+
+        return new DiffSplitCell(
+            lineNum?.ToString() ?? string.Empty,
+            marker,
+            bg,
+            gutter,
+            markerFg,
+            new FormattedCodePayload(line.Text, syntax, line.WordHighlights, wordBg, bg, palette.PrimaryFg),
+            lineNum,
+            side);
+    }
+
+    private DiffInlineCommentRow CreateInlineCommentRow(ReviewComment c, DiffPalette palette)
+    {
+        var label = c.Severity switch
+        {
+            ReviewSeverity.Bug => "Bug",
+            ReviewSeverity.Suggestion => "建议",
+            ReviewSeverity.Question => "疑问",
+            ReviewSeverity.Nit => "细节",
+            _ => "建议"
+        };
+
+        var brush = c.Severity switch
+        {
+            ReviewSeverity.Bug => palette.DangerFg,
+            ReviewSeverity.Suggestion => palette.AccentFg,
+            ReviewSeverity.Question => palette.WarningFg,
+            ReviewSeverity.Nit => palette.MutedFg,
+            _ => palette.AccentFg
+        };
+
+        var range = c.StartLine == c.EndLine ? $"L{c.StartLine}" : $"L{c.StartLine}-L{c.EndLine}";
+        if (c.Side == DiffSide.Left)
+        {
+            range += " (旧版)";
+        }
+
+        return new DiffInlineCommentRow(c, label, brush, range);
+    }
+
+    private void OnJumpToSourceMenuClick(object? sender, RoutedEventArgs e) => RequestJumpToSelectedOrAnchor();
+
+    private void OnJumpLeftToSourceMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (DiffList.SelectedItem is DiffSplitLineRow split && split.Left.LineNumber is > 0)
+        {
+            JumpToSourceRequested?.Invoke(this, (split.Left.LineNumber.Value, DiffSide.Left));
+            return;
+        }
+
+        if (DiffList.SelectedItem is DiffDisplayRow row && row.AnchorLine is > 0)
+        {
+            JumpToSourceRequested?.Invoke(this, (row.AnchorLine.Value, DiffSide.Left));
+        }
+    }
+
+    private void OnAddCommentMenuClick(object? sender, RoutedEventArgs e)
+    {
+        var selectedRange = DiffSelectionHelper.ResolveSelectedLineRange(
+            _rows.Count,
+            ResolveSelectableLine,
+            _selection);
+        if (selectedRange is { } range)
+        {
+            AddCommentRequested?.Invoke(this, range);
+            return;
+        }
+
+        var (line, side) = GetAnchorLineAndSide();
+        AddCommentRequested?.Invoke(this, (line, line, side));
+    }
+
+    public string GetSelectedText()
+    {
+        return DiffSelectionHelper.ExtractSelectedText(
+            _rows.Count,
+            ResolveSelectableLine,
+            _selection,
+            matchSide: _layoutMode == DiffLayoutMode.Split);
+    }
+
+    protected override async void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled)
+        {
+            return;
+        }
+
+        if (IsPrimaryModifierHeld(e.KeyModifiers) && e.Key == Key.C)
+        {
+            var text = GetSelectedText();
+            if (!string.IsNullOrEmpty(text) && TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                e.Handled = true;
+                await clipboard.SetTextAsync(text);
+            }
+        }
+    }
+
+    private void OnDiffPointerPressedTunnel(object? sender, PointerPressedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(this);
+        var scb = FindSyntaxCodeBlockAncestor(e.Source as Avalonia.Visual);
+
+        if (point.Properties.IsRightButtonPressed)
+        {
+            if (scb is not null)
+            {
+                _lastCodeBlock = scb;
+                var rowItem = scb.FindAncestorOfType<ListBoxItem>();
+                if (rowItem?.DataContext is DiffDisplayRow row && _rowIndexMap.TryGetValue(row, out var rowIdx))
+                {
+                    var charOffset = scb.HitTestCharOffset(e.GetPosition(scb));
+                    _lastCaretLocation = (rowIdx, charOffset, scb.Side);
+                    if (_selection is null || _selection.IsEmpty)
+                    {
+                        DiffList.SelectedItem = row;
+                    }
+                }
+            }
+
+            return;
+        }
+
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (scb is null)
+        {
+            ClearSelection();
+            return;
+        }
+
+        // 按住 Ctrl / Cmd 时保留原有符号跳转逻辑
+        if (IsPrimaryModifierHeld(e.KeyModifiers))
+        {
+            return;
+        }
+
+        var listItem = scb.FindAncestorOfType<ListBoxItem>();
+        if (listItem?.DataContext is not DiffDisplayRow targetRow ||
+            !_rowIndexMap.TryGetValue(targetRow, out var rowIndex))
+        {
+            return;
+        }
+
+        DiffList.SelectedItem = targetRow;
+        DiffList.Focus();
+
+        var offset = scb.HitTestCharOffset(e.GetPosition(scb));
+        _lastCodeBlock = scb;
+        _lastCaretLocation = (rowIndex, offset, scb.Side);
+
+        var lineText = scb.Payload?.Text ?? string.Empty;
+        if (e.ClickCount >= 3)
+        {
+            _selection = new DiffSelectionRange(
+                new DiffSelectionPoint(rowIndex, 0),
+                new DiffSelectionPoint(rowIndex, lineText.Length),
+                scb.Side);
+            _isDraggingSelection = false;
+        }
+        else if (e.ClickCount == 2)
+        {
+            var (ws, we) = DiffSelectionHelper.FindWordBounds(lineText, offset);
+            _selection = new DiffSelectionRange(
+                new DiffSelectionPoint(rowIndex, ws),
+                new DiffSelectionPoint(rowIndex, we),
+                scb.Side);
+            _isDraggingSelection = false;
+        }
+        else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+                 _selection is not null &&
+                 (_layoutMode == DiffLayoutMode.Unified || _selection.Side == scb.Side))
+        {
+            _selection = _selection with { Active = new DiffSelectionPoint(rowIndex, offset) };
+            _isDraggingSelection = true;
+            e.Pointer.Capture(this);
+        }
+        else
+        {
+            var pt = new DiffSelectionPoint(rowIndex, offset);
+            _selection = new DiffSelectionRange(pt, pt, scb.Side);
+            _isDraggingSelection = true;
+            e.Pointer.Capture(this);
+        }
+
+        ApplySelectionToRealizedContainers();
+        e.Handled = true;
+    }
+
+    private void OnDiffPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_isDraggingSelection || _selection is null)
+        {
+            return;
+        }
+
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            _isDraggingSelection = false;
+            e.Pointer.Capture(null);
+            return;
+        }
+
+        var listPt = e.GetPosition(DiffList);
+        TryAutoScrollOnDrag(listPt.Y);
+
+        var hitContainer = FindNearestRealizedRow(listPt.Y, out var rowIndex);
+        if (hitContainer is null || rowIndex < 0)
+        {
+            return;
+        }
+
+        SyntaxCodeBlock? matchScb = null;
+        foreach (var candidate in hitContainer.GetVisualDescendants().OfType<SyntaxCodeBlock>())
+        {
+            if (_layoutMode != DiffLayoutMode.Split || candidate.Side == _selection.Side)
+            {
+                matchScb = candidate;
+                break;
+            }
+        }
+
+        int offset;
+        if (matchScb is { Payload: { Text.Length: var len } })
+        {
+            var localPt = e.GetPosition(matchScb);
+            if (localPt.X <= 0)
+            {
+                offset = 0;
+            }
+            else if (localPt.X >= matchScb.Bounds.Width)
+            {
+                offset = len;
+            }
+            else
+            {
+                var clampedY = Math.Clamp(localPt.Y, 0, Math.Max(0, matchScb.Bounds.Height - 1));
+                offset = matchScb.HitTestCharOffset(new Point(localPt.X, clampedY));
+            }
+        }
+        else
+        {
+            offset = rowIndex >= _selection.Anchor.RowIndex ? int.MaxValue : 0;
+        }
+
+        _selection = _selection with { Active = new DiffSelectionPoint(rowIndex, offset) };
+        ApplySelectionToRealizedContainers();
+    }
+
+    private void OnDiffPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_isDraggingSelection)
+        {
+            _isDraggingSelection = false;
+            if (Equals(e.Pointer.Captured, this))
+            {
+                e.Pointer.Capture(null);
+            }
+        }
+    }
+
+    private void OnDiffContainerPrepared(object? sender, ContainerPreparedEventArgs e)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            ApplySelectionToRealizedContainers,
+            Avalonia.Threading.DispatcherPriority.Render);
+    }
+
+    private void OnDiffContainerClearing(object? sender, ContainerClearingEventArgs e)
+    {
+        foreach (var scb in e.Container.GetVisualDescendants().OfType<SyntaxCodeBlock>())
+        {
+            scb.SetVisualSelection(0, 0);
+        }
+    }
+
+    private void ClearSelection()
+    {
+        _isDraggingSelection = false;
+        if (_selection is null)
+        {
+            return;
+        }
+
+        _selection = null;
+        ApplySelectionToRealizedContainers();
+    }
+
+    private void ApplySelectionToRealizedContainers()
+    {
+        var matchSide = _layoutMode == DiffLayoutMode.Split;
+        foreach (var container in DiffList.GetRealizedContainers().OfType<ListBoxItem>())
+        {
+            if (container.DataContext is not DiffDisplayRow row ||
+                !_rowIndexMap.TryGetValue(row, out var rowIndex))
+            {
+                continue;
+            }
+
+            foreach (var scb in container.GetVisualDescendants().OfType<SyntaxCodeBlock>())
+            {
+                var textLen = scb.Payload?.Text.Length ?? 0;
+                var (start, end) = DiffSelectionHelper.GetRowSelectionSlice(
+                    rowIndex,
+                    textLen,
+                    _selection,
+                    scb.Side,
+                    matchSide);
+                scb.SetVisualSelection(start, end);
+            }
+        }
+    }
+
+    private ListBoxItem? FindNearestRealizedRow(double listY, out int rowIndex)
+    {
+        rowIndex = -1;
+        ListBoxItem? topMost = null;
+        double topY = double.MaxValue;
+        ListBoxItem? bottomMost = null;
+        double bottomY = double.MinValue;
+
+        foreach (var item in DiffList.GetRealizedContainers().OfType<ListBoxItem>())
+        {
+            if (!item.IsVisible || item.Bounds.Height <= 0 ||
+                item.DataContext is not DiffDisplayRow row ||
+                !_rowIndexMap.TryGetValue(row, out var idx))
+            {
+                continue;
+            }
+
+            var origin = item.TranslatePoint(new Point(0, 0), DiffList);
+            if (origin is not { } pt)
+            {
+                continue;
+            }
+
+            var y0 = pt.Y;
+            var y1 = pt.Y + item.Bounds.Height;
+            if (listY >= y0 && listY <= y1)
+            {
+                rowIndex = idx;
+                return item;
+            }
+
+            if (y0 < topY)
+            {
+                topY = y0;
+                topMost = item;
+            }
+
+            if (y1 > bottomY)
+            {
+                bottomY = y1;
+                bottomMost = item;
+            }
+        }
+
+        var fallback = listY < topY ? topMost : bottomMost;
+        if (fallback?.DataContext is DiffDisplayRow fbRow && _rowIndexMap.TryGetValue(fbRow, out var fbIdx))
+        {
+            rowIndex = fbIdx;
+        }
+
+        return fallback;
+    }
+
+    private void TryAutoScrollOnDrag(double listY)
+    {
+        var sv = DiffList.FindDescendantOfType<ScrollViewer>();
+        if (sv is null)
+        {
+            return;
+        }
+
+        if (listY < 8)
+        {
+            sv.Offset = new Vector(sv.Offset.X, Math.Max(0, sv.Offset.Y - 22));
+        }
+        else if (listY > DiffList.Bounds.Height - 8)
+        {
+            sv.Offset = new Vector(sv.Offset.X, sv.Offset.Y + 22);
+        }
+    }
+
+    private DiffSelectableLine? ResolveSelectableLine(int rowIndex, DiffSide preferredSide)
+    {
+        if (rowIndex < 0 || rowIndex >= _rows.Count)
+        {
+            return null;
+        }
+
+        return _rows[rowIndex] switch
+        {
+            DiffUnifiedLineRow u => new DiffSelectableLine(rowIndex, u.TargetSide, u.TargetLine, u.CodePayload.Text),
+            DiffSplitLineRow s => (preferredSide == DiffSide.Left ? s.Left : s.Right) is { CodePayload: { } payload } cell
+                ? new DiffSelectableLine(rowIndex, preferredSide, cell.LineNumber, payload.Text)
+                : null,
+            _ => null
+        };
+    }
+
+    private async void OnCopySelectedTextMenuClick(object? sender, RoutedEventArgs e)
+    {
+        var text = GetSelectedText();
+        if (!string.IsNullOrEmpty(text) && TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+        {
+            await clipboard.SetTextAsync(text);
+        }
+    }
+
+    private void OnGlobalSearchMenuClick(object? sender, RoutedEventArgs e)
+    {
+        var query = NormalizeFirstLineQuery(GetSelectedText());
+        if (string.IsNullOrEmpty(query) && TryGetSelectedSymbol() is { } sym)
+        {
+            query = sym.SymbolName;
+        }
+
+        GlobalSearchRequested?.Invoke(this, query);
+    }
+
+    private static bool IsPrimaryModifierHeld(KeyModifiers modifiers) =>
+        OperatingSystem.IsMacOS()
+            ? modifiers.HasFlag(KeyModifiers.Meta)
+            : modifiers.HasFlag(KeyModifiers.Control);
+
+    private static SyntaxCodeBlock? FindSyntaxCodeBlockAncestor(Avalonia.Visual? visual)
+    {
+        while (visual is not null)
+        {
+            if (visual is SyntaxCodeBlock scb)
+            {
+                return scb;
+            }
+
+            visual = visual.GetVisualParent();
+        }
+
+        return null;
+    }
+
+    private static string NormalizeFirstLineQuery(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        return lines.Length > 0 ? lines[0].Trim() : string.Empty;
+    }
+
+    private void OnEditInlineCommentClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiffInlineCommentRow row })
+        {
+            EditCommentRequested?.Invoke(this, row.Comment);
+        }
+    }
+
+    private void OnDeleteInlineCommentClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiffInlineCommentRow row })
+        {
+            DeleteCommentRequested?.Invoke(this, row.Comment);
+        }
+    }
+
+    private void OnStageHunkClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiffHunkHeaderRow row })
+        {
+            StageHunkRequested?.Invoke(this, row.Hunk);
+        }
+    }
+
+    private void OnUnstageHunkClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiffHunkHeaderRow row })
+        {
+            UnstageHunkRequested?.Invoke(this, row.Hunk);
+        }
+    }
+
+    private void OnDiscardHunkClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiffHunkHeaderRow row })
+        {
+            DiscardHunkRequested?.Invoke(this, row.Hunk);
+        }
+    }
+
+    private void OnExpandTopClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiffExpandGapRow gapRow } && gapRow.GapIndex < _gaps.Count)
+        {
+            var gap = _gaps[gapRow.GapIndex];
+            gap.HeadExpanded += Math.Min(20, gap.Remaining);
+            RebuildRows();
+        }
+    }
+
+    private void OnExpandBottomClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiffExpandGapRow gapRow } && gapRow.GapIndex < _gaps.Count)
+        {
+            var gap = _gaps[gapRow.GapIndex];
+            gap.TailExpanded += Math.Min(20, gap.Remaining);
+            RebuildRows();
+        }
+    }
+
+    private void OnExpandAllClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiffExpandGapRow gapRow } && gapRow.GapIndex < _gaps.Count)
+        {
+            var gap = _gaps[gapRow.GapIndex];
+            gap.HeadExpanded += gap.Remaining;
+            RebuildRows();
+        }
+    }
+
+    private string GetNewLineText(int oneBasedLine)
+    {
+        var idx = oneBasedLine - 1;
+        return idx >= 0 && idx < _newLines.Count ? _newLines[idx] : string.Empty;
+    }
+
+    private IReadOnlyList<SyntaxTokenSpan>? GetOldSyntax(int? oneBasedLine)
+    {
+        if (oneBasedLine is null) return null;
+        var idx = oneBasedLine.Value - 1;
+        return idx >= 0 && idx < _oldSyntax.Count ? _oldSyntax[idx] : null;
+    }
+
+    private IReadOnlyList<SyntaxTokenSpan>? GetNewSyntax(int? oneBasedLine)
+    {
+        if (oneBasedLine is null) return null;
+        var idx = oneBasedLine.Value - 1;
+        return idx >= 0 && idx < _newSyntax.Count ? _newSyntax[idx] : null;
+    }
+
+    private static IReadOnlyList<string> SplitLines(string content)
+    {
+        if (string.IsNullOrEmpty(content))
+        {
+            return [];
+        }
+
+        var lines = content.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].EndsWith('\r'))
+            {
+                lines[i] = lines[i][..^1];
+            }
+        }
+
+        return lines;
+    }
+
+    private DiffPalette ResolvePalette()
+    {
+        var theme = ActualThemeVariant == ThemeVariant.Default
+            ? Application.Current?.ActualThemeVariant ?? ThemeVariant.Dark
+            : ActualThemeVariant;
+        var isDark = theme == ThemeVariant.Dark;
+
+        IBrush Find(string key, string fallbackHex) =>
+            this.TryFindResource(key, theme, out var res) && res is IBrush b
+                ? b
+                : new SolidColorBrush(Color.Parse(fallbackHex));
+
+        static IBrush ParseOrFallback(string hex, string fallbackHex) =>
+            Color.TryParse(hex, out var c)
+                ? new SolidColorBrush(c)
+                : new SolidColorBrush(Color.Parse(fallbackHex));
+
+        static IBrush DeriveGutter(IBrush bg, bool dark)
+        {
+            if (bg is ISolidColorBrush sb)
+            {
+                var c = sb.Color;
+                var delta = dark ? 4 : -6;
+                var r = (byte)Math.Clamp(c.R + delta, 0, 255);
+                var g = (byte)Math.Clamp(c.G + delta, 0, 255);
+                var b = (byte)Math.Clamp(c.B + delta, 0, 255);
+                return new SolidColorBrush(Color.FromRgb(r, g, b));
+            }
+
+            return bg;
+        }
+
+        var softFallback = DiffColorPaletteConfig.DefaultSoft.ResolveEffective(isDark);
+        var activeColors = _diffColors.ResolveEffective(isDark);
+
+        var addedBg = ParseOrFallback(activeColors.AddedBg, softFallback.AddedBg);
+        var addedWordBg = ParseOrFallback(activeColors.AddedWordBg, softFallback.AddedWordBg);
+        var deletedBg = ParseOrFallback(activeColors.DeletedBg, softFallback.DeletedBg);
+        var deletedWordBg = ParseOrFallback(activeColors.DeletedWordBg, softFallback.DeletedWordBg);
+
+        return new DiffPalette(
+            CanvasBg: Find("BgCanvas", isDark ? "#12151B" : "#FFFFFF"),
+            GutterBg: Find("DiffGutterBg", isDark ? "#151820" : "#F6F8FA"),
+            GhostBg: Find("DiffGhostBg", isDark ? "#151920" : "#F6F8FA"),
+            PrimaryFg: Find("FgPrimary", isDark ? "#E6EDF3" : "#1F2328"),
+            MutedFg: Find("FgMuted", isDark ? "#6E7681" : "#8C959F"),
+            AddedBg: addedBg,
+            AddedGutter: DeriveGutter(addedBg, isDark),
+            AddedWordBg: addedWordBg,
+            AddedFg: Find("DiffAddedFg", isDark ? "#56C27D" : "#1A7F37"),
+            DeletedBg: deletedBg,
+            DeletedGutter: DeriveGutter(deletedBg, isDark),
+            DeletedWordBg: deletedWordBg,
+            DeletedFg: Find("DiffDeletedFg", isDark ? "#E57373" : "#CF222E"),
+            AccentFg: Find("AccentBrush", isDark ? "#4F9CF9" : "#0969DA"),
+            WarningFg: Find("WarningBrush", isDark ? "#F5A623" : "#BF8700"),
+            DangerFg: Find("DangerBrush", isDark ? "#EF5350" : "#CF222E"));
+    }
+
+    private sealed record DiffPalette(
+        IBrush CanvasBg,
+        IBrush GutterBg,
+        IBrush GhostBg,
+        IBrush PrimaryFg,
+        IBrush MutedFg,
+        IBrush AddedBg,
+        IBrush AddedGutter,
+        IBrush AddedWordBg,
+        IBrush AddedFg,
+        IBrush DeletedBg,
+        IBrush DeletedGutter,
+        IBrush DeletedWordBg,
+        IBrush DeletedFg,
+        IBrush AccentFg,
+        IBrush WarningFg,
+        IBrush DangerFg);
+}

@@ -1,0 +1,30 @@
+namespace VonSense.Core.Models;
+
+public static class AppCommandIds
+{
+    public const string ViewSource = "view.source";
+    public const string ViewDiff = "view.diff";
+    public const string ViewBlame = "view.blame";
+    public const string ToggleDiffLayout = "diff.toggleLayout";
+    public const string ToggleWhitespace = "diff.toggleWhitespace";
+    public const string NextHunk = "diff.nextHunk";
+    public const string PrevHunk = "diff.prevHunk";
+    public const string JumpDiffToSource = "diff.jumpToSource";
+    public const string NavigateBack = "nav.back";
+    public const string NavigateForward = "nav.forward";
+    public const string FindInFile = "code.find";
+    public const string GoToDefinition = "code.goToDefinition";
+    public const string ToggleSidebar = "app.toggleSidebar";
+    public const string RefreshRepo = "git.refresh";
+    public const string OpenSettings = "app.openSettings";
+    public const string CloseTab = "tab.close";
+    public const string QuickOpen = "app.quickOpen";
+    public const string AddReviewComment = "review.addComment";
+}
+
+public sealed record KeybindingDefinition(
+    string CommandId,
+    string DisplayName,
+    string Category,
+    string DefaultGesture,
+    string CurrentGesture);

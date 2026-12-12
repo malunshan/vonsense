@@ -1,0 +1,63 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="VonSense.App.Views.ReviewCommentDialog"
+        Title="添加 / 编辑 Review 批注"
+        Width="500"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvas}"
+        Foreground="{DynamicResource FgPrimary}">
+  <StackPanel Margin="18" Spacing="12">
+    <TextBlock x:Name="FileInfoText"
+               FontSize="12.5"
+               FontWeight="SemiBold"
+               Foreground="{DynamicResource FgSecondary}"
+               TextTrimming="CharacterEllipsis" />
+
+    <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="10">
+      <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="12.5" Text="起始行" />
+      <NumericUpDown x:Name="StartLineInput"
+                     Grid.Column="1"
+                     MinWidth="140"
+                     HorizontalAlignment="Stretch"
+                     Increment="1"
+                     Minimum="1"
+                     Maximum="999999"
+                     FormatString="0" />
+      <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12.5" Text="结束行" />
+      <NumericUpDown x:Name="EndLineInput"
+                     Grid.Column="3"
+                     MinWidth="140"
+                     HorizontalAlignment="Stretch"
+                     Increment="1"
+                     Minimum="1"
+                     Maximum="999999"
+                     FormatString="0" />
+    </Grid>
+
+    <StackPanel Spacing="6">
+      <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="严重级别" />
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <RadioButton x:Name="SevBug" Content="Bug" GroupName="Severity" />
+        <RadioButton x:Name="SevSuggestion" Content="建议" GroupName="Severity" IsChecked="True" />
+        <RadioButton x:Name="SevQuestion" Content="疑问" GroupName="Severity" />
+        <RadioButton x:Name="SevNit" Content="细节" GroupName="Severity" />
+      </StackPanel>
+    </StackPanel>
+
+    <StackPanel Spacing="6">
+      <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="批注内容" />
+      <TextBox x:Name="BodyBox"
+               Height="110"
+               AcceptsReturn="True"
+               TextWrapping="Wrap"
+               Watermark="输入审查意见（支持导出为 Markdown 与 AI 修复 Prompt）..." />
+    </StackPanel>
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="pill" Content="取消" Click="OnCancelClick" />
+      <Button Classes="primary" Content="保存批注" Click="OnSaveClick" />
+    </StackPanel>
+  </StackPanel>
+</Window>

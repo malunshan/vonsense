@@ -1,0 +1,2167 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using VonSense.Core.Interfaces;
+using VonSense.Core.Models;
+using VonSense.Git;
+using VonSense.Storage;
+
+namespace VonSense.App.ViewModels;
+
+public enum SidebarMode
+{
+    WorkingTree,
+    HistoryLog,
+    BranchCompare,
+    Stash
+}
+
+public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
+{
+    private readonly IGitService _git;
+    private readonly IAppStorage _storage;
+    private readonly IKeybindingService _keybindings;
+    private readonly ISymbolService _symbols;
+    private readonly RepoFileWatcher _watcher = new();
+    private NavigationHistory _navHistory = new();
+    private bool _suppressNavPush;
+    private CommitRangeTarget? _activeCommitRangeTarget;
+    private List<BlameTrailEntry> _blameTrail = [];
+    private string? _overrideBlameRevision;
+    private string? _overrideBlameFilePath;
+
+    [ObservableProperty]
+    private bool _hasRepo;
+
+    [ObservableProperty]
+    private string _repoPath = string.Empty;
+
+    [ObservableProperty]
+    private string _repoDisplayName = "VonSense";
+
+    [ObservableProperty]
+    private string _currentBranch = string.Empty;
+
+    [ObservableProperty]
+    private string _branchAheadBehind = string.Empty;
+
+    [ObservableProperty]
+    private SidebarMode _mode = SidebarMode.WorkingTree;
+
+    [ObservableProperty]
+    private bool _isSidebarVisible = true;
+
+    [ObservableProperty]
+    private bool _isCommitDrawerExpanded = true;
+
+    [ObservableProperty]
+    private string _commitMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _isAmend;
+
+    [ObservableProperty]
+    private string _logSearchQuery = string.Empty;
+
+    [ObservableProperty]
+    private CommitItemViewModel? _selectedCommit;
+
+    [ObservableProperty]
+    private CodeTabViewModel? _activeTab;
+
+    [ObservableProperty]
+    private CodeViewMode _currentViewMode = CodeViewMode.Diff;
+
+    [ObservableProperty]
+    private DiffLayoutMode _diffLayout = DiffLayoutMode.Split;
+
+    [ObservableProperty]
+    private bool _ignoreWhitespace;
+
+    [ObservableProperty]
+    private string _statusMessage = "就绪";
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    private AppSettings _settings = AppSettings.Default;
+
+    [ObservableProperty]
+    private bool _isCommentsDrawerVisible;
+
+    [ObservableProperty]
+    private string _workingTreeProgressText = string.Empty;
+
+    [ObservableProperty]
+    private string _commitProgressText = string.Empty;
+
+    [ObservableProperty]
+    private string _commitFilesHeader = "本次提交变更文件";
+
+    [ObservableProperty]
+    private RepoTabViewModel? _activeRepoTab;
+
+    [ObservableProperty]
+    private GitBranch? _compareBaseBranch;
+
+    [ObservableProperty]
+    private GitBranch? _compareTargetBranch;
+
+    [ObservableProperty]
+    private bool _compareThreeDot = true;
+
+    [ObservableProperty]
+    private string _compareProgressText = string.Empty;
+
+    [ObservableProperty]
+    private StashItemViewModel? _selectedStash;
+
+    [ObservableProperty]
+    private string _newStashMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _stashIncludeUntracked = true;
+
+    [ObservableProperty]
+    private string _stashProgressText = string.Empty;
+
+    public MainWindowViewModel(
+        IGitService git,
+        IAppStorage storage,
+        IKeybindingService keybindings,
+        ISymbolService symbols)
+    {
+        _git = git;
+        _storage = storage;
+        _keybindings = keybindings;
+        _symbols = symbols;
+
+        _watcher.RepositoryChanged += async (_, _) =>
+        {
+            if (HasRepo && !IsBusy)
+            {
+                _symbols.InvalidateWorkingTree(RepoPath);
+                await RefreshWorkingTreeFromWatcherAsync();
+            }
+        };
+    }
+
+    public ObservableCollection<RecentRepoItem> RecentRepos { get; } = [];
+    public ObservableCollection<RepoTabViewModel> RepoTabs { get; } = [];
+    public ObservableCollection<GitBranch> LocalBranches { get; } = [];
+    public ObservableCollection<GitBranch> AllBranches { get; } = [];
+    public ObservableCollection<FileChangeItemViewModel> StagedFiles { get; } = [];
+    public ObservableCollection<FileChangeItemViewModel> UnstagedFiles { get; } = [];
+    public ObservableCollection<CommitItemViewModel> Commits { get; } = [];
+    public ObservableCollection<FileChangeItemViewModel> CommitFiles { get; } = [];
+    public ObservableCollection<FileChangeItemViewModel> CompareFiles { get; } = [];
+    public ObservableCollection<StashItemViewModel> Stashes { get; } = [];
+    public ObservableCollection<FileChangeItemViewModel> StashFiles { get; } = [];
+    public ObservableCollection<CodeTabViewModel> OpenTabs { get; } = [];
+    public ObservableCollection<ReviewCommentItemViewModel> TargetComments { get; } = [];
+
+    public bool IsWorkingTreeMode => Mode == SidebarMode.WorkingTree;
+    public bool IsHistoryLogMode => Mode == SidebarMode.HistoryLog;
+    public bool IsBranchCompareMode => Mode == SidebarMode.BranchCompare;
+    public bool IsStashMode => Mode == SidebarMode.Stash;
+    public bool IsSourceView => CurrentViewMode == CodeViewMode.Source;
+    public bool IsDiffView => CurrentViewMode == CodeViewMode.Diff;
+    public bool IsBlameView => CurrentViewMode == CodeViewMode.Blame;
+    public bool IsSplitLayout => DiffLayout == DiffLayoutMode.Split;
+    public bool CanGoBack => _navHistory.CanGoBack;
+    public bool CanGoForward => _navHistory.CanGoForward;
+    public bool HasActiveTab => ActiveTab is not null;
+    public bool HasRecentRepos => RecentRepos.Count > 0;
+    public bool HasRepoTabs => RepoTabs.Count > 0;
+    public bool CanCommit => HasRepo && !string.IsNullOrWhiteSpace(CommitMessage) && (StagedFiles.Count > 0 || IsAmend);
+    public string StagedHeader => $"已暂存更改 ({StagedFiles.Count})";
+    public string UnstagedHeader => $"未暂存与未跟踪 ({UnstagedFiles.Count})";
+    public string CommentsHeader => $"批注 ({TargetComments.Count})";
+    public string SymbolEngineLabel => $"符号引擎: {_symbols.ActiveEngineLabel}";
+
+    // UI 视口交互回调（由 MainWindow 代码隐藏层挂载）
+    public Func<Task<string?>>? PickFolderAsync { get; set; }
+    public Func<string, string, Task<bool>>? ConfirmActionAsync { get; set; }
+    public Action? OpenSettingsRequested { get; set; }
+    public Func<int>? GetCurrentEditorLine { get; set; }
+    public Action<FileDiff?, string, string, DiffLayoutMode, bool, int?, IReadOnlyList<ReviewComment>, SubmoduleDiffSummary?>? RenderDiff { get; set; }
+    public Action<string, string, FileDiff?, int?>? RenderSource { get; set; }
+    public Action<BlameDocument, int?>? RenderBlame { get; set; }
+    public Action<IReadOnlyList<BlameTrailEntry>, string?, string?>? UpdateBlameTrailUI { get; set; }
+    public Action<DiffLayoutMode>? UpdateDiffLayoutOnly { get; set; }
+    public Action? JumpToNextHunkAction { get; set; }
+    public Action? JumpToPrevHunkAction { get; set; }
+    public Action? RequestJumpToSourceFromDiffAction { get; set; }
+    public Action? OpenFindInSourceAction { get; set; }
+    public Action<AppSettings>? ApplyAppSettings { get; set; }
+    public Func<string, DiffSide, int, int, ReviewSeverity, string, Task<Views.ReviewCommentDraft?>>? OpenCommentDialogAsync { get; set; }
+    public Action<IReadOnlyList<string>, Func<string, Task<IReadOnlyList<SymbolLocation>>>, Func<string, Task<IReadOnlyList<TextSearchMatch>>>, string>? ShowQuickOpenAction { get; set; }
+    public Action<string, IReadOnlyList<SymbolLocation>>? ShowSymbolCandidatesAction { get; set; }
+    public Func<(int Line, int Column, string SymbolName)?>? GetSourceCaretSymbolAction { get; set; }
+    public Func<(int Line, DiffSide Side, int Column, string SymbolName)?>? GetDiffFocusedSymbolAction { get; set; }
+    public Func<(int StartLine, int EndLine)>? GetSourceSelectedRangeAction { get; set; }
+    public Func<(int Line, DiffSide Side)>? GetDiffAnchorAction { get; set; }
+    public Func<string, Task>? CopyToClipboardAsync { get; set; }
+    public Func<string, string, Task<bool>>? SaveMarkdownFileAsync { get; set; }
+
+    public async Task InitializeAsync(IReadOnlyList<string> initialRepoPaths)
+    {
+        await _storage.InitializeAsync();
+        var loadedSettings = await _storage.GetSettingsAsync();
+        ApplySettings(loadedSettings);
+
+        await ReloadRecentReposAsync();
+
+        foreach (var repoArg in initialRepoPaths)
+        {
+            if (!string.IsNullOrWhiteSpace(repoArg))
+            {
+                await OpenRepositoryAsync(repoArg);
+            }
+        }
+    }
+
+    public void ApplySettings(AppSettings updated)
+    {
+        Settings = updated;
+        DiffLayout = updated.DefaultDiffLayout;
+        _git.SetCustomGitPath(updated.CustomGitPath);
+        _symbols.ConfigureLsp(updated.EffectiveLsp);
+        OnPropertyChanged(nameof(SymbolEngineLabel));
+        ApplyAppSettings?.Invoke(updated);
+    }
+
+    public async Task ReloadRecentReposAsync()
+    {
+        RecentRepos.Clear();
+        var items = await _storage.GetRecentReposAsync();
+        foreach (var item in items)
+        {
+            RecentRepos.Add(item);
+        }
+
+        OnPropertyChanged(nameof(HasRecentRepos));
+    }
+
+    [RelayCommand]
+    private async Task BrowseAndOpenRepositoryAsync()
+    {
+        if (PickFolderAsync is null)
+        {
+            return;
+        }
+
+        var path = await PickFolderAsync();
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            await OpenRepositoryAsync(path);
+        }
+    }
+
+    [RelayCommand]
+    public async Task OpenRepositoryAsync(string path)
+    {
+        try
+        {
+            IsBusy = true;
+            var root = await _git.GetRepositoryRootAsync(path);
+            if (string.IsNullOrEmpty(root))
+            {
+                StatusMessage = $"所选目录不是有效的 Git 仓库: {path}";
+                return;
+            }
+
+            var existingRepoTab = RepoTabs.FirstOrDefault(r =>
+                string.Equals(r.RepoPath, root, StringComparison.OrdinalIgnoreCase));
+            if (existingRepoTab is not null)
+            {
+                await SelectRepoTabAsync(existingRepoTab);
+                return;
+            }
+
+            SaveActiveRepoState();
+
+            var displayName = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            var repoTab = new RepoTabViewModel(root, displayName);
+            RepoTabs.Add(repoTab);
+            OnPropertyChanged(nameof(HasRepoTabs));
+            SetActiveRepoTabInternal(repoTab);
+
+            RepoPath = root;
+            RepoDisplayName = displayName;
+            HasRepo = true;
+            Mode = SidebarMode.WorkingTree;
+            LogSearchQuery = string.Empty;
+            _activeCommitRangeTarget = null;
+            SelectedCommit = null;
+            CommitFiles.Clear();
+            CompareFiles.Clear();
+            StashFiles.Clear();
+            ResetBlameTrailState();
+
+            OpenTabs.Clear();
+            ActiveTab = null;
+            _navHistory = repoTab.NavHistory;
+            _navHistory.Clear();
+            UpdateNavFlags();
+
+            await _storage.UpsertRecentRepoAsync(root, RepoDisplayName);
+            await ReloadRecentReposAsync();
+            _watcher.Watch(root);
+
+            await RefreshWorkingTreeAsync();
+            await LoadBranchesAsync();
+            await LoadLogAsync();
+            await LoadStashesAsync();
+            await ReloadTargetCommentsAsync(new WorkingTreeTarget(false));
+
+            repoTab.CurrentBranch = CurrentBranch;
+            repoTab.BranchAheadBehind = BranchAheadBehind;
+
+            var repo = RepoPath;
+            _symbols.InvalidateWorkingTree(repo);
+            _ = Task.Run(() => _symbols.EnsureIndexedAsync(repo, new WorkingTreeTarget(false)));
+
+            if (StagedFiles.Count > 0)
+            {
+                await OpenFileAsync(new WorkingTreeTarget(StagedOnly: true), StagedFiles[0].Model, CodeViewMode.Diff);
+            }
+            else if (UnstagedFiles.Count > 0)
+            {
+                await OpenFileAsync(new WorkingTreeTarget(StagedOnly: false), UnstagedFiles[0].Model, CodeViewMode.Diff);
+            }
+
+            StatusMessage = $"已打开仓库 {RepoDisplayName}";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"打开仓库失败: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private void SwitchToWorkingTree() => Mode = SidebarMode.WorkingTree;
+
+    [RelayCommand]
+    private void SwitchToHistoryLog() => Mode = SidebarMode.HistoryLog;
+
+    [RelayCommand]
+    private void SwitchToBranchCompare() => Mode = SidebarMode.BranchCompare;
+
+    [RelayCommand]
+    private void SwitchToStash() => Mode = SidebarMode.Stash;
+
+    [RelayCommand]
+    private void ToggleSidebar() => IsSidebarVisible = !IsSidebarVisible;
+
+    [RelayCommand]
+    private void ToggleCommitDrawer() => IsCommitDrawerExpanded = !IsCommitDrawerExpanded;
+
+    [RelayCommand]
+    private void OpenSettings() => OpenSettingsRequested?.Invoke();
+
+    [RelayCommand]
+    private async Task RefreshAllAsync()
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        await RefreshWorkingTreeAsync();
+        await LoadBranchesAsync();
+        await LoadLogAsync();
+        await LoadStashesAsync();
+        if (ActiveTab is not null)
+        {
+            await LoadActiveTabContentAsync(focusLine: GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber);
+        }
+
+        StatusMessage = "已刷新仓库状态";
+    }
+
+    [RelayCommand]
+    public async Task LoadLogAsync()
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        try
+        {
+            var list = await _git.GetLogAsync(RepoPath, 0, 200, LogSearchQuery);
+            Commits.Clear();
+            foreach (var commit in list)
+            {
+                Commits.Add(new CommitItemViewModel(commit));
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"加载提交历史失败: {ex.Message}";
+        }
+    }
+
+    public async Task RefreshWorkingTreeAsync()
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        var statusTask = _git.GetWorkingTreeStatusAsync(RepoPath);
+        var reviewKey = GetReviewTargetKey(new WorkingTreeTarget(false));
+        var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, reviewKey);
+        await Task.WhenAll(statusTask, statesTask);
+
+        var status = statusTask.Result;
+        var states = statesTask.Result;
+
+        CurrentBranch = status.CurrentBranch;
+        BranchAheadBehind = (status.Ahead, status.Behind) switch
+        {
+            (> 0, > 0) => $"↑{status.Ahead} ↓{status.Behind}",
+            (> 0, 0) => $"↑{status.Ahead}",
+            (0, > 0) => $"↓{status.Behind}",
+            _ => string.Empty
+        };
+
+        if (ActiveRepoTab is not null)
+        {
+            ActiveRepoTab.CurrentBranch = CurrentBranch;
+            ActiveRepoTab.BranchAheadBehind = BranchAheadBehind;
+        }
+
+        StagedFiles.Clear();
+        foreach (var f in status.Staged)
+        {
+            var reviewed = states.GetValueOrDefault(f.Path, false);
+            StagedFiles.Add(new FileChangeItemViewModel(f, UnstageFileCommand, null, reviewed, OnWorkingFileReviewedToggledAsync));
+        }
+
+        UnstagedFiles.Clear();
+        foreach (var f in status.Unstaged.Concat(status.Untracked))
+        {
+            var reviewed = states.GetValueOrDefault(f.Path, false);
+            UnstagedFiles.Add(new FileChangeItemViewModel(f, StageFileCommand, DiscardFileCommand, reviewed, OnWorkingFileReviewedToggledAsync));
+        }
+
+        UpdateWorkingTreeProgress();
+        OnPropertyChanged(nameof(StagedHeader));
+        OnPropertyChanged(nameof(UnstagedHeader));
+        OnPropertyChanged(nameof(CanCommit));
+    }
+
+    private Task RefreshWorkingTreeFromWatcherAsync()
+    {
+        return Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            try
+            {
+                await RefreshWorkingTreeAsync();
+            }
+            catch
+            {
+                // 忽略后台文件事件刷新瞬态错误
+            }
+        });
+    }
+
+    partial void OnCommitMessageChanged(string value) => OnPropertyChanged(nameof(CanCommit));
+    partial void OnIsAmendChanged(bool value) => OnPropertyChanged(nameof(CanCommit));
+
+    partial void OnSelectedCommitChanged(CommitItemViewModel? value)
+    {
+        if (value is not null && _activeCommitRangeTarget is null)
+        {
+            _ = LoadSelectedCommitFilesAsync(value.Model);
+        }
+    }
+
+    public async Task HandleCommitSelectionChangedAsync(IReadOnlyList<CommitItemViewModel> selected)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        if (selected.Count == 0)
+        {
+            _activeCommitRangeTarget = null;
+            SelectedCommit = null;
+            CommitFiles.Clear();
+            CommitFilesHeader = "本次提交变更文件";
+            CommitProgressText = string.Empty;
+            return;
+        }
+
+        if (selected.Count == 1)
+        {
+            _activeCommitRangeTarget = null;
+            SelectedCommit = selected[0];
+            CommitFilesHeader = "本次提交变更文件";
+            await LoadSelectedCommitFilesAsync(selected[0].Model);
+            return;
+        }
+
+        // 按 Commits 列表中下标从小到大（由新到旧）排序，构造连续范围 Diff
+        var ordered = selected
+            .Select(c => (Item: c, Index: Commits.IndexOf(c)))
+            .Where(x => x.Index >= 0)
+            .OrderBy(x => x.Index)
+            .Select(x => x.Item)
+            .ToList();
+
+        if (ordered.Count < 2)
+        {
+            return;
+        }
+
+        var newest = ordered[0];
+        var oldest = ordered[^1];
+        var baseSha = oldest.Model.Parents.Count > 0 ? oldest.Model.Parents[0] : GitService.EmptyTreeHash;
+        var rangeTarget = new CommitRangeTarget(baseSha, newest.Sha);
+        _activeCommitRangeTarget = rangeTarget;
+        SelectedCommit = newest;
+        CommitFilesHeader = $"区间聚合 ({ordered.Count} 个提交: {oldest.ShortSha}..{newest.ShortSha})";
+
+        await LoadCommitRangeFilesAsync(rangeTarget);
+    }
+
+    public ReviewTarget? GetCurrentHistoryTarget() =>
+        (ReviewTarget?)_activeCommitRangeTarget ??
+        (SelectedCommit is not null ? new SingleCommitTarget(SelectedCommit.Sha, SelectedCommit.Subject) : null);
+
+    private async Task LoadCommitRangeFilesAsync(CommitRangeTarget target)
+    {
+        try
+        {
+            var filesTask = _git.GetTargetFilesAsync(RepoPath, target);
+            var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, GetReviewTargetKey(target));
+            await Task.WhenAll(filesTask, statesTask);
+
+            var files = filesTask.Result;
+            var states = statesTask.Result;
+            CommitFiles.Clear();
+            foreach (var f in files)
+            {
+                var reviewed = states.GetValueOrDefault(f.Path, false);
+                CommitFiles.Add(new FileChangeItemViewModel(f, null, null, reviewed, OnCommitFileReviewedToggledAsync));
+            }
+
+            UpdateCommitProgress();
+            await ReloadTargetCommentsAsync(target);
+
+            if (CommitFiles.Count > 0)
+            {
+                await OpenFileAsync(target, CommitFiles[0].Model, CodeViewMode.Diff);
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"加载提交区间变更失败: {ex.Message}";
+        }
+    }
+
+    private async Task LoadSelectedCommitFilesAsync(GitCommit commit)
+    {
+        try
+        {
+            var target = new SingleCommitTarget(commit.Sha, commit.Subject);
+            var filesTask = _git.GetCommitFilesAsync(RepoPath, commit.Sha);
+            var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, GetReviewTargetKey(target));
+            await Task.WhenAll(filesTask, statesTask);
+
+            var files = filesTask.Result;
+            var states = statesTask.Result;
+            CommitFiles.Clear();
+            foreach (var f in files)
+            {
+                var reviewed = states.GetValueOrDefault(f.Path, false);
+                CommitFiles.Add(new FileChangeItemViewModel(f, null, null, reviewed, OnCommitFileReviewedToggledAsync));
+            }
+
+            UpdateCommitProgress();
+            await ReloadTargetCommentsAsync(target);
+
+            if (CommitFiles.Count > 0)
+            {
+                await OpenFileAsync(target, CommitFiles[0].Model, CodeViewMode.Diff);
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"读取提交文件失败: {ex.Message}";
+        }
+    }
+
+    public async Task OpenFileAsync(
+        ReviewTarget target,
+        FileChangeItem file,
+        CodeViewMode viewMode,
+        int lineNumber = 1,
+        DiffSide side = DiffSide.Right,
+        bool asPreview = false)
+    {
+        ResetBlameTrailState();
+
+        var existing = OpenTabs.FirstOrDefault(t =>
+            string.Equals(t.Target.TargetKey, target.TargetKey, StringComparison.Ordinal) &&
+            string.Equals(t.File.Path, file.Path, StringComparison.Ordinal));
+
+        if (existing is not null)
+        {
+            existing.File = file;
+            existing.ViewMode = viewMode;
+            existing.LineNumber = lineNumber;
+            existing.Side = side;
+            if (!asPreview)
+            {
+                existing.IsPreview = false;
+            }
+
+            ActiveTab = existing;
+            CurrentViewMode = viewMode;
+            PushNavigationIfAllowed(new NavigationLocation(target, file.Path, viewMode, lineNumber, side));
+            await LoadActiveTabContentAsync(lineNumber);
+            return;
+        }
+
+        CodeTabViewModel tab;
+        if (asPreview)
+        {
+            var previewTab = OpenTabs.FirstOrDefault(t => t.IsPreview);
+            if (previewTab is not null)
+            {
+                previewTab.Target = target;
+                previewTab.File = file;
+                previewTab.ViewMode = viewMode;
+                previewTab.LineNumber = lineNumber;
+                previewTab.Side = side;
+                tab = previewTab;
+            }
+            else
+            {
+                tab = new CodeTabViewModel(target, file, viewMode, lineNumber, side, isPreview: true);
+                OpenTabs.Add(tab);
+            }
+        }
+        else
+        {
+            tab = new CodeTabViewModel(target, file, viewMode, lineNumber, side, isPreview: false);
+            OpenTabs.Add(tab);
+        }
+
+        ActiveTab = tab;
+        CurrentViewMode = viewMode;
+        PushNavigationIfAllowed(new NavigationLocation(target, file.Path, viewMode, lineNumber, side));
+        await LoadActiveTabContentAsync(lineNumber);
+    }
+
+    public void PinTab(CodeTabViewModel tab) => tab.IsPreview = false;
+
+    [RelayCommand]
+    private async Task SelectTabAsync(CodeTabViewModel? tab)
+    {
+        if (tab is null)
+        {
+            return;
+        }
+
+        ActiveTab = tab;
+        CurrentViewMode = tab.ViewMode;
+        await LoadActiveTabContentAsync(tab.LineNumber);
+    }
+
+    [RelayCommand]
+    private async Task CloseTabAsync(CodeTabViewModel? tab)
+    {
+        var target = tab ?? ActiveTab;
+        if (target is null)
+        {
+            return;
+        }
+
+        var idx = OpenTabs.IndexOf(target);
+        OpenTabs.Remove(target);
+
+        if (ReferenceEquals(ActiveTab, target))
+        {
+            ActiveTab = OpenTabs.Count > 0 ? OpenTabs[Math.Clamp(idx - 1, 0, OpenTabs.Count - 1)] : null;
+            if (ActiveTab is not null)
+            {
+                CurrentViewMode = ActiveTab.ViewMode;
+                await LoadActiveTabContentAsync(ActiveTab.LineNumber);
+            }
+            else
+            {
+                OnPropertyChanged(nameof(HasActiveTab));
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task SwitchViewModeAsync(CodeViewMode mode)
+    {
+        if (ActiveTab is null)
+        {
+            CurrentViewMode = mode;
+            return;
+        }
+
+        var anchorLine = GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber;
+        if (anchorLine <= 0)
+        {
+            anchorLine = 1;
+        }
+
+        if (mode != CodeViewMode.Blame)
+        {
+            ResetBlameTrailState();
+        }
+
+        ActiveTab.ViewMode = mode;
+        ActiveTab.LineNumber = anchorLine;
+        CurrentViewMode = mode;
+
+        PushNavigationIfAllowed(new NavigationLocation(ActiveTab.Target, ActiveTab.File.Path, mode, anchorLine, ActiveTab.Side));
+        await LoadActiveTabContentAsync(anchorLine);
+    }
+
+    [RelayCommand]
+    private void SetViewSource()
+    {
+        if (ActiveTab is not null)
+        {
+            ActiveTab.Side = DiffSide.Right;
+        }
+
+        _ = SwitchViewModeAsync(CodeViewMode.Source);
+    }
+
+    [RelayCommand]
+    private async Task ToggleThemeAsync()
+    {
+        var isCurrentlyDark = Settings.Theme switch
+        {
+            AppThemeMode.Dark => true,
+            AppThemeMode.Light => false,
+            _ => Avalonia.Application.Current?.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark
+        };
+
+        var nextTheme = isCurrentlyDark ? AppThemeMode.Light : AppThemeMode.Dark;
+        var updated = Settings with { Theme = nextTheme };
+        await _storage.SaveSettingsAsync(updated);
+        ApplySettings(updated);
+        StatusMessage = nextTheme == AppThemeMode.Dark ? "已切换为暗色主题" : "已切换为亮色主题";
+    }
+
+    [RelayCommand]
+    private void SetViewDiff() => _ = SwitchViewModeAsync(CodeViewMode.Diff);
+
+    [RelayCommand]
+    private void SetViewBlame() => _ = SwitchViewModeAsync(CodeViewMode.Blame);
+
+    [RelayCommand]
+    private void ToggleDiffLayout()
+    {
+        DiffLayout = DiffLayout == DiffLayoutMode.Split ? DiffLayoutMode.Unified : DiffLayoutMode.Split;
+        UpdateDiffLayoutOnly?.Invoke(DiffLayout);
+    }
+
+    [RelayCommand]
+    private async Task ToggleWhitespaceAsync()
+    {
+        IgnoreWhitespace = !IgnoreWhitespace;
+        if (ActiveTab is not null && CurrentViewMode == CodeViewMode.Diff)
+        {
+            await LoadActiveTabContentAsync(GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber);
+        }
+    }
+
+    [RelayCommand]
+    private void JumpToNextHunk()
+    {
+        if (CurrentViewMode == CodeViewMode.Diff)
+        {
+            JumpToNextHunkAction?.Invoke();
+        }
+    }
+
+    [RelayCommand]
+    private void JumpToPrevHunk()
+    {
+        if (CurrentViewMode == CodeViewMode.Diff)
+        {
+            JumpToPrevHunkAction?.Invoke();
+        }
+    }
+
+    [RelayCommand]
+    private void JumpDiffToSource()
+    {
+        if (CurrentViewMode == CodeViewMode.Diff)
+        {
+            RequestJumpToSourceFromDiffAction?.Invoke();
+        }
+    }
+
+    public async Task JumpFromDiffToSourceAsync(int lineNumber, DiffSide side)
+    {
+        if (ActiveTab is null)
+        {
+            return;
+        }
+
+        // 先将当前 Diff 锚点压入历史，方便 Alt+← 退回
+        PushNavigationIfAllowed(new NavigationLocation(ActiveTab.Target, ActiveTab.File.Path, CodeViewMode.Diff, lineNumber, side));
+
+        ActiveTab.Side = side;
+        ActiveTab.LineNumber = lineNumber;
+        ActiveTab.ViewMode = CodeViewMode.Source;
+        CurrentViewMode = CodeViewMode.Source;
+
+        PushNavigationIfAllowed(new NavigationLocation(ActiveTab.Target, ActiveTab.File.Path, CodeViewMode.Source, lineNumber, side));
+        await LoadActiveTabContentAsync(lineNumber);
+    }
+
+    public async Task OpenCommitFromBlameAsync(BlameLine blameLine)
+    {
+        if (ActiveTab is null || blameLine.IsUncommitted)
+        {
+            return;
+        }
+
+        // 保留当前 Blame 行作为回退点
+        PushNavigationIfAllowed(new NavigationLocation(
+            ActiveTab.Target,
+            ActiveTab.File.Path,
+            CodeViewMode.Blame,
+            blameLine.LineNumber,
+            DiffSide.Right));
+
+        var commitTarget = new SingleCommitTarget(blameLine.CommitSha, blameLine.Summary);
+        var filePath = string.IsNullOrWhiteSpace(blameLine.OriginalFilePath) ? ActiveTab.File.Path : blameLine.OriginalFilePath;
+        var item = new FileChangeItem(filePath, null, FileChangeStatus.Modified, IsStaged: false);
+        await OpenFileAsync(commitTarget, item, CodeViewMode.Diff, blameLine.OriginalLineNumber, DiffSide.Right, asPreview: true);
+    }
+
+    [RelayCommand]
+    private async Task GoBackAsync()
+    {
+        var loc = _navHistory.GoBack();
+        if (loc is null)
+        {
+            return;
+        }
+
+        await NavigateToHistoryLocationAsync(loc);
+    }
+
+    [RelayCommand]
+    private async Task GoForwardAsync()
+    {
+        var loc = _navHistory.GoForward();
+        if (loc is null)
+        {
+            return;
+        }
+
+        await NavigateToHistoryLocationAsync(loc);
+    }
+
+    [RelayCommand]
+    private void FindInCurrentView()
+    {
+        if (CurrentViewMode == CodeViewMode.Source)
+        {
+            OpenFindInSourceAction?.Invoke();
+        }
+    }
+
+    private async Task NavigateToHistoryLocationAsync(NavigationLocation loc)
+    {
+        _suppressNavPush = true;
+        try
+        {
+            var file = new FileChangeItem(loc.FilePath, null, FileChangeStatus.Modified,
+                loc.Target is WorkingTreeTarget wt && wt.StagedOnly);
+            await OpenFileAsync(loc.Target, file, loc.ViewMode, loc.LineNumber, loc.Side, asPreview: false);
+        }
+        finally
+        {
+            _suppressNavPush = false;
+            UpdateNavFlags();
+        }
+    }
+
+    public async Task LoadActiveTabContentAsync(int? focusLine = null)
+    {
+        if (!HasRepo || ActiveTab is null)
+        {
+            OnPropertyChanged(nameof(HasActiveTab));
+            return;
+        }
+
+        OnPropertyChanged(nameof(HasActiveTab));
+        var tab = ActiveTab;
+        var line = focusLine ?? tab.LineNumber;
+
+        try
+        {
+            switch (tab.ViewMode)
+            {
+                case CodeViewMode.Diff:
+                {
+                    var diffTask = _git.GetFileDiffAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace);
+                    var oldPath = tab.File.OldPath ?? tab.File.Path;
+                    var oldTask = _git.GetFileContentAsync(RepoPath, tab.Target, oldPath, DiffSide.Left);
+                    var newTask = _git.GetFileContentAsync(RepoPath, tab.Target, tab.File.Path, DiffSide.Right);
+                    var commentsTask = _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(tab.Target), tab.File.Path);
+                    var submoduleTask = _git.GetSubmoduleDiffSummaryAsync(RepoPath, tab.Target, tab.File);
+                    await Task.WhenAll(diffTask, oldTask, newTask, commentsTask, submoduleTask);
+
+                    await ReloadTargetCommentsAsync(tab.Target);
+                    RenderDiff?.Invoke(
+                        diffTask.Result,
+                        oldTask.Result,
+                        newTask.Result,
+                        DiffLayout,
+                        tab.Target is WorkingTreeTarget,
+                        line,
+                        commentsTask.Result,
+                        submoduleTask.Result);
+                    break;
+                }
+
+                case CodeViewMode.Source:
+                {
+                    var pathToLoad = tab.Side == DiffSide.Left && !string.IsNullOrEmpty(tab.File.OldPath)
+                        ? tab.File.OldPath
+                        : tab.File.Path;
+                    var contentTask = _git.GetFileContentAsync(RepoPath, tab.Target, pathToLoad, tab.Side);
+                    var diffTask = _git.GetFileDiffAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace);
+                    await Task.WhenAll(contentTask, diffTask);
+
+                    RenderSource?.Invoke(pathToLoad, contentTask.Result, diffTask.Result, line);
+                    break;
+                }
+
+                case CodeViewMode.Blame:
+                {
+                    var revision = _overrideBlameRevision ?? ResolveDefaultBlameRevision(tab.Target);
+                    var blamePath = _overrideBlameFilePath ?? tab.File.Path;
+                    var blame = await _git.GetBlameAsync(RepoPath, revision, blamePath);
+                    RenderBlame?.Invoke(blame, line);
+                    UpdateBlameTrailUI?.Invoke(_blameTrail, revision, blamePath);
+                    break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"加载视图失败: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task StageFileAsync(FileChangeItemViewModel? item)
+    {
+        if (item is null || !HasRepo) return;
+        await RunGitMutationAsync(
+            () => _git.StageFileAsync(RepoPath, item.Model),
+            $"已暂存 {item.DisplayName}");
+    }
+
+    [RelayCommand]
+    private async Task UnstageFileAsync(FileChangeItemViewModel? item)
+    {
+        if (item is null || !HasRepo) return;
+        await RunGitMutationAsync(
+            () => _git.UnstageFileAsync(RepoPath, item.Path),
+            $"已取消暂存 {item.DisplayName}");
+    }
+
+    [RelayCommand]
+    private async Task DiscardFileAsync(FileChangeItemViewModel? item)
+    {
+        if (item is null || !HasRepo) return;
+        if (ConfirmActionAsync is not null)
+        {
+            var msg = item.Model.Status == FileChangeStatus.Untracked
+                ? $"确定要永久删除未跟踪文件「{item.Path}」吗？此操作无法撤销。"
+                : $"确定要丢弃「{item.Path}」工作区中的全部未暂存修改吗？此操作无法撤销。";
+            if (!await ConfirmActionAsync("确认丢弃更改", msg))
+            {
+                return;
+            }
+        }
+
+        await RunGitMutationAsync(
+            () => _git.DiscardFileAsync(RepoPath, item.Model),
+            $"已丢弃 {item.DisplayName} 更改");
+    }
+
+    public async Task HandleStageHunkAsync(DiffHunk hunk)
+    {
+        if (ActiveTab is null || !HasRepo) return;
+        var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
+        await RunGitMutationAsync(
+            () => _git.StageHunkAsync(RepoPath, diff, hunk),
+            "已暂存选定 Hunk");
+    }
+
+    public async Task HandleUnstageHunkAsync(DiffHunk hunk)
+    {
+        if (ActiveTab is null || !HasRepo) return;
+        var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
+        await RunGitMutationAsync(
+            () => _git.UnstageHunkAsync(RepoPath, diff, hunk),
+            "已取消暂存选定 Hunk");
+    }
+
+    public async Task HandleDiscardHunkAsync(DiffHunk hunk)
+    {
+        if (ActiveTab is null || !HasRepo) return;
+        if (ConfirmActionAsync is not null)
+        {
+            if (!await ConfirmActionAsync("确认丢弃 Hunk", "确定要丢弃此变更块的工作区修改吗？此操作无法撤销。"))
+            {
+                return;
+            }
+        }
+
+        var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
+        await RunGitMutationAsync(
+            () => _git.DiscardHunkAsync(RepoPath, diff, hunk),
+            "已丢弃选定 Hunk 更改");
+    }
+
+    [RelayCommand]
+    private async Task CommitAsync()
+    {
+        if (!CanCommit)
+        {
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            await _git.CommitAsync(RepoPath, CommitMessage, IsAmend);
+            CommitMessage = string.Empty;
+            IsAmend = false;
+            await RefreshWorkingTreeAsync();
+            await LoadLogAsync();
+            await ReloadTargetCommentsAsync(new WorkingTreeTarget(false));
+
+            var repo = RepoPath;
+            _symbols.InvalidateWorkingTree(repo);
+            _ = Task.Run(() => _symbols.EnsureIndexedAsync(repo, new WorkingTreeTarget(false)));
+            if (ActiveTab is { Target: WorkingTreeTarget })
+            {
+                await LoadActiveTabContentAsync();
+            }
+
+            StatusMessage = "Commit 提交成功";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"提交失败: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task RunGitMutationAsync(Func<Task> action, string successMessage)
+    {
+        try
+        {
+            IsBusy = true;
+            await action();
+            await RefreshWorkingTreeAsync();
+            if (ActiveTab is { Target: WorkingTreeTarget })
+            {
+                await LoadActiveTabContentAsync();
+            }
+
+            StatusMessage = successMessage;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"操作失败: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void PushNavigationIfAllowed(NavigationLocation loc)
+    {
+        if (_suppressNavPush)
+        {
+            return;
+        }
+
+        _navHistory.Push(loc);
+        UpdateNavFlags();
+    }
+
+    private void UpdateNavFlags()
+    {
+        OnPropertyChanged(nameof(CanGoBack));
+        OnPropertyChanged(nameof(CanGoForward));
+    }
+
+    partial void OnCurrentViewModeChanged(CodeViewMode value)
+    {
+        OnPropertyChanged(nameof(IsSourceView));
+        OnPropertyChanged(nameof(IsDiffView));
+        OnPropertyChanged(nameof(IsBlameView));
+    }
+
+    partial void OnDiffLayoutChanged(DiffLayoutMode value)
+    {
+        OnPropertyChanged(nameof(IsSplitLayout));
+    }
+
+    partial void OnActiveTabChanged(CodeTabViewModel? oldValue, CodeTabViewModel? newValue)
+    {
+        if (oldValue is not null)
+        {
+            oldValue.IsActive = false;
+        }
+
+        if (newValue is not null)
+        {
+            newValue.IsActive = true;
+        }
+
+        OnPropertyChanged(nameof(HasActiveTab));
+    }
+
+    partial void OnModeChanged(SidebarMode value)
+    {
+        OnPropertyChanged(nameof(IsWorkingTreeMode));
+        OnPropertyChanged(nameof(IsHistoryLogMode));
+        OnPropertyChanged(nameof(IsBranchCompareMode));
+        OnPropertyChanged(nameof(IsStashMode));
+        if (HasRepo)
+        {
+            if (value == SidebarMode.BranchCompare && AllBranches.Count == 0)
+            {
+                _ = LoadBranchesAsync();
+            }
+            else if (value == SidebarMode.Stash)
+            {
+                _ = LoadStashesAsync();
+            }
+
+            _ = ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleCommentsDrawer() => IsCommentsDrawerVisible = !IsCommentsDrawerVisible;
+
+    [RelayCommand]
+    private Task OpenQuickOpenAsync() => OpenQuickOpenWithQueryAsync(string.Empty);
+
+    public async Task OpenQuickOpenWithQueryAsync(string initialQuery)
+    {
+        if (!HasRepo || ShowQuickOpenAction is null)
+        {
+            return;
+        }
+
+        var target = GetCurrentReviewTarget();
+        var rev = ResolveDefaultBlameRevision(target);
+        var files = await _git.ListRepositoryFilesAsync(RepoPath, rev);
+        ShowQuickOpenAction(
+            files,
+            q => _symbols.SearchSymbolsAsync(RepoPath, target, q),
+            q => _git.SearchTextAsync(RepoPath, q, rev),
+            initialQuery);
+    }
+
+    [RelayCommand]
+    private async Task GoToDefinitionAsync()
+    {
+        if (!HasRepo || ActiveTab is null)
+        {
+            return;
+        }
+
+        if (CurrentViewMode == CodeViewMode.Source && GetSourceCaretSymbolAction?.Invoke() is { } sym)
+        {
+            await NavigateToDefinitionAsync(sym.Line, sym.Column, sym.SymbolName, ActiveTab.Target);
+        }
+        else if (CurrentViewMode == CodeViewMode.Diff && GetDiffFocusedSymbolAction?.Invoke() is { } diffSym)
+        {
+            await NavigateToDefinitionAsync(diffSym.Line, diffSym.Column, diffSym.SymbolName, ActiveTab.Target);
+        }
+        else
+        {
+            StatusMessage = "提示：在代码中按 Ctrl+Click（或在源码/Diff选中符号按 F12）跳转定义";
+        }
+    }
+
+    public async Task NavigateToDefinitionAsync(int lineNumber, int column, string symbolName, ReviewTarget target)
+    {
+        if (!HasRepo || ActiveTab is null || string.IsNullOrWhiteSpace(symbolName))
+        {
+            return;
+        }
+
+        StatusMessage = $"正在解析符号「{symbolName}」...";
+        var matches = await _symbols.FindDefinitionsAsync(
+            RepoPath,
+            target,
+            ActiveTab.File.Path,
+            lineNumber,
+            column,
+            symbolName);
+        OnPropertyChanged(nameof(SymbolEngineLabel));
+
+        if (matches.Count == 0)
+        {
+            StatusMessage = $"未找到符号「{symbolName}」的定义";
+            return;
+        }
+
+        if (matches.Count == 1)
+        {
+            await JumpToSymbolLocationAsync(matches[0]);
+            StatusMessage = $"已跳转至 {matches[0].FilePath}:{matches[0].LineNumber}";
+            return;
+        }
+
+        StatusMessage = $"找到 {matches.Count} 处「{symbolName}」定义";
+        ShowSymbolCandidatesAction?.Invoke(symbolName, matches);
+    }
+
+    public async Task JumpToSymbolLocationAsync(SymbolLocation loc)
+    {
+        if (ActiveTab is null)
+        {
+            return;
+        }
+
+        var currentLine = GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber;
+        PushNavigationIfAllowed(new NavigationLocation(ActiveTab.Target, ActiveTab.File.Path, ActiveTab.ViewMode, currentLine, ActiveTab.Side));
+
+        var fileItem = new FileChangeItem(loc.FilePath, null, FileChangeStatus.Modified,
+            ActiveTab.Target is WorkingTreeTarget wt && wt.StagedOnly);
+        await OpenFileAsync(ActiveTab.Target, fileItem, CodeViewMode.Source, loc.LineNumber, DiffSide.Right, asPreview: true);
+    }
+
+    public async Task OpenQuickOpenSelectionAsync(string filePath, int lineNumber)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        if (ActiveTab is not null)
+        {
+            var currentLine = GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber;
+            PushNavigationIfAllowed(new NavigationLocation(
+                ActiveTab.Target,
+                ActiveTab.File.Path,
+                ActiveTab.ViewMode,
+                currentLine,
+                ActiveTab.Side));
+        }
+
+        var target = ActiveTab?.Target ?? GetCurrentReviewTarget();
+        var item = new FileChangeItem(filePath, null, FileChangeStatus.Modified,
+            target is WorkingTreeTarget wt && wt.StagedOnly);
+        await OpenFileAsync(target, item, CodeViewMode.Source, lineNumber, DiffSide.Right, asPreview: true);
+    }
+
+    [RelayCommand]
+    private async Task AddReviewCommentOnCurrentViewAsync()
+    {
+        if (!HasRepo || ActiveTab is null)
+        {
+            return;
+        }
+
+        if (CurrentViewMode == CodeViewMode.Source && GetSourceSelectedRangeAction is not null)
+        {
+            var (start, end) = GetSourceSelectedRangeAction();
+            await AddCommentAsync(start, end, ActiveTab.Side);
+        }
+        else if (GetDiffAnchorAction is not null)
+        {
+            var (line, side) = GetDiffAnchorAction();
+            await AddCommentAsync(line, line, side);
+        }
+    }
+
+    public async Task AddCommentAsync(int startLine, int endLine, DiffSide side)
+    {
+        if (!HasRepo || ActiveTab is null || OpenCommentDialogAsync is null)
+        {
+            return;
+        }
+
+        var draft = await OpenCommentDialogAsync(
+            ActiveTab.File.Path,
+            side,
+            startLine,
+            endLine,
+            ReviewSeverity.Suggestion,
+            string.Empty);
+        if (draft is null)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var comment = new ReviewComment(
+            Id: Guid.NewGuid().ToString("N"),
+            RepoPath: RepoPath,
+            TargetKey: GetReviewTargetKey(ActiveTab.Target),
+            FilePath: ActiveTab.File.Path,
+            StartLine: draft.StartLine,
+            EndLine: draft.EndLine,
+            Side: side,
+            Severity: draft.Severity,
+            Body: draft.Body,
+            CreatedUtc: now,
+            UpdatedUtc: now);
+
+        await _storage.UpsertReviewCommentAsync(comment);
+        await ReloadTargetCommentsAsync(ActiveTab.Target);
+        if (CurrentViewMode == CodeViewMode.Diff)
+        {
+            await LoadActiveTabContentAsync(draft.EndLine);
+        }
+
+        StatusMessage = "已保存行内 Review 批注";
+    }
+
+    public async Task EditCommentAsync(ReviewComment comment)
+    {
+        if (!HasRepo || OpenCommentDialogAsync is null)
+        {
+            return;
+        }
+
+        var draft = await OpenCommentDialogAsync(
+            comment.FilePath,
+            comment.Side,
+            comment.StartLine,
+            comment.EndLine,
+            comment.Severity,
+            comment.Body);
+        if (draft is null)
+        {
+            return;
+        }
+
+        var updated = comment with
+        {
+            StartLine = draft.StartLine,
+            EndLine = draft.EndLine,
+            Severity = draft.Severity,
+            Body = draft.Body,
+            UpdatedUtc = DateTimeOffset.UtcNow
+        };
+
+        await _storage.UpsertReviewCommentAsync(updated);
+        await ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+        if (ActiveTab is not null && CurrentViewMode == CodeViewMode.Diff)
+        {
+            await LoadActiveTabContentAsync(updated.EndLine);
+        }
+
+        StatusMessage = "已更新 Review 批注";
+    }
+
+    public async Task DeleteCommentAsync(ReviewComment comment)
+    {
+        await _storage.DeleteReviewCommentAsync(comment.Id);
+        await ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+        if (ActiveTab is not null && CurrentViewMode == CodeViewMode.Diff)
+        {
+            await LoadActiveTabContentAsync();
+        }
+
+        StatusMessage = "已删除 Review 批注";
+    }
+
+    public async Task JumpToCommentAsync(ReviewComment comment)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        var target = GetCurrentReviewTarget();
+        var changedItem = StagedFiles.Concat(UnstagedFiles).Concat(CommitFiles).Concat(CompareFiles).Concat(StashFiles)
+            .FirstOrDefault(f => string.Equals(f.Path, comment.FilePath, StringComparison.Ordinal))?.Model
+            ?? new FileChangeItem(comment.FilePath, null, FileChangeStatus.Modified, false);
+
+        await OpenFileAsync(target, changedItem, CodeViewMode.Diff, comment.StartLine, comment.Side);
+    }
+
+    [RelayCommand]
+    private Task ExportMarkdownCopyAsync() => ExportReviewAsync(isAiPrompt: false, saveToFile: false);
+
+    [RelayCommand]
+    private Task ExportMarkdownSaveAsync() => ExportReviewAsync(isAiPrompt: false, saveToFile: true);
+
+    [RelayCommand]
+    private Task ExportAiPromptCopyAsync() => ExportReviewAsync(isAiPrompt: true, saveToFile: false);
+
+    [RelayCommand]
+    private Task ExportAiPromptSaveAsync() => ExportReviewAsync(isAiPrompt: true, saveToFile: true);
+
+    private async Task ExportReviewAsync(bool isAiPrompt, bool saveToFile)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        var target = GetCurrentReviewTarget();
+        var comments = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target));
+        if (comments.Count == 0)
+        {
+            StatusMessage = "当前审查范围暂无批注可导出";
+            return;
+        }
+
+        // 预加载所有涉及批注的文件片段，保证导出正文完整携带上下文
+        var fileLinesCache = new Dictionary<(string Path, DiffSide Side), string[]>();
+        foreach (var c in comments)
+        {
+            var key = (c.FilePath, c.Side);
+            if (!fileLinesCache.ContainsKey(key))
+            {
+                var content = await _git.GetFileContentAsync(RepoPath, target, c.FilePath, c.Side);
+                fileLinesCache[key] = content.Replace("\r\n", "\n").Split('\n');
+            }
+        }
+
+        string? ResolveSnippet(ReviewComment c)
+        {
+            if (!fileLinesCache.TryGetValue((c.FilePath, c.Side), out var lines) || lines.Length == 0)
+            {
+                return null;
+            }
+
+            var start = Math.Clamp(c.StartLine, 1, lines.Length);
+            var end = Math.Clamp(c.EndLine, start, lines.Length);
+            return string.Join('\n', lines[(start - 1)..end]);
+        }
+
+        var branch = string.IsNullOrWhiteSpace(CurrentBranch) ? "HEAD" : CurrentBranch;
+        var output = isAiPrompt
+            ? ReviewExporter.ExportAiFixPrompt(RepoDisplayName, branch, target, comments, ResolveSnippet)
+            : ReviewExporter.ExportMarkdown(RepoDisplayName, target, comments, ResolveSnippet);
+
+        if (saveToFile)
+        {
+            if (SaveMarkdownFileAsync is null)
+            {
+                return;
+            }
+
+            var fileName = isAiPrompt
+                ? $"{RepoDisplayName}-ai-fix-prompt.md"
+                : $"{RepoDisplayName}-review-report.md";
+            var saved = await SaveMarkdownFileAsync(fileName, output);
+            StatusMessage = saved ? $"已导出至 {fileName}" : "已取消导出";
+        }
+        else if (CopyToClipboardAsync is not null)
+        {
+            await CopyToClipboardAsync(output);
+            StatusMessage = isAiPrompt ? "已复制 AI 修复 Prompt 到剪贴板" : "已复制 Markdown 报告到剪贴板";
+        }
+    }
+
+    private ReviewTarget GetCurrentReviewTarget()
+    {
+        if (Mode == SidebarMode.HistoryLog)
+        {
+            return GetCurrentHistoryTarget() ?? new WorkingTreeTarget(false);
+        }
+
+        if (Mode == SidebarMode.BranchCompare && CompareBaseBranch is not null && CompareTargetBranch is not null)
+        {
+            return new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot);
+        }
+
+        if (Mode == SidebarMode.Stash && SelectedStash is not null)
+        {
+            return new StashTarget(SelectedStash.RefName, SelectedStash.Message);
+        }
+
+        return new WorkingTreeTarget(false);
+    }
+
+    private static string GetReviewTargetKey(ReviewTarget target) =>
+        target is WorkingTreeTarget ? "working-tree" : target.TargetKey;
+
+    private async Task ReloadTargetCommentsAsync(ReviewTarget target)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        var items = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target));
+        TargetComments.Clear();
+        foreach (var item in items)
+        {
+            TargetComments.Add(new ReviewCommentItemViewModel(item));
+        }
+
+        OnPropertyChanged(nameof(CommentsHeader));
+    }
+
+    private async Task OnWorkingFileReviewedToggledAsync(FileChangeItemViewModel item, bool isReviewed)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        await _storage.SetFileReviewedAsync(RepoPath, GetReviewTargetKey(new WorkingTreeTarget(false)), item.Path, isReviewed);
+        // 同步另一组列表（若同一文件同时在 Staged 和 Unstaged 出现）
+        foreach (var peer in StagedFiles.Concat(UnstagedFiles))
+        {
+            if (!ReferenceEquals(peer, item) && string.Equals(peer.Path, item.Path, StringComparison.Ordinal))
+            {
+                peer.SetReviewedSilently(isReviewed);
+            }
+        }
+
+        UpdateWorkingTreeProgress();
+    }
+
+    private async Task OnCommitFileReviewedToggledAsync(FileChangeItemViewModel item, bool isReviewed)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        var target = GetCurrentHistoryTarget();
+        if (target is null)
+        {
+            return;
+        }
+
+        await _storage.SetFileReviewedAsync(RepoPath, GetReviewTargetKey(target), item.Path, isReviewed);
+        UpdateCommitProgress();
+    }
+
+    private void UpdateWorkingTreeProgress()
+    {
+        var distinct = StagedFiles.Concat(UnstagedFiles)
+            .GroupBy(f => f.Path, StringComparer.Ordinal)
+            .Select(g => g.Any(x => x.IsReviewed))
+            .ToList();
+        WorkingTreeProgressText = distinct.Count == 0
+            ? string.Empty
+            : $"已审查 {distinct.Count(x => x)} / {distinct.Count}";
+    }
+
+    private void UpdateCommitProgress()
+    {
+        if (CommitFiles.Count == 0)
+        {
+            CommitProgressText = string.Empty;
+            return;
+        }
+
+        CommitProgressText = $"已审查 {CommitFiles.Count(f => f.IsReviewed)} / {CommitFiles.Count}";
+    }
+
+    public void Dispose()
+    {
+        _watcher.Dispose();
+    }
+
+    // ==================== M3 新增逻辑：多仓库标签页 / 分支对比 / Stash / Blame追溯 / 子模块 ====================
+
+    [RelayCommand]
+    public async Task SelectRepoTabAsync(RepoTabViewModel? tab)
+    {
+        if (tab is null || ReferenceEquals(tab, ActiveRepoTab))
+        {
+            return;
+        }
+
+        SaveActiveRepoState();
+        SetActiveRepoTabInternal(tab);
+        await RestoreRepoTabAsync(tab);
+    }
+
+    [RelayCommand]
+    public async Task CloseRepoTabAsync(RepoTabViewModel? tab)
+    {
+        var target = tab ?? ActiveRepoTab;
+        if (target is null)
+        {
+            return;
+        }
+
+        var idx = RepoTabs.IndexOf(target);
+        RepoTabs.Remove(target);
+        OnPropertyChanged(nameof(HasRepoTabs));
+
+        if (!ReferenceEquals(ActiveRepoTab, target))
+        {
+            return;
+        }
+
+        if (RepoTabs.Count > 0)
+        {
+            var next = RepoTabs[Math.Clamp(idx - 1, 0, RepoTabs.Count - 1)];
+            SetActiveRepoTabInternal(next);
+            await RestoreRepoTabAsync(next);
+            return;
+        }
+
+        SetActiveRepoTabInternal(null);
+        HasRepo = false;
+        RepoPath = string.Empty;
+        RepoDisplayName = "VonSense";
+        CurrentBranch = string.Empty;
+        BranchAheadBehind = string.Empty;
+        OpenTabs.Clear();
+        ActiveTab = null;
+        StagedFiles.Clear();
+        UnstagedFiles.Clear();
+        Commits.Clear();
+        CommitFiles.Clear();
+        CompareFiles.Clear();
+        Stashes.Clear();
+        StashFiles.Clear();
+        LocalBranches.Clear();
+        AllBranches.Clear();
+        TargetComments.Clear();
+        _activeCommitRangeTarget = null;
+        ResetBlameTrailState();
+        _watcher.Watch(string.Empty);
+        StatusMessage = "就绪";
+    }
+
+    private void SetActiveRepoTabInternal(RepoTabViewModel? tab)
+    {
+        if (ActiveRepoTab is not null)
+        {
+            ActiveRepoTab.IsActive = false;
+        }
+
+        ActiveRepoTab = tab;
+        if (tab is not null)
+        {
+            tab.IsActive = true;
+        }
+    }
+
+    private void SaveActiveRepoState()
+    {
+        if (ActiveRepoTab is null || !HasRepo)
+        {
+            return;
+        }
+
+        ActiveRepoTab.CurrentBranch = CurrentBranch;
+        ActiveRepoTab.BranchAheadBehind = BranchAheadBehind;
+        ActiveRepoTab.Mode = Mode;
+        ActiveRepoTab.OpenTabs = OpenTabs.ToList();
+        ActiveRepoTab.ActiveTab = ActiveTab;
+        ActiveRepoTab.CurrentViewMode = CurrentViewMode;
+        ActiveRepoTab.LogSearchQuery = LogSearchQuery;
+        ActiveRepoTab.CompareBaseRef = CompareBaseBranch?.Name;
+        ActiveRepoTab.CompareTargetRef = CompareTargetBranch?.Name;
+        ActiveRepoTab.CompareThreeDot = CompareThreeDot;
+        ActiveRepoTab.BlameTrail.Clear();
+        ActiveRepoTab.BlameTrail.AddRange(_blameTrail);
+        ActiveRepoTab.OverrideBlameRevision = _overrideBlameRevision;
+        ActiveRepoTab.OverrideBlameFilePath = _overrideBlameFilePath;
+    }
+
+    private async Task RestoreRepoTabAsync(RepoTabViewModel tab)
+    {
+        try
+        {
+            IsBusy = true;
+            RepoPath = tab.RepoPath;
+            RepoDisplayName = tab.DisplayName;
+            HasRepo = true;
+            _navHistory = tab.NavHistory;
+            UpdateNavFlags();
+
+            OpenTabs.Clear();
+            foreach (var codeTab in tab.OpenTabs)
+            {
+                OpenTabs.Add(codeTab);
+            }
+
+            ActiveTab = tab.ActiveTab;
+            CurrentViewMode = tab.CurrentViewMode;
+            LogSearchQuery = tab.LogSearchQuery;
+            CompareThreeDot = tab.CompareThreeDot;
+            _blameTrail = [.. tab.BlameTrail];
+            _overrideBlameRevision = tab.OverrideBlameRevision;
+            _overrideBlameFilePath = tab.OverrideBlameFilePath;
+            _activeCommitRangeTarget = null;
+            Mode = tab.Mode;
+
+            _watcher.Watch(tab.RepoPath);
+            await RefreshWorkingTreeAsync();
+            await LoadBranchesAsync(tab.CompareBaseRef, tab.CompareTargetRef);
+            await LoadLogAsync();
+            await LoadStashesAsync();
+
+            if (ActiveTab is not null)
+            {
+                await LoadActiveTabContentAsync(ActiveTab.LineNumber);
+            }
+            else
+            {
+                RenderDiff?.Invoke(null, string.Empty, string.Empty, DiffLayout, true, null, [], null);
+            }
+
+            StatusMessage = $"已切换至仓库 {RepoDisplayName}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task LoadBranchesAsync(string? preferBase = null, string? preferTarget = null)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        try
+        {
+            var list = await _git.GetBranchesAsync(RepoPath);
+            LocalBranches.Clear();
+            AllBranches.Clear();
+            foreach (var b in list)
+            {
+                AllBranches.Add(b);
+                if (!b.IsRemote)
+                {
+                    LocalBranches.Add(b);
+                }
+            }
+
+            CompareTargetBranch = (!string.IsNullOrEmpty(preferTarget)
+                ? AllBranches.FirstOrDefault(b => string.Equals(b.Name, preferTarget, StringComparison.Ordinal))
+                : null)
+                ?? LocalBranches.FirstOrDefault(b => b.IsCurrent)
+                ?? AllBranches.FirstOrDefault();
+
+            CompareBaseBranch = (!string.IsNullOrEmpty(preferBase)
+                ? AllBranches.FirstOrDefault(b => string.Equals(b.Name, preferBase, StringComparison.Ordinal))
+                : null)
+                ?? AllBranches.FirstOrDefault(b => !b.IsCurrent &&
+                    (string.Equals(b.Name, "main", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(b.Name, "master", StringComparison.OrdinalIgnoreCase)))
+                ?? AllBranches.FirstOrDefault(b => !ReferenceEquals(b, CompareTargetBranch))
+                ?? AllBranches.FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"读取分支列表失败: {ex.Message}";
+        }
+    }
+
+    public async Task SwitchBranchAsync(GitBranch branch)
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            await _git.SwitchBranchAsync(RepoPath, branch.Name);
+            _symbols.InvalidateWorkingTree(RepoPath);
+            await RefreshWorkingTreeAsync();
+            await LoadBranchesAsync();
+            await LoadLogAsync();
+            if (ActiveRepoTab is not null)
+            {
+                ActiveRepoTab.CurrentBranch = CurrentBranch;
+                ActiveRepoTab.BranchAheadBehind = BranchAheadBehind;
+            }
+
+            if (ActiveTab is { Target: WorkingTreeTarget })
+            {
+                await LoadActiveTabContentAsync();
+            }
+
+            StatusMessage = $"已切换至分支 {branch.Name}";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"切换分支失败: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task RunBranchCompareAsync()
+    {
+        if (!HasRepo || CompareBaseBranch is null || CompareTargetBranch is null)
+        {
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            var target = new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot);
+            var filesTask = _git.GetTargetFilesAsync(RepoPath, target);
+            var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, GetReviewTargetKey(target));
+            await Task.WhenAll(filesTask, statesTask);
+
+            var files = filesTask.Result;
+            var states = statesTask.Result;
+            CompareFiles.Clear();
+            foreach (var f in files)
+            {
+                var reviewed = states.GetValueOrDefault(f.Path, false);
+                CompareFiles.Add(new FileChangeItemViewModel(f, null, null, reviewed, OnCompareFileReviewedToggledAsync));
+            }
+
+            UpdateCompareProgress();
+            await ReloadTargetCommentsAsync(target);
+
+            if (CompareFiles.Count > 0)
+            {
+                await OpenFileAsync(target, CompareFiles[0].Model, CodeViewMode.Diff);
+                StatusMessage = $"已对比 {target.DisplayTitle}（{CompareFiles.Count} 个变更文件）";
+            }
+            else
+            {
+                StatusMessage = $"{target.DisplayTitle} 无文件差异";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"分支对比失败: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task OnCompareFileReviewedToggledAsync(FileChangeItemViewModel item, bool isReviewed)
+    {
+        if (!HasRepo || CompareBaseBranch is null || CompareTargetBranch is null)
+        {
+            return;
+        }
+
+        var target = new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot);
+        await _storage.SetFileReviewedAsync(RepoPath, GetReviewTargetKey(target), item.Path, isReviewed);
+        UpdateCompareProgress();
+    }
+
+    private void UpdateCompareProgress()
+    {
+        CompareProgressText = CompareFiles.Count == 0
+            ? string.Empty
+            : $"已审查 {CompareFiles.Count(f => f.IsReviewed)} / {CompareFiles.Count}";
+    }
+
+    public async Task LoadStashesAsync()
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        try
+        {
+            var items = await _git.GetStashesAsync(RepoPath);
+            Stashes.Clear();
+            foreach (var s in items)
+            {
+                Stashes.Add(new StashItemViewModel(s, ApplyStashCommand, PopStashCommand, DropStashCommand));
+            }
+
+            if (Stashes.Count == 0)
+            {
+                SelectedStash = null;
+                StashFiles.Clear();
+                StashProgressText = string.Empty;
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"加载 Stash 列表失败: {ex.Message}";
+        }
+    }
+
+    partial void OnSelectedStashChanged(StashItemViewModel? value)
+    {
+        if (value is not null)
+        {
+            _ = LoadSelectedStashFilesAsync(value.Model);
+        }
+        else
+        {
+            StashFiles.Clear();
+            StashProgressText = string.Empty;
+        }
+    }
+
+    private async Task LoadSelectedStashFilesAsync(GitStash stash)
+    {
+        try
+        {
+            var target = new StashTarget(stash.RefName, stash.Message);
+            var filesTask = _git.GetTargetFilesAsync(RepoPath, target);
+            var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, GetReviewTargetKey(target));
+            await Task.WhenAll(filesTask, statesTask);
+
+            var files = filesTask.Result;
+            var states = statesTask.Result;
+            StashFiles.Clear();
+            foreach (var f in files)
+            {
+                var reviewed = states.GetValueOrDefault(f.Path, false);
+                StashFiles.Add(new FileChangeItemViewModel(f, null, null, reviewed, OnStashFileReviewedToggledAsync));
+            }
+
+            UpdateStashProgress();
+            await ReloadTargetCommentsAsync(target);
+
+            if (StashFiles.Count > 0)
+            {
+                await OpenFileAsync(target, StashFiles[0].Model, CodeViewMode.Diff);
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"读取 {stash.RefName} 文件失败: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task CreateStashAsync()
+    {
+        if (!HasRepo)
+        {
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            await _git.CreateStashAsync(RepoPath, NewStashMessage, StashIncludeUntracked);
+            NewStashMessage = string.Empty;
+            await RefreshWorkingTreeAsync();
+            await LoadStashesAsync();
+            StatusMessage = "已保存工作区更改至 Stash";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"保存 Stash 失败: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyStashAsync(StashItemViewModel? stash)
+    {
+        if (stash is null || !HasRepo) return;
+        await RunGitMutationAsync(
+            () => _git.ApplyStashAsync(RepoPath, stash.RefName),
+            $"已应用 {stash.RefName}");
+        await LoadStashesAsync();
+    }
+
+    [RelayCommand]
+    private async Task PopStashAsync(StashItemViewModel? stash)
+    {
+        if (stash is null || !HasRepo) return;
+        await RunGitMutationAsync(
+            () => _git.PopStashAsync(RepoPath, stash.RefName),
+            $"已弹出并应用 {stash.RefName}");
+        await LoadStashesAsync();
+    }
+
+    [RelayCommand]
+    private async Task DropStashAsync(StashItemViewModel? stash)
+    {
+        if (stash is null || !HasRepo) return;
+        if (ConfirmActionAsync is not null &&
+            !await ConfirmActionAsync("确认删除 Stash", $"确定要永久删除「{stash.RefName}: {stash.Message}」吗？此操作无法撤销。"))
+        {
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            await _git.DropStashAsync(RepoPath, stash.RefName);
+            await LoadStashesAsync();
+            StatusMessage = $"已删除 {stash.RefName}";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"删除 {stash.RefName} 失败: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task OnStashFileReviewedToggledAsync(FileChangeItemViewModel item, bool isReviewed)
+    {
+        if (!HasRepo || SelectedStash is null)
+        {
+            return;
+        }
+
+        var target = new StashTarget(SelectedStash.RefName, SelectedStash.Message);
+        await _storage.SetFileReviewedAsync(RepoPath, GetReviewTargetKey(target), item.Path, isReviewed);
+        UpdateStashProgress();
+    }
+
+    private void UpdateStashProgress()
+    {
+        StashProgressText = StashFiles.Count == 0
+            ? string.Empty
+            : $"已审查 {StashFiles.Count(f => f.IsReviewed)} / {StashFiles.Count}";
+    }
+
+    public async Task ReblameParentAsync(BlameLine blameLine)
+    {
+        if (!HasRepo || ActiveTab is null)
+        {
+            return;
+        }
+
+        if (blameLine.IsUncommitted)
+        {
+            StatusMessage = "工作区未提交行尚无历史父版本";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(blameLine.PreviousCommitSha))
+        {
+            StatusMessage = $"提交 {blameLine.ShortSha} 已是引入该行的最早版本，无更早父提交";
+            return;
+        }
+
+        var currentRev = _overrideBlameRevision ?? ResolveDefaultBlameRevision(ActiveTab.Target) ?? string.Empty;
+        var currentFile = _overrideBlameFilePath ?? ActiveTab.File.Path;
+        var label = string.IsNullOrWhiteSpace(currentRev)
+            ? "工作区"
+            : (currentRev.Length > 7 ? currentRev[..7] : currentRev);
+
+        _blameTrail.Add(new BlameTrailEntry(currentRev, currentFile, blameLine.LineNumber, label));
+        _overrideBlameRevision = blameLine.PreviousCommitSha;
+        _overrideBlameFilePath = string.IsNullOrWhiteSpace(blameLine.PreviousFilePath)
+            ? currentFile
+            : blameLine.PreviousFilePath;
+
+        var targetLine = Math.Max(1, blameLine.OriginalLineNumber);
+        ActiveTab.ViewMode = CodeViewMode.Blame;
+        CurrentViewMode = CodeViewMode.Blame;
+        await LoadActiveTabContentAsync(targetLine);
+        StatusMessage = $"已追溯至父提交 {(_overrideBlameRevision.Length > 7 ? _overrideBlameRevision[..7] : _overrideBlameRevision)}";
+    }
+
+    public async Task ReblameBackAsync()
+    {
+        if (!HasRepo || ActiveTab is null || _blameTrail.Count == 0)
+        {
+            return;
+        }
+
+        var last = _blameTrail[^1];
+        _blameTrail.RemoveAt(_blameTrail.Count - 1);
+        _overrideBlameRevision = string.IsNullOrEmpty(last.Revision) ? null : last.Revision;
+        _overrideBlameFilePath = last.FilePath;
+        if (_blameTrail.Count == 0)
+        {
+            _overrideBlameFilePath = null;
+        }
+
+        await LoadActiveTabContentAsync(last.FocusLine);
+    }
+
+    public async Task ReblameResetAsync()
+    {
+        if (!HasRepo || ActiveTab is null)
+        {
+            return;
+        }
+
+        ResetBlameTrailState();
+        await LoadActiveTabContentAsync();
+    }
+
+    public async Task OpenSubmoduleInNewTabAsync()
+    {
+        if (!HasRepo || ActiveTab is null)
+        {
+            return;
+        }
+
+        var subDir = Path.Combine(RepoPath, ActiveTab.File.Path.Replace('/', Path.DirectorySeparatorChar));
+        if (!Directory.Exists(subDir))
+        {
+            StatusMessage = $"子模块目录尚未检出或不存在: {ActiveTab.File.Path}";
+            return;
+        }
+
+        await OpenRepositoryAsync(subDir);
+    }
+
+    private void ResetBlameTrailState()
+    {
+        _blameTrail.Clear();
+        _overrideBlameRevision = null;
+        _overrideBlameFilePath = null;
+        UpdateBlameTrailUI?.Invoke(_blameTrail, null, null);
+    }
+
+    private static string? ResolveDefaultBlameRevision(ReviewTarget target) => target switch
+    {
+        SingleCommitTarget c => c.Sha,
+        CommitRangeTarget r => r.HeadSha,
+        BranchCompareTarget b => b.TargetRef,
+        StashTarget s => s.StashRef,
+        WorkingTreeTarget wt when wt.StagedOnly => "HEAD",
+        _ => null
+    };
+}

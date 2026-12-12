@@ -1,0 +1,939 @@
+using System.Text;
+using VonSense.Core.Interfaces;
+using VonSense.Core.Models;
+using VonSense.Git.Parsers;
+
+namespace VonSense.Git;
+
+public sealed class GitService : IGitService
+{
+    public const string EmptyTreeHash = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    private readonly GitProcessRunner _runner = new();
+
+    public void SetCustomGitPath(string? gitPath)
+    {
+        _runner.SetGitExecutable(gitPath);
+    }
+
+    public async Task<bool> IsGitRepositoryAsync(string path, CancellationToken ct = default)
+    {
+        var root = await GetRepositoryRootAsync(path, ct).ConfigureAwait(false);
+        return !string.IsNullOrEmpty(root);
+    }
+
+    public async Task<string?> GetRepositoryRootAsync(string path, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        var dir = File.Exists(path) ? Path.GetDirectoryName(path) : path;
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+        {
+            return null;
+        }
+
+        try
+        {
+            var res = await _runner.RunAsync(dir, ["rev-parse", "--show-toplevel"], ct: ct).ConfigureAwait(false);
+            if (!res.IsSuccess)
+            {
+                return null;
+            }
+
+            var toplevel = res.StdOut.Trim();
+            return string.IsNullOrEmpty(toplevel) ? null : Path.GetFullPath(toplevel);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<WorkingTreeStatus> GetWorkingTreeStatusAsync(string repoPath, CancellationToken ct = default)
+    {
+        var statusTask = _runner.RunAsync(repoPath, ["status", "--porcelain=v2", "-z", "--branch"], ct: ct);
+        var unstagedStatTask = _runner.RunAsync(repoPath, ["diff", "--numstat", "-z"], ct: ct);
+        var stagedStatTask = _runner.RunAsync(repoPath, ["diff", "--cached", "--numstat", "-z"], ct: ct);
+
+        await Task.WhenAll(statusTask, unstagedStatTask, stagedStatTask).ConfigureAwait(false);
+
+        statusTask.Result.EnsureSuccess("获取工作区状态失败");
+
+        var numstat = new Dictionary<(string Path, bool IsStaged), (int Adds, int Dels)>();
+        if (unstagedStatTask.Result.IsSuccess)
+        {
+            GitStatusParser.ParseNumstatNullSeparated(unstagedStatTask.Result.StdOut, isStaged: false, numstat);
+        }
+
+        if (stagedStatTask.Result.IsSuccess)
+        {
+            GitStatusParser.ParseNumstatNullSeparated(stagedStatTask.Result.StdOut, isStaged: true, numstat);
+        }
+
+        return GitStatusParser.Parse(statusTask.Result.StdOut, numstat);
+    }
+
+    public async Task<IReadOnlyList<GitCommit>> GetLogAsync(
+        string repoPath,
+        int skip = 0,
+        int take = 200,
+        string? searchQuery = null,
+        CancellationToken ct = default)
+    {
+        var args = new List<string>
+        {
+            "log",
+            $"--max-count={take}",
+            $"--skip={skip}",
+            "--topo-order",
+            $"--format={GitLogParser.FormatString}"
+        };
+
+        if (!string.IsNullOrWhiteSpace(searchQuery))
+        {
+            args.Add("--regexp-ignore-case");
+            args.Add($"--grep={searchQuery.Trim()}");
+        }
+
+        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            // 刚初始化尚无任何提交的仓库
+            if (res.StdErr.Contains("does not have any commits", StringComparison.OrdinalIgnoreCase))
+            {
+                return [];
+            }
+
+            res.EnsureSuccess("获取提交历史失败");
+        }
+
+        return GitLogParser.Parse(res.StdOut);
+    }
+
+    public async Task<IReadOnlyList<FileChangeItem>> GetCommitFilesAsync(
+        string repoPath,
+        string sha,
+        CancellationToken ct = default)
+    {
+        var nameStatusTask = _runner.RunAsync(
+            repoPath,
+            ["diff-tree", "--root", "--no-commit-id", "-r", "-m", "--first-parent", "-M", "--name-status", "-z", sha],
+            ct: ct);
+        var numstatTask = _runner.RunAsync(
+            repoPath,
+            ["diff-tree", "--root", "--no-commit-id", "-r", "-m", "--first-parent", "-M", "--numstat", "-z", sha],
+            ct: ct);
+
+        await Task.WhenAll(nameStatusTask, numstatTask).ConfigureAwait(false);
+        nameStatusTask.Result.EnsureSuccess($"读取提交 {sha} 变更文件失败");
+
+        var numstat = new Dictionary<(string Path, bool IsStaged), (int Adds, int Dels)>();
+        if (numstatTask.Result.IsSuccess)
+        {
+            GitStatusParser.ParseNumstatNullSeparated(numstatTask.Result.StdOut, isStaged: false, numstat);
+        }
+
+        return ParseDiffTreeNameStatus(nameStatusTask.Result.StdOut, numstat);
+    }
+
+    public async Task<FileDiff> GetFileDiffAsync(
+        string repoPath,
+        ReviewTarget target,
+        FileChangeItem file,
+        bool ignoreWhitespace = false,
+        CancellationToken ct = default)
+    {
+        if (target is WorkingTreeTarget && file.Status == FileChangeStatus.Untracked)
+        {
+            var fullPath = ToNativePath(repoPath, file.Path);
+            if (!File.Exists(fullPath))
+            {
+                return new FileDiff(file.Path, file.OldPath, file.Status, false, false, [], []);
+            }
+
+            var bytes = await File.ReadAllBytesAsync(fullPath, ct).ConfigureAwait(false);
+            return GitDiffParser.CreateSyntheticAddedDiff(file.Path, bytes);
+        }
+
+        if (target is StashTarget untrackedStash && file.Status == FileChangeStatus.Untracked)
+        {
+            var content = await GitShowOptionalAsync(repoPath, $"{untrackedStash.StashRef}^3:{file.Path}", ct)
+                .ConfigureAwait(false);
+            return GitDiffParser.CreateSyntheticAddedDiff(file.Path, Encoding.UTF8.GetBytes(content));
+        }
+
+        var args = new List<string> { "diff", "--unified=3", "--no-ext-diff", "-M" };
+        if (ignoreWhitespace)
+        {
+            args.Add("-w");
+        }
+
+        if (target is WorkingTreeTarget wt)
+        {
+            if (wt.StagedOnly || file.IsStaged)
+            {
+                args.Add("--cached");
+            }
+        }
+        else
+        {
+            var (leftRev, rightRev) = await TryResolveRevisionPairAsync(repoPath, target, ct).ConfigureAwait(false);
+            args.Add(leftRev);
+            args.Add(rightRev);
+        }
+
+        args.Add("--");
+        if (!string.IsNullOrEmpty(file.OldPath))
+        {
+            args.Add(file.OldPath);
+        }
+
+        args.Add(file.Path);
+
+        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess($"获取 {file.Path} Diff 失败");
+        return GitDiffParser.ParseSingleFile(res.StdOut, file);
+    }
+
+    public async Task<string> GetFileContentAsync(
+        string repoPath,
+        ReviewTarget target,
+        string filePath,
+        DiffSide side = DiffSide.Right,
+        CancellationToken ct = default)
+    {
+        if (target is WorkingTreeTarget wt)
+        {
+            if (side == DiffSide.Right && !wt.StagedOnly)
+            {
+                var fullPath = ToNativePath(repoPath, filePath);
+                if (!File.Exists(fullPath))
+                {
+                    return string.Empty;
+                }
+
+                var bytes = await File.ReadAllBytesAsync(fullPath, ct).ConfigureAwait(false);
+                return DecodeTextSafe(bytes);
+            }
+
+            var spec = (side, wt.StagedOnly) switch
+            {
+                (DiffSide.Right, true) => $":{filePath}",
+                (DiffSide.Left, true) => $"HEAD:{filePath}",
+                (DiffSide.Left, false) => $":{filePath}",
+                _ => $":{filePath}"
+            };
+            return await GitShowOptionalAsync(repoPath, spec, ct).ConfigureAwait(false);
+        }
+
+        if (target is StashTarget stash)
+        {
+            if (side == DiffSide.Left)
+            {
+                return await GitShowOptionalAsync(repoPath, $"{stash.StashRef}^1:{filePath}", ct).ConfigureAwait(false);
+            }
+
+            var trackedRes = await _runner.RunAsync(repoPath, ["show", $"{stash.StashRef}:{filePath}"], ct: ct)
+                .ConfigureAwait(false);
+            if (trackedRes.IsSuccess)
+            {
+                return trackedRes.StdOut;
+            }
+
+            return await GitShowOptionalAsync(repoPath, $"{stash.StashRef}^3:{filePath}", ct).ConfigureAwait(false);
+        }
+
+        var (leftRev, rightRev) = await TryResolveRevisionPairAsync(repoPath, target, ct).ConfigureAwait(false);
+        if (side == DiffSide.Right)
+        {
+            return await GitShowOptionalAsync(repoPath, $"{rightRev}:{filePath}", ct).ConfigureAwait(false);
+        }
+
+        if (string.Equals(leftRev, EmptyTreeHash, StringComparison.Ordinal))
+        {
+            return string.Empty;
+        }
+
+        return await GitShowOptionalAsync(repoPath, $"{leftRev}:{filePath}", ct).ConfigureAwait(false);
+    }
+
+    public async Task<BlameDocument> GetBlameAsync(
+        string repoPath,
+        string? revision,
+        string filePath,
+        CancellationToken ct = default)
+    {
+        var args = new List<string> { "blame", "-w", "-M", "-C", "--porcelain" };
+        if (!string.IsNullOrWhiteSpace(revision))
+        {
+            args.Add(revision);
+        }
+
+        args.Add("--");
+        args.Add(filePath);
+
+        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            if (res.StdErr.Contains("no such path", StringComparison.OrdinalIgnoreCase) ||
+                res.StdErr.Contains("cannot stat", StringComparison.OrdinalIgnoreCase) ||
+                res.StdErr.Contains("fatal: file", StringComparison.OrdinalIgnoreCase))
+            {
+                return new BlameDocument(repoPath, revision ?? "WORKING", filePath, []);
+            }
+
+            res.EnsureSuccess($"获取 {filePath} Blame 失败");
+        }
+
+        return GitBlameParser.Parse(repoPath, revision ?? "WORKING", filePath, res.StdOut);
+    }
+
+    public async Task StageFileAsync(string repoPath, FileChangeItem file, CancellationToken ct = default)
+    {
+        var args = new List<string> { "add", "-A", "--", file.Path };
+        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess($"暂存 {file.Path} 失败");
+    }
+
+    public async Task UnstageFileAsync(string repoPath, string filePath, CancellationToken ct = default)
+    {
+        var res = await _runner.RunAsync(repoPath, ["restore", "--staged", "--", filePath], ct: ct)
+            .ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            // 当仓库尚无任何 HEAD 提交时，git restore --staged 会失败，回退至 git rm --cached
+            var fallback = await _runner.RunAsync(repoPath, ["rm", "--cached", "-q", "--", filePath], ct: ct)
+                .ConfigureAwait(false);
+            fallback.EnsureSuccess($"取消暂存 {filePath} 失败");
+        }
+    }
+
+    public async Task DiscardFileAsync(string repoPath, FileChangeItem file, CancellationToken ct = default)
+    {
+        if (file.Status == FileChangeStatus.Untracked)
+        {
+            var fullPath = ToNativePath(repoPath, file.Path);
+            if (File.Exists(fullPath))
+            {
+                File.Delete(fullPath);
+            }
+
+            return;
+        }
+
+        var res = await _runner.RunAsync(repoPath, ["restore", "--worktree", "--", file.Path], ct: ct)
+            .ConfigureAwait(false);
+        res.EnsureSuccess($"丢弃 {file.Path} 更改失败");
+    }
+
+    public async Task StageHunkAsync(string repoPath, FileDiff fileDiff, DiffHunk hunk, CancellationToken ct = default)
+    {
+        var patch = GitDiffParser.BuildHunkPatch(fileDiff, hunk);
+        var res = await _runner.RunAsync(repoPath, ["apply", "--cached", "--whitespace=nowarn", "-"], patch, ct)
+            .ConfigureAwait(false);
+        res.EnsureSuccess("暂存 Hunk 失败");
+    }
+
+    public async Task UnstageHunkAsync(string repoPath, FileDiff fileDiff, DiffHunk hunk, CancellationToken ct = default)
+    {
+        var patch = GitDiffParser.BuildHunkPatch(fileDiff, hunk);
+        var res = await _runner.RunAsync(repoPath, ["apply", "--cached", "-R", "--whitespace=nowarn", "-"], patch, ct)
+            .ConfigureAwait(false);
+        res.EnsureSuccess("取消暂存 Hunk 失败");
+    }
+
+    public async Task DiscardHunkAsync(string repoPath, FileDiff fileDiff, DiffHunk hunk, CancellationToken ct = default)
+    {
+        var patch = GitDiffParser.BuildHunkPatch(fileDiff, hunk);
+        var res = await _runner.RunAsync(repoPath, ["apply", "-R", "--whitespace=nowarn", "-"], patch, ct)
+            .ConfigureAwait(false);
+        res.EnsureSuccess("丢弃 Hunk 更改失败");
+    }
+
+    public async Task CommitAsync(string repoPath, string message, bool amend = false, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            throw new ArgumentException("提交说明不能为空。", nameof(message));
+        }
+
+        var args = new List<string> { "commit", "-F", "-" };
+        if (amend)
+        {
+            args.Add("--amend");
+        }
+
+        var res = await _runner.RunAsync(repoPath, args, message, ct).ConfigureAwait(false);
+        res.EnsureSuccess("执行 Commit 失败");
+    }
+
+    public async Task<IReadOnlyList<string>> ListRepositoryFilesAsync(
+        string repoPath,
+        string? revision = null,
+        CancellationToken ct = default)
+    {
+        GitCommandResult res;
+        if (string.IsNullOrWhiteSpace(revision))
+        {
+            res = await _runner.RunAsync(
+                repoPath,
+                ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+                ct: ct).ConfigureAwait(false);
+        }
+        else
+        {
+            res = await _runner.RunAsync(
+                repoPath,
+                ["ls-tree", "-r", "--name-only", "-z", revision],
+                ct: ct).ConfigureAwait(false);
+        }
+
+        if (!res.IsSuccess || string.IsNullOrEmpty(res.StdOut))
+        {
+            return [];
+        }
+
+        return res.StdOut.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    public async Task<IReadOnlyList<TextSearchMatch>> SearchTextAsync(
+        string repoPath,
+        string query,
+        string? revision = null,
+        int maxResults = 100,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(query) || maxResults <= 0)
+        {
+            return [];
+        }
+
+        var args = new List<string> { "grep", "-n", "-I", "-F", "-i", "-z", "--max-count=50" };
+        if (string.IsNullOrWhiteSpace(revision))
+        {
+            args.Add("--untracked");
+            args.Add("-e");
+            args.Add(query);
+        }
+        else
+        {
+            args.Add("-e");
+            args.Add(query);
+            args.Add(revision);
+        }
+
+        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
+        // git grep 在无匹配时返回退出码 1，属于正常情况
+        if (res.ExitCode == 1 || string.IsNullOrEmpty(res.StdOut))
+        {
+            return [];
+        }
+
+        res.EnsureSuccess("全局搜索仓库文本失败");
+
+        var results = new List<TextSearchMatch>();
+        var revPrefix = !string.IsNullOrWhiteSpace(revision) ? $"{revision}:" : null;
+        var lines = res.StdOut.Split('\n');
+
+        foreach (var raw in lines)
+        {
+            if (results.Count >= maxResults)
+            {
+                break;
+            }
+
+            var line = raw.EndsWith('\r') ? raw[..^1] : raw;
+            if (string.IsNullOrEmpty(line))
+            {
+                continue;
+            }
+
+            var nulIdx = line.IndexOf('\0');
+            if (nulIdx <= 0)
+            {
+                continue;
+            }
+
+            var filePath = line[..nulIdx];
+            if (revPrefix is not null && filePath.StartsWith(revPrefix, StringComparison.Ordinal))
+            {
+                filePath = filePath[revPrefix.Length..];
+            }
+
+            var rest = line[(nulIdx + 1)..];
+            var sepIdx = rest.IndexOfAny(['\0', ':']);
+            if (sepIdx <= 0 || !int.TryParse(rest[..sepIdx], out var lineNumber))
+            {
+                continue;
+            }
+
+            var text = rest[(sepIdx + 1)..].Trim();
+            results.Add(new TextSearchMatch(filePath, lineNumber, text));
+        }
+
+        return results;
+    }
+
+    private async Task<string> ResolveFirstParentOrEmptyTreeAsync(string repoPath, string sha, CancellationToken ct)
+    {
+        return await HasParentAsync(repoPath, sha, ct).ConfigureAwait(false)
+            ? $"{sha}^1"
+            : EmptyTreeHash;
+    }
+
+    private async Task<bool> HasParentAsync(string repoPath, string sha, CancellationToken ct)
+    {
+        var res = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", $"{sha}^1"], ct: ct)
+            .ConfigureAwait(false);
+        return res.IsSuccess && !string.IsNullOrWhiteSpace(res.StdOut);
+    }
+
+    private async Task<string> GitShowOptionalAsync(string repoPath, string objectSpec, CancellationToken ct)
+    {
+        var res = await _runner.RunAsync(repoPath, ["show", objectSpec], ct: ct).ConfigureAwait(false);
+        return res.IsSuccess ? res.StdOut : string.Empty;
+    }
+
+    private static IReadOnlyList<FileChangeItem> ParseDiffTreeNameStatus(
+        string output,
+        IReadOnlyDictionary<(string Path, bool IsStaged), (int Adds, int Dels)> numstat)
+    {
+        if (string.IsNullOrEmpty(output))
+        {
+            return [];
+        }
+
+        var tokens = output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var result = new List<FileChangeItem>();
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var codeToken = tokens[i];
+            if (codeToken.Length == 0)
+            {
+                continue;
+            }
+
+            var code = codeToken[0];
+            if ((code == 'R' || code == 'C') && i + 2 < tokens.Length)
+            {
+                var oldPath = tokens[++i];
+                var newPath = tokens[++i];
+                var status = code == 'R' ? FileChangeStatus.Renamed : FileChangeStatus.Copied;
+                numstat.TryGetValue((newPath, false), out var counts);
+                result.Add(new FileChangeItem(newPath, oldPath, status, IsStaged: false, counts.Adds, counts.Dels));
+            }
+            else if (i + 1 < tokens.Length)
+            {
+                var path = tokens[++i];
+                var status = code switch
+                {
+                    'A' => FileChangeStatus.Added,
+                    'D' => FileChangeStatus.Deleted,
+                    'T' or 'M' => FileChangeStatus.Modified,
+                    _ => FileChangeStatus.Modified
+                };
+                numstat.TryGetValue((path, false), out var counts);
+                result.Add(new FileChangeItem(path, null, status, IsStaged: false, counts.Adds, counts.Dels));
+            }
+        }
+
+        return result;
+    }
+
+    private static string ToNativePath(string repoPath, string gitRelativePath) =>
+        Path.Combine(repoPath, gitRelativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    private static string DecodeTextSafe(byte[] bytes)
+    {
+        var checkLen = Math.Min(bytes.Length, 8192);
+        for (var i = 0; i < checkLen; i++)
+        {
+            if (bytes[i] == 0)
+            {
+                return "[二进制文件无法以文本预览]";
+            }
+        }
+
+        return Encoding.UTF8.GetString(bytes);
+    }
+
+    public async Task<IReadOnlyList<FileChangeItem>> GetTargetFilesAsync(
+        string repoPath,
+        ReviewTarget target,
+        CancellationToken ct = default)
+    {
+        if (target is WorkingTreeTarget wt)
+        {
+            var status = await GetWorkingTreeStatusAsync(repoPath, ct).ConfigureAwait(false);
+            return wt.StagedOnly
+                ? status.Staged
+                : [.. status.Staged, .. status.Unstaged, .. status.Untracked];
+        }
+
+        if (target is SingleCommitTarget commit)
+        {
+            return await GetCommitFilesAsync(repoPath, commit.Sha, ct).ConfigureAwait(false);
+        }
+
+        var (leftRev, rightRev) = await TryResolveRevisionPairAsync(repoPath, target, ct).ConfigureAwait(false);
+        var nameStatusTask = _runner.RunAsync(
+            repoPath,
+            ["diff", "--name-status", "-z", "-M", leftRev, rightRev],
+            ct: ct);
+        var numstatTask = _runner.RunAsync(
+            repoPath,
+            ["diff", "--numstat", "-z", "-M", leftRev, rightRev],
+            ct: ct);
+
+        await Task.WhenAll(nameStatusTask, numstatTask).ConfigureAwait(false);
+        nameStatusTask.Result.EnsureSuccess($"读取目标差异文件失败: {target.DisplayTitle}");
+
+        var numstat = new Dictionary<(string Path, bool IsStaged), (int Adds, int Dels)>();
+        if (numstatTask.Result.IsSuccess)
+        {
+            GitStatusParser.ParseNumstatNullSeparated(numstatTask.Result.StdOut, isStaged: false, numstat);
+        }
+
+        var items = ParseDiffTreeNameStatus(nameStatusTask.Result.StdOut, numstat).ToList();
+        if (target is StashTarget stash && await HasCommitObjectAsync(repoPath, $"{stash.StashRef}^3", ct).ConfigureAwait(false))
+        {
+            var untrackedRes = await _runner.RunAsync(
+                repoPath,
+                ["ls-tree", "-r", "--name-only", "-z", $"{stash.StashRef}^3"],
+                ct: ct).ConfigureAwait(false);
+            if (untrackedRes.IsSuccess && !string.IsNullOrEmpty(untrackedRes.StdOut))
+            {
+                var seen = items.Select(i => i.Path).ToHashSet(StringComparer.Ordinal);
+                foreach (var path in untrackedRes.StdOut.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (seen.Add(path))
+                    {
+                        items.Add(new FileChangeItem(path, null, FileChangeStatus.Untracked, IsStaged: false, 0, 0));
+                    }
+                }
+            }
+        }
+
+        return items;
+    }
+
+    public async Task<IReadOnlyList<GitBranch>> GetBranchesAsync(
+        string repoPath,
+        CancellationToken ct = default)
+    {
+        var res = await _runner.RunAsync(
+            repoPath,
+            ["for-each-ref", "--format=%(HEAD)%00%(refname:short)%00%(refname)%00%(objectname)", "refs/heads", "refs/remotes"],
+            ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess("读取分支列表失败");
+
+        if (string.IsNullOrWhiteSpace(res.StdOut))
+        {
+            return [];
+        }
+
+        var branches = new List<GitBranch>();
+        foreach (var raw in res.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = raw.TrimEnd('\r');
+            var parts = line.Split('\0');
+            if (parts.Length < 4)
+            {
+                continue;
+            }
+
+            var headMark = parts[0].Trim();
+            var shortName = parts[1].Trim();
+            var fullRef = parts[2].Trim();
+            var tipSha = parts[3].Trim();
+
+            if (fullRef.EndsWith("/HEAD", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var isCurrent = headMark == "*";
+            var isRemote = fullRef.StartsWith("refs/remotes/", StringComparison.Ordinal);
+            branches.Add(new GitBranch(shortName, isCurrent, isRemote, tipSha));
+        }
+
+        return branches
+            .OrderBy(b => b.IsRemote ? 1 : 0)
+            .ThenByDescending(b => b.IsCurrent)
+            .ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task SwitchBranchAsync(
+        string repoPath,
+        string branchName,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(branchName))
+        {
+            throw new ArgumentException("分支名称不能为空", nameof(branchName));
+        }
+
+        var res = await _runner.RunAsync(repoPath, ["switch", branchName], ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess($"切换分支 {branchName} 失败");
+    }
+
+    public async Task<IReadOnlyList<GitStash>> GetStashesAsync(
+        string repoPath,
+        CancellationToken ct = default)
+    {
+        var res = await _runner.RunAsync(
+            repoPath,
+            ["stash", "list", "--format=%gd%x00%gs%x00%cI"],
+            ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess("读取 Stash 列表失败");
+
+        if (string.IsNullOrWhiteSpace(res.StdOut))
+        {
+            return [];
+        }
+
+        var list = new List<GitStash>();
+        foreach (var raw in res.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = raw.TrimEnd('\r');
+            var parts = line.Split('\0');
+            if (parts.Length < 3)
+            {
+                continue;
+            }
+
+            var refName = parts[0].Trim();
+            var subject = parts[1].Trim();
+            var dateStr = parts[2].Trim();
+
+            var index = list.Count;
+            var openBrace = refName.IndexOf('{');
+            var closeBrace = refName.IndexOf('}');
+            if (openBrace >= 0 && closeBrace > openBrace &&
+                int.TryParse(refName[(openBrace + 1)..closeBrace], out var parsedIdx))
+            {
+                index = parsedIdx;
+            }
+
+            var branchName = string.Empty;
+            var message = subject;
+            var colonIdx = subject.IndexOf(": ", StringComparison.Ordinal);
+            if (colonIdx > 0)
+            {
+                var prefix = subject[..colonIdx];
+                if (prefix.StartsWith("WIP on ", StringComparison.Ordinal))
+                {
+                    branchName = prefix["WIP on ".Length..];
+                }
+                else if (prefix.StartsWith("On ", StringComparison.Ordinal))
+                {
+                    branchName = prefix["On ".Length..];
+                }
+
+                message = subject[(colonIdx + 2)..];
+            }
+
+            var createdAt = DateTimeOffset.TryParse(dateStr, out var dt) ? dt : DateTimeOffset.Now;
+            list.Add(new GitStash(index, refName, branchName, message, createdAt));
+        }
+
+        return list;
+    }
+
+    public async Task CreateStashAsync(
+        string repoPath,
+        string? message = null,
+        bool includeUntracked = true,
+        CancellationToken ct = default)
+    {
+        var args = new List<string> { "stash", "push" };
+        if (includeUntracked)
+        {
+            args.Add("-u");
+        }
+
+        if (!string.IsNullOrWhiteSpace(message))
+        {
+            args.Add("-m");
+            args.Add(message);
+        }
+
+        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess("保存工作区到 Stash 失败");
+    }
+
+    public async Task ApplyStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
+    {
+        var res = await _runner.RunAsync(repoPath, ["stash", "apply", stashRef], ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess($"应用 {stashRef} 失败");
+    }
+
+    public async Task PopStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
+    {
+        var res = await _runner.RunAsync(repoPath, ["stash", "pop", stashRef], ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess($"弹出 {stashRef} 失败");
+    }
+
+    public async Task DropStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
+    {
+        var res = await _runner.RunAsync(repoPath, ["stash", "drop", stashRef], ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess($"删除 {stashRef} 失败");
+    }
+
+    public async Task<SubmoduleDiffSummary?> GetSubmoduleDiffSummaryAsync(
+        string repoPath,
+        ReviewTarget target,
+        FileChangeItem file,
+        CancellationToken ct = default)
+    {
+        var args = new List<string> { "diff", "--no-ext-diff" };
+        if (target is WorkingTreeTarget wt)
+        {
+            if (wt.StagedOnly || file.IsStaged)
+            {
+                args.Add("--cached");
+            }
+        }
+        else
+        {
+            var (leftRev, rightRev) = await TryResolveRevisionPairAsync(repoPath, target, ct).ConfigureAwait(false);
+            args.Add(leftRev);
+            args.Add(rightRev);
+        }
+
+        args.Add("--");
+        args.Add(file.Path);
+
+        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
+        if (!res.IsSuccess || string.IsNullOrWhiteSpace(res.StdOut))
+        {
+            return null;
+        }
+
+        string? oldSha = null;
+        string? newSha = null;
+        var isDirty = false;
+        const string oldPrefix = "-Subproject commit ";
+        const string newPrefix = "+Subproject commit ";
+
+        foreach (var raw in res.StdOut.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.StartsWith(oldPrefix, StringComparison.Ordinal))
+            {
+                oldSha = line[oldPrefix.Length..].Trim();
+            }
+            else if (line.StartsWith(newPrefix, StringComparison.Ordinal))
+            {
+                var val = line[newPrefix.Length..].Trim();
+                if (val.EndsWith("-dirty", StringComparison.Ordinal))
+                {
+                    isDirty = true;
+                    val = val[..^"-dirty".Length];
+                }
+
+                newSha = val;
+            }
+        }
+
+        if (oldSha is null && newSha is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> commits = [];
+        var submoduleDir = ToNativePath(repoPath, file.Path);
+        var gitMarker = Path.Combine(submoduleDir, ".git");
+        var isInitialized = Directory.Exists(submoduleDir) && (Directory.Exists(gitMarker) || File.Exists(gitMarker));
+        if (isInitialized && !string.IsNullOrEmpty(oldSha) && !string.IsNullOrEmpty(newSha) &&
+            !string.Equals(oldSha, newSha, StringComparison.Ordinal))
+        {
+            var logRes = await _runner.RunAsync(
+                submoduleDir,
+                ["log", "--oneline", "-n", "20", $"{oldSha}..{newSha}"],
+                ct: ct).ConfigureAwait(false);
+            if (logRes.IsSuccess && !string.IsNullOrWhiteSpace(logRes.StdOut))
+            {
+                commits = logRes.StdOut
+                    .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(s => s.TrimEnd('\r'))
+                    .ToList();
+            }
+        }
+
+        static string Short(string? sha) =>
+            string.IsNullOrEmpty(sha) ? "无" : (sha.Length > 7 ? sha[..7] : sha);
+
+        string summaryText;
+        if (oldSha is null)
+        {
+            summaryText = $"新增子模块 @ {Short(newSha)}";
+        }
+        else if (newSha is null)
+        {
+            summaryText = $"移除子模块 (原 {Short(oldSha)})";
+        }
+        else if (string.Equals(oldSha, newSha, StringComparison.Ordinal) && isDirty)
+        {
+            summaryText = $"子模块 {Short(newSha)} 存在未提交修改 (-dirty)";
+        }
+        else
+        {
+            summaryText = $"子模块提交变更: {Short(oldSha)} -> {Short(newSha)}" +
+                          (isDirty ? " (含未提交修改)" : string.Empty);
+        }
+
+        if (!isInitialized)
+        {
+            summaryText += "（本地未初始化子模块，无法展开内部提交）";
+        }
+
+        return new SubmoduleDiffSummary(file.Path, oldSha, newSha, isDirty, summaryText, commits);
+    }
+
+    private async Task<(string LeftRev, string RightRev)> TryResolveRevisionPairAsync(
+        string repoPath,
+        ReviewTarget target,
+        CancellationToken ct)
+    {
+        switch (target)
+        {
+            case SingleCommitTarget commit:
+                var parent = await ResolveFirstParentOrEmptyTreeAsync(repoPath, commit.Sha, ct).ConfigureAwait(false);
+                return (parent, commit.Sha);
+
+            case CommitRangeTarget range:
+                var left = string.IsNullOrWhiteSpace(range.BaseSha) ? EmptyTreeHash : range.BaseSha;
+                return (left, range.HeadSha);
+
+            case BranchCompareTarget compare:
+                if (!compare.ThreeDot)
+                {
+                    return (compare.BaseRef, compare.TargetRef);
+                }
+
+                var mbRes = await _runner.RunAsync(
+                    repoPath,
+                    ["merge-base", compare.BaseRef, compare.TargetRef],
+                    ct: ct).ConfigureAwait(false);
+                var mergeBase = mbRes.IsSuccess ? mbRes.StdOut.Trim() : string.Empty;
+                return (string.IsNullOrEmpty(mergeBase) ? EmptyTreeHash : mergeBase, compare.TargetRef);
+
+            case StashTarget stash:
+                return ($"{stash.StashRef}^1", stash.StashRef);
+
+            default:
+                throw new NotSupportedException($"无法为审查目标解析修订范围: {target.GetType().Name}");
+        }
+    }
+
+    private async Task<bool> HasCommitObjectAsync(string repoPath, string revSpec, CancellationToken ct)
+    {
+        var res = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", revSpec], ct: ct)
+            .ConfigureAwait(false);
+        return res.IsSuccess && !string.IsNullOrWhiteSpace(res.StdOut);
+    }
+}

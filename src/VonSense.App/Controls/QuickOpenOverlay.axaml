@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:VonSense.App.Controls"
+             x:Class="VonSense.App.Controls.QuickOpenOverlay"
+             IsVisible="False">
+  <Grid Background="#80000000" PointerPressed="OnBackdropPointerPressed">
+    <Border Width="620"
+            MaxHeight="460"
+            VerticalAlignment="Top"
+            HorizontalAlignment="Center"
+            Margin="0,68,0,0"
+            CornerRadius="8"
+            Background="{DynamicResource BgElevated}"
+            BorderBrush="{DynamicResource BorderStrong}"
+            BorderThickness="1"
+            Padding="10"
+            PointerPressed="OnPanelPointerPressed">
+      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox x:Name="QueryBox"
+                   Grid.Column="0"
+                   Watermark="输入文件名，@符号名，或 #全局代码文本..."
+                   KeyDown="OnQueryBoxKeyDown"
+                   TextChanged="OnQueryBoxTextChanged" />
+          <Button Grid.Column="1"
+                  Classes="subtle"
+                  Content="Esc"
+                  Click="OnCloseClick" />
+        </Grid>
+
+        <TextBlock x:Name="HintLabel"
+                   Grid.Row="1"
+                   FontSize="11.5"
+                   Foreground="{DynamicResource FgMuted}"
+                   Text="提示：直接输入搜文件 · @ 搜符号定义 · # 搜全局代码文本" />
+
+        <ListBox x:Name="ResultList"
+                 Grid.Row="2"
+                 MaxHeight="340"
+                 Background="{DynamicResource BgSidebar}"
+                 BorderBrush="{DynamicResource BorderSubtle}"
+                 BorderThickness="1"
+                 CornerRadius="6"
+                 DoubleTapped="OnResultDoubleTapped"
+                 KeyDown="OnResultListKeyDown">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="controls:QuickOpenEntry">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,3">
+                <Border Grid.Column="0"
+                        Background="{DynamicResource BgElevated}"
+                        CornerRadius="4"
+                        Padding="6,1">
+                  <TextBlock FontSize="11"
+                             Foreground="{DynamicResource AccentBrush}"
+                             Text="{Binding KindBadge}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="1">
+                  <TextBlock FontSize="13"
+                             FontWeight="Medium"
+                             TextTrimming="CharacterEllipsis"
+                             Text="{Binding Title}" />
+                  <TextBlock FontSize="11"
+                             Foreground="{DynamicResource FgMuted}"
+                             TextTrimming="CharacterEllipsis"
+                             Text="{Binding Subtitle}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2"
+                           VerticalAlignment="Center"
+                           FontFamily="Consolas, monospace"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource FgSecondary}"
+                           Text="{Binding RightMeta}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

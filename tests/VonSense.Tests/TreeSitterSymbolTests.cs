@@ -1,0 +1,267 @@
+using VonSense.Core.Models;
+using VonSense.Git;
+using VonSense.Intelligence;
+using Xunit;
+
+namespace VonSense.Tests;
+
+public sealed class TreeSitterSymbolTests : IDisposable
+{
+    private readonly string _repoDir;
+    private readonly GitProcessRunner _runner = new();
+    private readonly GitService _git = new();
+
+    public TreeSitterSymbolTests()
+    {
+        _repoDir = Path.Combine(Path.GetTempPath(), "VonSense_SymTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_repoDir);
+    }
+
+    [Fact]
+    public void Extractor_ShouldParseCppCSharpPythonAndTypeScriptSymbols()
+    {
+        var cpp = """
+            #define MAX_RETRY 3
+            struct ConfigItem {
+                int port;
+            };
+            class Engine {
+            public:
+                void RunLoop() {}
+            };
+            int ComputeSum(int a, int b) {
+                return a + b;
+            }
+            """;
+        var cppSyms = TreeSitterSymbolExtractor.ExtractSymbols("core/engine.cpp", cpp);
+        Assert.Contains(cppSyms, s => s.SymbolName == "MAX_RETRY" && s.LineNumber == 1);
+        Assert.Contains(cppSyms, s => s.SymbolName == "ConfigItem" && s.LineNumber == 2);
+        Assert.Contains(cppSyms, s => s.SymbolName == "Engine" && s.LineNumber == 5);
+        Assert.Contains(cppSyms, s => s.SymbolName == "RunLoop" && s.LineNumber == 7);
+        Assert.Contains(cppSyms, s => s.SymbolName == "ComputeSum" && s.LineNumber == 9);
+
+        var cs = """
+            namespace Demo;
+            public interface IWorker { }
+            public class TaskRunner : IWorker
+            {
+                public void ExecuteTask() { }
+            }
+            """;
+        var csSyms = TreeSitterSymbolExtractor.ExtractSymbols("Worker.cs", cs);
+        Assert.Contains(csSyms, s => s.SymbolName == "IWorker" && s.LineNumber == 2);
+        Assert.Contains(csSyms, s => s.SymbolName == "TaskRunner" && s.LineNumber == 3);
+        Assert.Contains(csSyms, s => s.SymbolName == "ExecuteTask" && s.LineNumber == 5);
+
+        var py = """
+            class DataLoader:
+                def load_batch(self):
+                    pass
+
+            def format_output(val):
+                return str(val)
+            """;
+        var pySyms = TreeSitterSymbolExtractor.ExtractSymbols("loader.py", py);
+        Assert.Contains(pySyms, s => s.SymbolName == "DataLoader" && s.LineNumber == 1);
+        Assert.Contains(pySyms, s => s.SymbolName == "load_batch" && s.LineNumber == 2);
+        Assert.Contains(pySyms, s => s.SymbolName == "format_output" && s.LineNumber == 5);
+
+        var ts = """
+            export interface UserProfile {
+                id: string;
+            }
+            export const buildProfile = (id: string) => ({ id });
+            export function validateUser(u: UserProfile): boolean {
+                return u.id.length > 0;
+            }
+            """;
+        var tsSyms = TreeSitterSymbolExtractor.ExtractSymbols("user.ts", ts);
+        Assert.Contains(tsSyms, s => s.SymbolName == "UserProfile" && s.LineNumber == 1);
+        Assert.Contains(tsSyms, s => s.SymbolName == "buildProfile" && s.LineNumber == 4);
+        Assert.Contains(tsSyms, s => s.SymbolName == "validateUser" && s.LineNumber == 5);
+    }
+
+    [Fact]
+    public async Task SymbolService_ShouldResolveCrossFileDefinitionsOnWorkingTreeAndHistoryCommit()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        (await _runner.RunAsync(_repoDir, ["config", "user.name", "Tester"])).EnsureSuccess();
+        (await _runner.RunAsync(_repoDir, ["config", "user.email", "t@vonsense.local"])).EnsureSuccess();
+
+        await File.WriteAllTextAsync(Path.Combine(_repoDir, "math.py"), """
+            def helper_calc(x):
+                return x * 2
+            """);
+        await File.WriteAllTextAsync(Path.Combine(_repoDir, "main.py"), """
+            from math import helper_calc
+
+            def run():
+                return helper_calc(10)
+            """);
+
+        await _git.StageFileAsync(_repoDir, new FileChangeItem("math.py", null, FileChangeStatus.Untracked, false));
+        await _git.StageFileAsync(_repoDir, new FileChangeItem("main.py", null, FileChangeStatus.Untracked, false));
+        await _git.CommitAsync(_repoDir, "init commit");
+
+        var log = await _git.GetLogAsync(_repoDir);
+        var commitSha = log[0].Sha;
+
+        // 修改工作区 math.py 的行号，同时历史 commit 中仍保留旧行号
+        await File.WriteAllTextAsync(Path.Combine(_repoDir, "math.py"), """
+            # padded line 1
+            # padded line 2
+            def helper_calc(x):
+                return x * 3
+            """);
+
+        var service = new TreeSitterSymbolService(_git);
+
+        var wtDefs = await service.FindDefinitionsAsync(
+            _repoDir,
+            new WorkingTreeTarget(false),
+            "main.py",
+            4,
+            12,
+            "helper_calc");
+        Assert.Single(wtDefs);
+        Assert.Equal("math.py", wtDefs[0].FilePath);
+        Assert.Equal(3, wtDefs[0].LineNumber);
+
+        var histDefs = await service.FindDefinitionsAsync(
+            _repoDir,
+            new SingleCommitTarget(commitSha),
+            "main.py",
+            4,
+            12,
+            "helper_calc");
+        Assert.Single(histDefs);
+        Assert.Equal("math.py", histDefs[0].FilePath);
+        Assert.Equal(1, histDefs[0].LineNumber);
+    }
+
+    [Fact]
+    public void Extractor_ShouldParseCpp20ModuleCppmFile()
+    {
+        var cppm = """
+            module;
+            #include <vector>
+            export module my.engine;
+            export import :part;
+            import std;
+            // export class CommentedOut {};
+            export namespace demo {
+            export class Widget {
+            public:
+                void Render();
+                void Update() {}
+                const char* Tag() { return "export class NotReal"; }
+            };
+            export template<typename T>
+            concept Numeric = requires(T a) { a + a; };
+            export int Add(int a, int b) { return a + b; }
+            export {
+                struct ExportedBlockStruct { int x; };
+                void BlockFunc();
+            }
+            }
+            module :private;
+            int PrivateHelper() { return 42; }
+            """;
+
+        var syms = TreeSitterSymbolExtractor.ExtractSymbols("src/engine.cppm", cppm);
+
+        Assert.Contains(syms, s => s.SymbolName == "demo" && s.LineNumber == 7);
+        var widget = Assert.Single(syms, s => s.SymbolName == "Widget");
+        Assert.Equal(8, widget.LineNumber);
+        Assert.StartsWith("export class Widget", widget.SignaturePreview);
+
+        Assert.Contains(syms, s => s.SymbolName == "Render" && s.LineNumber == 10);
+        Assert.Contains(syms, s => s.SymbolName == "Update" && s.LineNumber == 11);
+        Assert.Contains(syms, s => s.SymbolName == "Tag" && s.LineNumber == 12);
+        Assert.Contains(syms, s => s.SymbolName == "Numeric" && s.LineNumber == 15);
+        Assert.Contains(syms, s => s.SymbolName == "Add" && s.LineNumber == 16);
+        Assert.Contains(syms, s => s.SymbolName == "ExportedBlockStruct" && s.LineNumber == 18);
+        Assert.Contains(syms, s => s.SymbolName == "BlockFunc" && s.LineNumber == 19);
+        Assert.Contains(syms, s => s.SymbolName == "PrivateHelper" && s.LineNumber == 23);
+        Assert.DoesNotContain(syms, s => s.SymbolName is "CommentedOut" or "NotReal");
+    }
+
+    [Fact]
+    public async Task SymbolService_ShouldJumpFromCppToCppmModuleDefinition()
+    {
+        var repoDir = Path.Combine(Path.GetTempPath(), "VonSense_CppmTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(repoDir);
+        try
+        {
+            (await _runner.RunAsync(repoDir, ["init"])).EnsureSuccess();
+            (await _runner.RunAsync(repoDir, ["config", "user.name", "Tester"])).EnsureSuccess();
+            (await _runner.RunAsync(repoDir, ["config", "user.email", "t@vonsense.local"])).EnsureSuccess();
+
+            await File.WriteAllTextAsync(Path.Combine(repoDir, "math.cppm"), """
+                export module math;
+                export class Calculator {
+                public:
+                    int Multiply(int a, int b);
+                };
+                export int FastAdd(int a, int b) { return a + b; }
+                """);
+            await File.WriteAllTextAsync(Path.Combine(repoDir, "app.cpp"), """
+                import math;
+                int main() {
+                    Calculator c;
+                    return FastAdd(1, 2);
+                }
+                """);
+
+            await _git.StageFileAsync(repoDir, new FileChangeItem("math.cppm", null, FileChangeStatus.Untracked, false));
+            await _git.StageFileAsync(repoDir, new FileChangeItem("app.cpp", null, FileChangeStatus.Untracked, false));
+            await _git.CommitAsync(repoDir, "add c++20 module");
+
+            var log = await _git.GetLogAsync(repoDir);
+            var service = new TreeSitterSymbolService(_git);
+
+            foreach (ReviewTarget target in new ReviewTarget[] { new WorkingTreeTarget(false), new SingleCommitTarget(log[0].Sha) })
+            {
+                var calcDefs = await service.FindDefinitionsAsync(repoDir, target, "app.cpp", 3, 5, "Calculator");
+                Assert.Single(calcDefs);
+                Assert.Equal("math.cppm", calcDefs[0].FilePath);
+                Assert.Equal(2, calcDefs[0].LineNumber);
+
+                var mulDefs = await service.FindDefinitionsAsync(repoDir, target, "app.cpp", 3, 5, "Multiply");
+                Assert.Single(mulDefs);
+                Assert.Equal("math.cppm", mulDefs[0].FilePath);
+                Assert.Equal(4, mulDefs[0].LineNumber);
+
+                var addDefs = await service.FindDefinitionsAsync(repoDir, target, "app.cpp", 4, 12, "FastAdd");
+                Assert.Single(addDefs);
+                Assert.Equal("math.cppm", addDefs[0].FilePath);
+                Assert.Equal(6, addDefs[0].LineNumber);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(repoDir))
+            {
+                foreach (var f in Directory.EnumerateFiles(repoDir, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(f, FileAttributes.Normal);
+                }
+
+                Directory.Delete(repoDir, recursive: true);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_repoDir))
+        {
+            foreach (var f in Directory.EnumerateFiles(_repoDir, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(f, FileAttributes.Normal);
+            }
+
+            Directory.Delete(_repoDir, recursive: true);
+        }
+    }
+}

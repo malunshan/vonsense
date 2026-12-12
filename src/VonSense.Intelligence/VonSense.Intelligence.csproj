@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\VonSense.Core\VonSense.Core.csproj" />
+    <ProjectReference Include="..\VonSense.Git\VonSense.Git.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="TreeSitter.DotNet" />
+  </ItemGroup>
+</Project>
