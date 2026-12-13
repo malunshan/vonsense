@@ -41,7 +41,7 @@
   ```powershell
   dotnet build VonSense.sln --no-restore --disable-build-servers -m:1
   ```
-  *(首次克隆或修改 `Directory.Packages.props` / `.csproj` 依赖后去掉 `--no-restore`。若用户正打开 `VonSense.App.exe`，最终复制 `apphost.exe` 时会因文件占用失败，需先关闭应用窗口再重编译。)*
+  *(首次克隆或修改 `Directory.Packages.props` / `.csproj` 依赖后去掉 `--no-restore`。若用户正打开 `VonSense.exe`，最终复制 `apphost.exe` 时会因文件占用失败，需先关闭应用窗口再重编译。)*
 
 - **运行桌面应用**：
   ```powershell
@@ -54,7 +54,7 @@
   ```powershell
   dotnet test VonSense.sln --no-build --disable-build-servers -m:1 --verbosity normal
   ```
-  *(若运行中的 `VonSense.App.exe` 占用输出目录导致 `VonSense.sln` 编译受阻，可单独验证后端与核心测试项目：)*
+  *(若运行中的 `VonSense.exe` 占用输出目录导致 `VonSense.sln` 编译受阻，可单独验证后端与核心测试项目：)*
   ```powershell
   dotnet test tests/VonSense.Tests/VonSense.Tests.csproj --disable-build-servers -m:1 --verbosity normal
   ```
@@ -67,7 +67,7 @@
 ```powershell
 dotnet publish src/VonSense.App -c Release -p:PublishProfile=WinX64 --disable-build-servers -m:1
 if ($LASTEXITCODE -ne 0) { throw "Native AOT 发布失败" }
-$process = Start-Process -FilePath .\bin\publish\win-x64\VonSense.App.exe -ArgumentList '--verify-native' -WindowStyle Hidden -Wait -PassThru
+$process = Start-Process -FilePath .\bin\publish\win-x64\VonSense.exe -ArgumentList '--verify-native' -WindowStyle Hidden -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "原生依赖检查失败，退出码 $($process.ExitCode)" }
 ```
 

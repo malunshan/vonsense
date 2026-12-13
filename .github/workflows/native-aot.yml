@@ -43,9 +43,9 @@ jobs:
         shell: pwsh
         run: |
           if (@(Get-ChildItem -Force).Count -ne 1) { throw "Expected one executable" }
-          $process = Start-Process -FilePath .\VonSense.App.exe -ArgumentList '--verify-native' -WindowStyle Hidden -PassThru -Wait
+          $process = Start-Process -FilePath .\VonSense.exe -ArgumentList '--verify-native' -WindowStyle Hidden -PassThru -Wait
           if ($process.ExitCode -ne 0) { throw "Native checks failed with exit code $($process.ExitCode)" }
-          Compress-Archive -LiteralPath VonSense.App.exe -DestinationPath "$env:RUNNER_TEMP/VonSense-${{ matrix.rid }}.zip"
+          Compress-Archive -LiteralPath VonSense.exe -DestinationPath "$env:RUNNER_TEMP/VonSense-${{ matrix.rid }}.zip"
       - name: Verify and package Linux executable
         if: runner.os == 'Linux'
         working-directory: bin/publish/${{ matrix.rid }}

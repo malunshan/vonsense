@@ -5,7 +5,7 @@
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://VonSense.App/Styles/VonSenseTheme.axaml" />
+        <ResourceInclude Source="avares://VonSense/Styles/VonSenseTheme.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>
@@ -26,6 +26,6 @@
       </FluentTheme.Palettes>
     </FluentTheme>
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
-    <StyleInclude Source="avares://VonSense.App/Styles/VonSenseControls.axaml" />
+    <StyleInclude Source="avares://VonSense/Styles/VonSenseControls.axaml" />
   </Application.Styles>
 </Application>

@@ -6,7 +6,7 @@ namespace VonSense.App.Services;
 
 public sealed class JetBrainsMonoFontCollection() : EmbeddedFontCollection(
     new Uri("fonts:JetBrainsMono", UriKind.Absolute),
-    new Uri("avares://VonSense.App/Assets/Fonts", UriKind.Absolute));
+    new Uri("avares://VonSense/Assets/Fonts", UriKind.Absolute));
 
 public static class CodeFontService
 {

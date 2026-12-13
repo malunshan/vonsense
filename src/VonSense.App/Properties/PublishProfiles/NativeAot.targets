@@ -13,7 +13,7 @@
     <_NativeExtension Condition="$(VonSenseRid.StartsWith('osx-'))">.dylib</_NativeExtension>
   </PropertyGroup>
 
-  <!-- macOS 默认文件系统不区分大小写，先把 VonSense.App 写到包内，避免与 VonSense.app 同名。 -->
+  <!-- macOS 打包时直接将可执行文件写入应用包内的 Contents/MacOS 目录。 -->
   <PropertyGroup Condition="$(VonSenseRid.StartsWith('osx-'))">
     <_Bundle>$(PublishDir)VonSense.app</_Bundle>
     <PublishDir>$(_Bundle)/Contents/MacOS/</PublishDir>
@@ -49,13 +49,9 @@
   </Target>
 
   <!-- Native AOT 的 CopyNativeBinary 在 Publish 之后执行，等最终二进制就位再打包。 -->
-  <Target Name="NameUnixExecutable" AfterTargets="CopyNativeBinary" Condition="!$(VonSenseRid.StartsWith('win-'))">
-    <Move SourceFiles="$(PublishDir)$(TargetName)" DestinationFiles="$(PublishDir)VonSense" />
-  </Target>
-
-  <Target Name="PackageMacApp" AfterTargets="NameUnixExecutable" Condition="$(VonSenseRid.StartsWith('osx-'))">
+  <Target Name="PackageMacApp" AfterTargets="CopyNativeBinary" Condition="$(VonSenseRid.StartsWith('osx-'))">
     <MakeDir Directories="$(_Bundle)/Contents/MacOS" />
-    <Move SourceFiles="$(PublishDir)VonSense" DestinationFiles="$(_Bundle)/Contents/MacOS/VonSense"
+    <Move SourceFiles="$(PublishDir)$(TargetName)" DestinationFiles="$(_Bundle)/Contents/MacOS/VonSense"
           Condition="'$([MSBuild]::NormalizeDirectory($(PublishDir)))' != '$([MSBuild]::NormalizeDirectory($(_Bundle)/Contents/MacOS))'" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)Info.plist" DestinationFolder="$(_Bundle)/Contents" />
     <Exec Command="/usr/bin/codesign --force --sign - &quot;$(_Bundle)&quot;" />

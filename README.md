@@ -51,7 +51,7 @@
 ```powershell
 dotnet build VonSense.sln --disable-build-servers -m:1
 ```
-*(若已完成首次还原，可追加 `--no-restore` 加快增量构建；Windows 下若当前已运行 `VonSense.App.exe`，重新编译前请先关闭应用窗口以免输出文件被占用。)*
+*(若已完成首次还原，可追加 `--no-restore` 加快增量构建；Windows 下若当前已运行 `VonSense.exe`，重新编译前请先关闭应用窗口以免输出文件被占用。)*
 
 ### 运行应用
 
@@ -79,8 +79,8 @@ dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-
 
 | 目标平台 | PublishProfile | 分发文件或应用包 |
 | --- | --- | --- |
-| Windows x64 | `WinX64` | `bin/publish/win-x64/VonSense.App.exe` |
-| Windows ARM64 | `WinArm64` | `bin/publish/win-arm64/VonSense.App.exe` |
+| Windows x64 | `WinX64` | `bin/publish/win-x64/VonSense.exe` |
+| Windows ARM64 | `WinArm64` | `bin/publish/win-arm64/VonSense.exe` |
 | Linux x64 | `LinuxX64` | `bin/publish/linux-x64/VonSense` |
 | Linux ARM64 | `LinuxArm64` | `bin/publish/linux-arm64/VonSense` |
 | macOS Intel | `OsxX64` | `bin/publish/osx-x64/VonSense.app` |
