@@ -2,7 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ae="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
              xmlns:loc="clr-namespace:VonSense.App.Localization"
-             x:Class="VonSense.App.Controls.BlameViewerControl">
+             xmlns:controls="clr-namespace:VonSense.App.Controls"
+             x:Class="VonSense.App.Controls.BlameViewerControl"
+             x:DataType="controls:BlameViewerControl">
   <Grid RowDefinitions="Auto,*" Background="{DynamicResource BgCanvas}">
     <!-- Re-blame Parent 追溯面包屑条 -->
     <Border x:Name="ReblameBar"

@@ -68,6 +68,17 @@ public partial class MainWindow : Window
         AppLocalization.LanguageChanged += OnBindingsOrLanguageChanged;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
 
+        TitleGrid.SizeChanged += (_, _) => UpdateTitleBar();
+        CodeAndCommentsGrid.SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Width < 650;
+            Grid.SetRow(FileIdentity, compact ? 1 : 0);
+            Grid.SetColumnSpan(FileIdentity, compact ? 3 : 1);
+            FileIdentity.Margin = compact ? new Thickness(0, 4, 0, 0) : default;
+            Grid.SetColumn(ViewSwitcher, compact ? 0 : 1);
+            LayoutHint.IsVisible = compact && e.NewSize.Width >= 430;
+            ToggleDiffLayoutBtn.Width = LayoutHint.IsVisible ? double.NaN : 26;
+        };
         WorkspaceGrid.SizeChanged += (_, _) => ClampSidebarOnResize();
         CodeAndCommentsGrid.SizeChanged += (_, _) => UpdateCommentsDrawerPresentation();
         SizeChanged += (_, _) => UpdateCommentsDrawerPresentation();
@@ -270,12 +281,25 @@ public partial class MainWindow : Window
         ToolTip.SetTip(NextHunkBtn, Tip("Main_TipNextHunk", AppCommandIds.NextHunk));
         ToolTip.SetTip(JumpToSourceBtn, Tip("Main_TipJumpToSource", AppCommandIds.JumpDiffToSource));
 
-        var rawQuickOpenGesture = _keybindings.GetGesture(AppCommandIds.QuickOpen);
-        QuickOpenShortcutBadge.IsVisible = !string.IsNullOrWhiteSpace(rawQuickOpenGesture);
+        UpdateTitleBar();
+    }
+
+    private void UpdateTitleBar()
+    {
+        if (TitleGrid.Bounds.Width <= 0 || _keybindings is null) return;
+        var available = TitleGrid.Bounds.Width - CaptionButtonsLeftSpacer.Width - CaptionButtonsRightSpacer.Width;
+        var width = WindowBoundsHelper.QuickOpenWidth(available);
+        bool compact = width == 32;
+        TitleGrid.ColumnDefinitions[3].Width = compact ? GridLength.Auto : GridLength.Star;
+        RepoMenuBtn.MaxWidth = Math.Clamp(available - 420, 76, 164);
+        QuickOpenBtn.MaxWidth = width;
+        SearchContent.ColumnSpacing = compact ? 0 : 8;
+        QuickOpenBtn.Padding = compact ? new Thickness(7, 3) : new Thickness(10, 3);
+        SearchCaption.IsVisible = !compact;
+        var gesture = _keybindings.GetGesture(AppCommandIds.QuickOpen);
+        QuickOpenShortcutBadge.IsVisible = !compact && !string.IsNullOrWhiteSpace(gesture);
         if (QuickOpenShortcutBadge.IsVisible)
-        {
-            QuickOpenShortcutText.Text = _keybindings.FormatForDisplay(rawQuickOpenGesture);
-        }
+            QuickOpenShortcutText.Text = _keybindings.FormatForDisplay(gesture);
     }
 
     private void ApplyThemeAndFonts(AppSettings settings)
@@ -460,6 +484,7 @@ public partial class MainWindow : Window
             CaptionButtonsLeftSpacer.Width = 0;
             CaptionButtonsRightSpacer.Width = 0;
         }
+        UpdateTitleBar();
     }
 
     private async void OnWorkingFileSelectionChanged(object? sender, SelectionChangedEventArgs e)

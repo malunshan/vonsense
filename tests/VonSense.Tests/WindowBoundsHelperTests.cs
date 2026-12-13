@@ -152,4 +152,26 @@ public sealed class WindowBoundsHelperTests
     {
         Assert.Equal(expected, WindowBoundsHelper.ClampSidebarWidth(desired, workspace));
     }
+
+    [Theory]
+    [InlineData(500, 132)]
+    [InlineData(619, 132)]
+    [InlineData(620, 170)]
+    [InlineData(779, 170)]
+    [InlineData(780, 248)]
+    public void BlameGutterShrinksWithEditor(double editorWidth, double expected)
+    {
+        Assert.Equal(expected, WindowBoundsHelper.BlameGutterWidth(editorWidth));
+    }
+
+    [Theory]
+    [InlineData(622, 32)]
+    [InlineData(759, 32)]
+    [InlineData(760, 170)]
+    [InlineData(850, 260)]
+    [InlineData(1400, 340)]
+    public void QuickOpenReservesSpaceForRepositoryAndBranch(double available, double expected)
+    {
+        Assert.Equal(expected, WindowBoundsHelper.QuickOpenWidth(available));
+    }
 }

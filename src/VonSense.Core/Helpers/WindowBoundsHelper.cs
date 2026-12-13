@@ -163,6 +163,13 @@ public static class WindowBoundsHelper
         return Math.Clamp(desiredWidth, 180.0, maxW);
     }
 
+    public static double BlameGutterWidth(double editorWidth) =>
+        editorWidth switch { > 0 and < 620 => 132, >= 620 and < 780 => 170, _ => 248 };
+
+    // 先预留仓库、分支及右侧操作的宽度，再决定是否能放下完整的搜索框。
+    public static double QuickOpenWidth(double availableTitleWidth) =>
+        availableTitleWidth < 760 ? 32 : Math.Min(340, availableTitleWidth - 590);
+
     private static (double MaxClientW, double MaxClientH, double MinW, double MinH) ComputeBoundsLimits(ScreenWorkArea screen)
     {
         var maxClientW = Math.Max(320.0, Math.Floor(screen.LogicalWidth - ChromeMarginHorizontal));

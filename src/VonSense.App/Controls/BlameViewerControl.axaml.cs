@@ -31,6 +31,7 @@ public partial class BlameViewerControl : UserControl
         _blameMargin = new BlameGutterMargin(this);
         Editor.TextArea.LeftMargins.Insert(0, _blameMargin);
         Editor.Options.HighlightCurrentLine = true;
+        Editor.SizeChanged += (_, e) => _blameMargin.Width = WindowBoundsHelper.BlameGutterWidth(e.NewSize.Width);
     }
 
     public event EventHandler<BlameLine>? CommitClicked;
@@ -204,7 +205,6 @@ public partial class BlameViewerControl : UserControl
 
     private sealed class BlameGutterMargin(BlameViewerControl owner) : AbstractMargin
     {
-        private const double GutterWidth = 248;
         private readonly BlameViewerControl _owner = owner;
         private readonly Dictionary<int, BlameLine> _linesByNumber = [];
         private string? _hoveredSha;
@@ -221,7 +221,7 @@ public partial class BlameViewerControl : UserControl
             InvalidateVisual();
         }
 
-        protected override Size MeasureOverride(Size availableSize) => new(GutterWidth, 0);
+        protected override Size MeasureOverride(Size availableSize) => new(double.IsNaN(Width) ? 248 : Width, 0);
 
         protected override void OnTextViewChanged(TextView? oldTextView, TextView? newTextView)
         {
@@ -383,13 +383,18 @@ public partial class BlameViewerControl : UserControl
                     FlowDirection.LeftToRight,
                     monoTypeface,
                     11.5,
-                    info.IsUncommitted ? fgMuted : accentBrush);
+                    info.IsUncommitted ? fgMuted : accentBrush)
+                {
+                    MaxTextWidth = 60,
+                    MaxLineCount = 1,
+                    Trimming = TextTrimming.CharacterEllipsis
+                };
                 context.DrawText(shaFt, new Point(6, y + Math.Max(0, (h - shaFt.Height) / 2)));
 
                 var ageText = info.IsUncommitted ? string.Empty : AppLocalization.FormatRelativeTime(info.AuthorTime, includeMonths: true);
                 FormattedText? ageFt = null;
                 var ageX = Bounds.Width - 10;
-                if (!string.IsNullOrEmpty(ageText))
+                if (Bounds.Width >= 240 && !string.IsNullOrEmpty(ageText))
                 {
                     ageFt = new FormattedText(
                         ageText,

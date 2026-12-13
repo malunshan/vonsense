@@ -41,7 +41,7 @@
               Background="{DynamicResource BgShell}"
               Padding="8,4"
               PointerPressed="OnTitleBarPointerPressed">
-        <Grid ColumnDefinitions="Auto,*,Auto,*,Auto" ColumnSpacing="8">
+        <Grid x:Name="TitleGrid" ColumnDefinitions="Auto,*,Auto,*,Auto" ColumnSpacing="8">
           <!-- macOS 原生红绿灯占位区 -->
           <Panel x:Name="CaptionButtonsLeftSpacer" Grid.Column="0" Width="0" IsHitTestVisible="False" />
 
@@ -252,17 +252,17 @@
             </Button>
           </Grid>
 
-          <!-- 中央：Codex / Antigravity 全局快搜命令胶囊 -->
+          <!-- 快搜在窄窗口下收为图标，给分支切换保留空间。 -->
           <Button x:Name="QuickOpenBtn"
                   Grid.Column="2"
                   Classes="command-pill"
-                  MinWidth="136"
+                  MinWidth="0"
                   MaxWidth="340"
                   IsVisible="{Binding HasRepo}"
                   Command="{Binding OpenQuickOpenCommand}">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <Grid x:Name="SearchContent" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
               <PathIcon Grid.Column="0" Width="13" Height="13" Foreground="{DynamicResource FgMuted}" Data="{StaticResource IconSearch}" />
-              <TextBlock Grid.Column="1"
+              <TextBlock x:Name="SearchCaption" Grid.Column="1"
                          FontSize="12"
                          VerticalAlignment="Center"
                          Foreground="{DynamicResource FgMuted}"
@@ -1180,13 +1180,13 @@
                     BorderBrush="{DynamicResource BorderSubtle}"
                     BorderThickness="0,0,0,1"
                     Padding="10,4">
-              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                <Grid Grid.Column="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+              <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+                <Grid x:Name="FileIdentity" Grid.Column="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" VerticalAlignment="Center">
                   <TextBlock Grid.Column="0"
                              FontSize="12.5"
                              FontWeight="Medium"
                              VerticalAlignment="Center"
-                             TextTrimming="CharacterEllipsis"
+                             TextTrimming="LeadingCharacterEllipsis"
                              ToolTip.Tip="{Binding ActiveTab.FullPath}"
                              Text="{Binding ActiveTab.FullPath}" />
                   <Border Grid.Column="1"
@@ -1206,7 +1206,7 @@
                 </Grid>
 
                 <!-- 中性抬升三态视图切换 -->
-                <Border Grid.Column="1"
+                <Border x:Name="ViewSwitcher" Grid.Column="1" HorizontalAlignment="Left"
                         VerticalAlignment="Center"
                         Background="{DynamicResource BgSegTrack}"
                         BorderBrush="{DynamicResource BorderSubtle}"
@@ -1240,16 +1240,14 @@
                             Spacing="3"
                             IsVisible="{Binding IsDiffView}">
                   <Button x:Name="ToggleDiffLayoutBtn"
-                          Classes="icon"
-                          Width="26"
-                          Height="26"
-                          MinWidth="26"
-                          MinHeight="26"
+                          Classes="icon" Padding="5,0"
+                          Height="26" MinWidth="26" MinHeight="26"
                           Command="{Binding ToggleDiffLayoutCommand}">
-                    <Panel>
+                    <StackPanel Orientation="Horizontal" Spacing="5">
                       <PathIcon Width="13" Height="13" IsVisible="{Binding IsSplitLayout}" Data="{StaticResource IconSplitView}" />
                       <PathIcon Width="13" Height="13" IsVisible="{Binding !IsSplitLayout}" Data="{StaticResource IconUnifiedView}" />
-                    </Panel>
+                      <TextBlock x:Name="LayoutHint" IsVisible="False" FontSize="11.5" Text="{Binding DiffLayoutShortLabel}" />
+                    </StackPanel>
                   </Button>
                   <Button x:Name="IgnoreWhitespaceBtn"
                           Classes="icon"
