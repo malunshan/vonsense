@@ -16,7 +16,7 @@
     <TextBlock x:Name="DisplayText"
                VerticalAlignment="Center"
                TextTrimming="CharacterEllipsis"
-               FontFamily="Consolas, Cascadia Code, monospace"
+               FontFamily="{StaticResource CodeMonoFont}"
                FontSize="12"
                Foreground="{DynamicResource FgPrimary}"
                Text="" />

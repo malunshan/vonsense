@@ -66,7 +66,7 @@ public sealed record AppSettings(
 
     public static AppSettings Default => new(
         Theme: AppThemeMode.System,
-        CodeFontFamily: "Cascadia Code, Consolas, JetBrains Mono, monospace",
+        CodeFontFamily: Helpers.CodeFontHelper.BundledFamilyName,
         CodeFontSize: 13.0,
         DefaultDiffLayout: DiffLayoutMode.Split,
         CustomGitPath: string.Empty,

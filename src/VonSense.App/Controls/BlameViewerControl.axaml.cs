@@ -45,7 +45,7 @@ public partial class BlameViewerControl : UserControl
     public void Configure(SyntaxHighlightService syntaxService, string fontFamily, double fontSize)
     {
         _syntaxService = syntaxService;
-        Editor.FontFamily = FontFamily.Parse(fontFamily);
+        Editor.FontFamily = CodeFontService.Parse(fontFamily);
         Editor.FontSize = fontSize;
 
         if (_textMateInstallation is null)
@@ -339,7 +339,7 @@ public partial class BlameViewerControl : UserControl
             context.FillRectangle(bgGutter, new Rect(0, 0, Bounds.Width, Bounds.Height));
             context.DrawLine(new Pen(borderBrush, 1), new Point(Bounds.Width - 0.5, 0), new Point(Bounds.Width - 0.5, Bounds.Height));
 
-            var monoTypeface = new Typeface("Consolas, Cascadia Code, monospace");
+            var monoTypeface = new Typeface(CodeFontService.BundledFontFamily);
             var uiTypeface = Typeface.Default;
 
             foreach (var vl in tv.VisualLines)

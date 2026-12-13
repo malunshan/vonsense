@@ -275,7 +275,7 @@
                          Text="{loc:Tr Main_CommandBarPlaceholder}" />
               <Border x:Name="QuickOpenShortcutBadge" Grid.Column="2" Classes="kbd-badge">
                 <TextBlock x:Name="QuickOpenShortcutText"
-                           FontFamily="Consolas, monospace"
+                           FontFamily="{StaticResource CodeMonoFont}"
                            FontSize="10.5"
                            Foreground="{DynamicResource FgSecondary}"
                            Text="Ctrl+P" />
@@ -566,7 +566,7 @@
                                       Margin="0,0,1,0"
                                       ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                             <Border Grid.Column="1" Classes="status-badge">
-                              <TextBlock FontFamily="Consolas, monospace"
+                              <TextBlock FontFamily="{StaticResource CodeMonoFont}"
                                          FontSize="11"
                                          FontWeight="Bold"
                                          HorizontalAlignment="Center"
@@ -621,7 +621,7 @@
                                       Margin="0,0,1,0"
                                       ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                             <Border Grid.Column="1" Classes="status-badge">
-                              <TextBlock FontFamily="Consolas, monospace"
+                              <TextBlock FontFamily="{StaticResource CodeMonoFont}"
                                          FontSize="11"
                                          FontWeight="Bold"
                                          HorizontalAlignment="Center"
@@ -755,7 +755,7 @@
                       </Grid>
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="13,0,0,0">
                         <TextBlock Grid.Column="0"
-                                   FontFamily="Consolas, monospace"
+                                   FontFamily="{StaticResource CodeMonoFont}"
                                    FontSize="11"
                                    Foreground="{DynamicResource FgSecondary}"
                                    Text="{Binding ShortSha}" />
@@ -810,7 +810,7 @@
                                   Margin="0,0,1,0"
                                   ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                         <Border Grid.Column="1" Classes="status-badge">
-                          <TextBlock FontFamily="Consolas, monospace"
+                          <TextBlock FontFamily="{StaticResource CodeMonoFont}"
                                      FontSize="11"
                                      FontWeight="Bold"
                                      HorizontalAlignment="Center"
@@ -907,7 +907,7 @@
                                 Margin="0,0,1,0"
                                 ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                       <Border Grid.Column="1" Classes="status-badge">
-                        <TextBlock FontFamily="Consolas, monospace"
+                        <TextBlock FontFamily="{StaticResource CodeMonoFont}"
                                    FontSize="11"
                                    FontWeight="Bold"
                                    HorizontalAlignment="Center"
@@ -961,7 +961,7 @@
                     <StackPanel Spacing="4" Margin="2,3">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                         <TextBlock Grid.Column="0"
-                                   FontFamily="Consolas, monospace"
+                                   FontFamily="{StaticResource CodeMonoFont}"
                                    FontSize="11.5"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource FgPrimary}"
@@ -1040,7 +1040,7 @@
                                   Margin="0,0,1,0"
                                   ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
                         <Border Grid.Column="1" Classes="status-badge">
-                          <TextBlock FontFamily="Consolas, monospace"
+                          <TextBlock FontFamily="{StaticResource CodeMonoFont}"
                                      FontSize="11"
                                      FontWeight="Bold"
                                      HorizontalAlignment="Center"
@@ -1373,10 +1373,10 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                               <controls:ReviewBadge Severity="{Binding Model.Severity}" Label="{Binding SeverityLabel}" />
                               <TextBlock Grid.Column="1" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" />
-                              <TextBlock Grid.Column="2" FontFamily="Consolas, monospace" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding LineRangeText}" />
+                              <TextBlock Grid.Column="2" FontFamily="{StaticResource CodeMonoFont}" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding LineRangeText}" />
                             </Grid>
                             <TextBlock IsVisible="{Binding SelectionPreview, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                       FontFamily="Cascadia Code, Consolas, monospace" FontSize="11.5"
+                                       FontFamily="{StaticResource CodeMonoFont}" FontSize="11.5"
                                        Foreground="{DynamicResource FgSecondary}" MaxLines="1"
                                        TextTrimming="CharacterEllipsis" Text="{Binding SelectionPreview}" />
                             <TextBlock FontSize="12" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"

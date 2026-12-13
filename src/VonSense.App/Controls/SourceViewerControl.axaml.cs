@@ -77,7 +77,7 @@ public partial class SourceViewerControl : UserControl
     public void Configure(SyntaxHighlightService syntaxService, string fontFamily, double fontSize)
     {
         _syntaxService = syntaxService;
-        Editor.FontFamily = FontFamily.Parse(fontFamily);
+        Editor.FontFamily = CodeFontService.Parse(fontFamily);
         Editor.FontSize = fontSize;
 
         if (_textMateInstallation is null)

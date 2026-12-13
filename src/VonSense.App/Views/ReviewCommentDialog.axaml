@@ -30,7 +30,7 @@
         <Border Background="{DynamicResource BgHeader}" BorderBrush="{DynamicResource BorderSubtle}"
                 BorderThickness="1" CornerRadius="6" Padding="10,7">
           <ScrollViewer MaxHeight="112" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-            <TextBlock x:Name="SelectedCode" FontFamily="Cascadia Code, Consolas, monospace"
+            <TextBlock x:Name="SelectedCode" FontFamily="{StaticResource CodeMonoFont}"
                        FontSize="12.5" Foreground="{DynamicResource FgPrimary}" />
           </ScrollViewer>
         </Border>

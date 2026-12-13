@@ -3,6 +3,7 @@
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
   <sys:Double x:Key="ScrollBarSize">12</sys:Double>
   <sys:Double x:Key="ScrollBarButtonArrowIconFontSize">8</sys:Double>
+  <FontFamily x:Key="CodeMonoFont">fonts:JetBrainsMono#JetBrains Mono</FontFamily>
 
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">

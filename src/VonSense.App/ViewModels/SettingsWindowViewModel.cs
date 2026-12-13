@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using VonSense.App.Services;
 using VonSense.Core.Helpers;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
@@ -91,15 +92,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
 
     public Func<string>? GetEngineLabel { get; init; }
     public string EngineLabel => GetEngineLabel?.Invoke() ?? string.Empty;
-    public FontFamily PreviewFont
-    {
-        get
-        {
-            if (string.IsNullOrWhiteSpace(CodeFontFamily)) return FontFamily.Default;
-            try { return FontFamily.Parse(CodeFontFamily); }
-            catch (Exception ex) when (ex is ArgumentException or FormatException) { return FontFamily.Default; }
-        }
-    }
+    public FontFamily PreviewFont => CodeFontService.ParseOrDefault(CodeFontFamily);
 
     public PaletteEditor Dark { get; }
     public PaletteEditor Light { get; }
@@ -158,12 +151,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     public IReadOnlyList<DiffPresetOption> DiffPresetOptions { get; private set; } = [];
 
     public IReadOnlyList<FontPreset> FontPresets { get; } =
-    [
-        new(AppSettings.Default.CodeFontFamily),
-        new("JetBrains Mono, Cascadia Code, Consolas, monospace"),
-        new("Consolas, monospace"),
-        new("SF Mono, Menlo, monospace")
-    ];
+        CodeFontService.GetAvailableFontPresets().Select(static family => new FontPreset(family)).ToList();
 
     partial void OnKeybindingSearchQueryChanged(string value) => ReloadKeybindings();
     partial void OnOnlyCustomizedChanged(bool value) => ReloadKeybindings();
@@ -384,6 +372,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
             IsSaving = true;
             var updated = BuildUpdatedSettings();
             FontFamily.Parse(updated.CodeFontFamily);
+            CodeFontService.Parse(updated.CodeFontFamily);
             await _storage.SaveSettingsAsync(updated);
             _applySettingsCallback(updated);
             OnPropertyChanged(nameof(EngineLabel));

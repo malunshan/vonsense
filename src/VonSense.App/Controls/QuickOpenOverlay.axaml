@@ -44,7 +44,7 @@
                     Padding="6,2"
                     Click="OnCloseClick">
               <Border Classes="kbd-badge">
-                <TextBlock FontFamily="Consolas, monospace"
+                <TextBlock FontFamily="{StaticResource CodeMonoFont}"
                            FontSize="10.5"
                            Foreground="{DynamicResource FgSecondary}"
                            Text="Esc" />
@@ -97,7 +97,7 @@
                 </StackPanel>
                 <TextBlock Grid.Column="2"
                            VerticalAlignment="Center"
-                           FontFamily="Consolas, monospace"
+                           FontFamily="{StaticResource CodeMonoFont}"
                            FontSize="11.5"
                            Foreground="{DynamicResource FgSecondary}"
                            Text="{Binding RightMeta}" />

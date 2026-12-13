@@ -27,6 +27,7 @@ public static class Program
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
+            .ConfigureFonts(fontManager => fontManager.AddFontCollection(new Services.JetBrainsMonoFontCollection()))
             .With(CreateFontManagerOptions())
             .LogToTrace();
 

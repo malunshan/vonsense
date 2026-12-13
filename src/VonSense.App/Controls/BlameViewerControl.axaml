@@ -43,7 +43,7 @@
                    WordWrap="False"
                    Background="{DynamicResource BgCanvas}"
                    Foreground="{DynamicResource FgPrimary}"
-                   FontFamily="Cascadia Code, Consolas, monospace"
+                   FontFamily="{StaticResource CodeMonoFont}"
                    FontSize="13"
                    HorizontalScrollBarVisibility="Auto"
                    VerticalScrollBarVisibility="Auto">

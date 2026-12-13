@@ -194,7 +194,7 @@
                           <TextBlock Classes="label" Text="{Binding Label}" />
                           <Border Grid.Column="1" Background="{Binding Swatch}" BorderBrush="{DynamicResource BorderStrong}"
                                   BorderThickness="1" CornerRadius="5" />
-                          <TextBox Grid.Column="2" FontFamily="Consolas, monospace" Text="{Binding Value}"
+                          <TextBox Grid.Column="2" FontFamily="{StaticResource CodeMonoFont}" Text="{Binding Value}"
                                    Classes.invalid="{Binding IsInvalid}" AutomationProperties.Name="{Binding Label}" />
                           <TextBlock Grid.Column="2" Grid.Row="1" Classes="hint error" IsVisible="{Binding IsInvalid}"
                                      Text="{loc:Tr Settings_InvalidColor}" />

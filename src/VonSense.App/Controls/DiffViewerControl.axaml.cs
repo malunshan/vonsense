@@ -48,7 +48,7 @@ public partial class DiffViewerControl : UserControl
     public static readonly StyledProperty<FontFamily> CodeFontFamilyProperty =
         AvaloniaProperty.Register<DiffViewerControl, FontFamily>(
             nameof(CodeFontFamily),
-            FontFamily.Parse("Cascadia Code, Consolas, monospace"));
+            CodeFontService.BundledFontFamily);
 
     public static readonly StyledProperty<double> CodeFontSizeProperty =
         AvaloniaProperty.Register<DiffViewerControl, double>(nameof(CodeFontSize), 13.0);
@@ -96,7 +96,7 @@ public partial class DiffViewerControl : UserControl
         DiffColorPaletteConfig? diffColors = null)
     {
         _syntaxService = syntaxService;
-        CodeFontFamily = FontFamily.Parse(fontFamily);
+        CodeFontFamily = CodeFontService.Parse(fontFamily);
         CodeFontSize = fontSize;
         if (diffColors is not null)
         {
