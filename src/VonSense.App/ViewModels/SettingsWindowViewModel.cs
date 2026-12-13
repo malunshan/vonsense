@@ -415,7 +415,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
             string.IsNullOrWhiteSpace(CodeFontFamily) ? AppSettings.Default.CodeFontFamily : CodeFontFamily.Trim(),
             Math.Clamp(CodeFontSize, 10, 24),
             SelectedDiffLayoutOption?.Layout ?? _lastSavedSettings.DefaultDiffLayout,
-            CustomGitPath.Trim(),
+            SettingsHelper.NormalizeExecutablePath(CustomGitPath),
             new DiffColorPaletteConfig(SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft, Dark.Colors, Light.Colors),
             new LspSettings(LspEnabled, Servers[0].Config, Servers[1].Config, Servers[2].Config, Servers[3].Config),
             _lastSavedSettings.Language);

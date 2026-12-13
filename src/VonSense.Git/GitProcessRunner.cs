@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using VonSense.Core.Helpers;
 using VonSense.Core.Localization;
 
 namespace VonSense.Git;
@@ -28,7 +29,8 @@ public sealed class GitProcessRunner
 
     public void SetGitExecutable(string? path)
     {
-        _gitExecutable = string.IsNullOrWhiteSpace(path) ? "git" : path.Trim();
+        var normalized = SettingsHelper.NormalizeExecutablePath(path);
+        _gitExecutable = string.IsNullOrEmpty(normalized) ? "git" : normalized;
     }
 
     public async Task<GitCommandResult> RunAsync(

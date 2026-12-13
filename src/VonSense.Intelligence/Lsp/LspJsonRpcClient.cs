@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using VonSense.Core.Helpers;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
 
@@ -42,9 +43,11 @@ public sealed class LspJsonRpcClient : IAsyncDisposable, IDisposable
         string rootPath,
         CancellationToken ct = default)
     {
+        var normalized = SettingsHelper.NormalizeExecutablePath(command);
+        var resolved = SettingsHelper.LocateExecutable(normalized) ?? normalized;
         var psi = new ProcessStartInfo
         {
-            FileName = command,
+            FileName = resolved,
             Arguments = arguments ?? string.Empty,
             WorkingDirectory = rootPath,
             RedirectStandardInput = true,

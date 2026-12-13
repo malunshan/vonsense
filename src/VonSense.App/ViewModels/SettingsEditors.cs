@@ -61,7 +61,7 @@ public sealed partial class ServerEditor(string language, LspServerConfig initia
 
     public LspServerConfig Config
     {
-        get => new(Command.Trim(), Arguments.Trim());
+        get => new(SettingsHelper.NormalizeExecutablePath(Command), (Arguments ?? string.Empty).Trim());
         set
         {
             Command = value.Command;
