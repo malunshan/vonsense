@@ -491,37 +491,34 @@
                   BorderBrush="{DynamicResource BorderSubtle}"
                   BorderThickness="1"
                   CornerRadius="8"
-                  Padding="2">
-            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="2">
-              <Button Grid.Column="0"
-                      Classes="seg"
+                  Padding="1">
+            <controls:SidebarModePanel>
+              <controls:SidebarModePanel.Styles>
+                <Style Selector="Button.seg">
+                  <Setter Property="HorizontalAlignment" Value="Stretch" />
+                  <Setter Property="Margin" Value="1" />
+                  <Setter Property="Padding" Value="4,3" />
+                  <Setter Property="FontSize" Value="11.5" />
+                  <Setter Property="FontWeight" Value="Medium" />
+                </Style>
+              </controls:SidebarModePanel.Styles>
+              <Button Classes="seg"
                       Classes.active="{Binding IsWorkingTreeMode}"
-                      Padding="4,3"
-                      FontSize="11.5"
                       Content="{loc:Tr Main_ModeWorkingTree}"
                       Command="{Binding SwitchToWorkingTreeCommand}" />
-              <Button Grid.Column="1"
-                      Classes="seg"
+              <Button Classes="seg"
                       Classes.active="{Binding IsHistoryLogMode}"
-                      Padding="4,3"
-                      FontSize="11.5"
                       Content="{loc:Tr Main_ModeHistoryLog}"
                       Command="{Binding SwitchToHistoryLogCommand}" />
-              <Button Grid.Column="2"
-                      Classes="seg"
+              <Button Classes="seg"
                       Classes.active="{Binding IsBranchCompareMode}"
-                      Padding="4,3"
-                      FontSize="11.5"
                       Content="{loc:Tr Main_ModeBranchCompare}"
                       Command="{Binding SwitchToBranchCompareCommand}" />
-              <Button Grid.Column="3"
-                      Classes="seg"
+              <Button Classes="seg"
                       Classes.active="{Binding IsStashMode}"
-                      Padding="4,3"
-                      FontSize="11.5"
                       Content="{loc:Tr Main_ModeStash}"
                       Command="{Binding SwitchToStashCommand}" />
-            </Grid>
+            </controls:SidebarModePanel>
           </Border>
 
           <!-- 4 模式内容容器 -->
