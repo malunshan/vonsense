@@ -534,8 +534,10 @@
                              IsVisible="{Binding WorkingTreeProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                              Text="{Binding WorkingTreeProgressText}" />
 
+                  <TextBlock Margin="8,4" IsVisible="{Binding WorkingTreeClean}" TextWrapping="Wrap"
+                             Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Main_Clean}" />
                   <!-- 已暂存 -->
-                  <StackPanel Spacing="3">
+                  <StackPanel Spacing="3" IsVisible="{Binding !WorkingTreeClean}">
                     <TextBlock Margin="8,2"
                                FontSize="11"
                                FontWeight="SemiBold"
@@ -596,7 +598,7 @@
                   </StackPanel>
 
                   <!-- 未暂存与未跟踪 -->
-                  <StackPanel Spacing="3">
+                  <StackPanel Spacing="3" IsVisible="{Binding !WorkingTreeClean}">
                     <TextBlock Margin="8,2"
                                FontSize="11"
                                FontWeight="SemiBold"
@@ -730,6 +732,8 @@
                          Foreground="{DynamicResource FgMuted}"
                          Text="{loc:Tr Main_MultiCommitHint}" />
 
+              <TextBlock Grid.Row="2" Margin="12" IsVisible="{Binding NoHistory}" FontSize="12" TextWrapping="Wrap"
+                         Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_NoHistory}" />
               <ListBox x:Name="CommitsListBox"
                        Grid.Row="2"
                        Margin="4,0,2,0"
@@ -950,6 +954,8 @@
                 </Grid>
               </StackPanel>
 
+              <TextBlock Grid.Row="1" Margin="12" IsVisible="{Binding NoStashes}" FontSize="12" TextWrapping="Wrap"
+                         Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_NoStashes}" />
               <ListBox Grid.Row="1"
                        Margin="4,0,2,0"
                        Classes="compact-list"
@@ -1296,14 +1302,20 @@
 
               <!-- 无打开文件时的空提示 -->
               <Grid Grid.Column="0" IsVisible="{Binding !HasActiveTab}" Background="{DynamicResource BgCanvas}">
-                <TextBlock HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           Margin="20"
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" Spacing="12">
+                  <TextBlock IsVisible="{Binding !ShowCleanActions}"
                            TextWrapping="Wrap"
                            TextAlignment="Center"
                            FontSize="13.5"
                            Foreground="{DynamicResource FgMuted}"
                            Text="{loc:Tr Main_EmptyTabHint}" />
+                  <TextBlock IsVisible="{Binding ShowCleanActions}" TextAlignment="Center" TextWrapping="Wrap"
+                             FontSize="15" FontWeight="SemiBold" Text="{loc:Tr Main_Clean}" />
+                  <WrapPanel HorizontalAlignment="Center" IsVisible="{Binding ShowCleanActions}">
+                    <Button Classes="pill" Margin="4" Content="{loc:Tr Main_BrowseHistory}" Command="{Binding SwitchToHistoryLogCommand}" />
+                    <Button Classes="pill" Margin="4" Content="{loc:Tr Main_BrowseFiles}" Command="{Binding OpenQuickOpenCommand}" />
+                  </WrapPanel>
+                </StackPanel>
               </Grid>
 
               <!-- 窄屏浮层模式下点击关闭半透明遮罩 -->
@@ -1353,6 +1365,8 @@
                   </Border>
                   <TextBlock Grid.Row="1" IsVisible="{Binding !CanCommentOnVersion}" Text="{loc:Tr Status_BlameCommentUnavailable}"
                              Foreground="{DynamicResource FgSecondary}" FontSize="12.5" TextWrapping="Wrap" Margin="12,10,12,0" />
+                  <TextBlock Grid.Row="2" IsVisible="{Binding NoComments}" Text="{loc:Tr Main_NoComments}"
+                             Foreground="{DynamicResource FgMuted}" FontSize="12.5" TextWrapping="Wrap" Margin="12,18" />
                   <ListBox Grid.Row="2"
                            Classes="compact-list"
                            ItemsSource="{Binding TargetComments}"
@@ -1388,6 +1402,8 @@
         </Border>
       </Grid>
 
+      <ProgressBar Grid.Row="2" Height="2" MinHeight="0" VerticalAlignment="Top"
+                   IsIndeterminate="True" IsVisible="{Binding IsBusy}" IsHitTestVisible="False" />
       <!-- 底部静默发丝状态栏 -->
       <Border Grid.Row="3"
               MinHeight="22"

@@ -467,4 +467,10 @@
   <data name="QuickOpen_FooterKeys" xml:space="preserve"><value>↑↓ 选择 · Enter 打开 · @ 符号 · # 全局文本</value></data>
   <data name="Status_BlameCommentUnavailable" xml:space="preserve"><value>请在当前审查版本的有效代码行上添加批注。</value></data>
   <data name="Main_NeedsComparison" xml:space="preserve"><value>对比条件已更改，请重新生成对比。</value></data>
+  <data name="Main_Clean" xml:space="preserve"><value>工作区没有变更</value></data>
+  <data name="Main_BrowseHistory" xml:space="preserve"><value>查看历史</value></data>
+  <data name="Main_BrowseFiles" xml:space="preserve"><value>快速打开文件</value></data>
+  <data name="Main_NoStashes" xml:space="preserve"><value>暂无储藏</value></data>
+  <data name="Main_NoComments" xml:space="preserve"><value>本次审查暂无批注</value></data>
+  <data name="Main_NoHistory" xml:space="preserve"><value>没有匹配的提交</value></data>
 </root>

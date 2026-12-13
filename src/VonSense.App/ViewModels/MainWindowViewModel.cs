@@ -41,6 +41,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _needsComparison;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCleanActions))]
+    private bool _workingTreeClean;
+
+    [ObservableProperty]
+    private bool _noHistory;
+
+    public bool NoComments => TargetComments.Count == 0;
+    public bool ShowCleanActions => WorkingTreeClean && IsWorkingTreeMode;
+
+    [ObservableProperty]
+    private bool _noStashes;
     private string _commitRangeOldestShortSha = string.Empty;
     private string _commitRangeNewestShortSha = string.Empty;
 
@@ -408,16 +421,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await RefreshWorkingTreeAsync();
-        await LoadBranchesAsync();
-        await LoadLogAsync();
-        await LoadStashesAsync();
-        if (ActiveTab is not null)
+        try
         {
-            await LoadActiveTabContentAsync(focusLine: GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber);
-        }
+            IsBusy = true;
+            await RefreshWorkingTreeAsync();
+            await LoadBranchesAsync(CompareBaseBranch?.Name, CompareTargetBranch?.Name);
+            await LoadLogAsync();
+            await LoadStashesAsync();
+            if (ActiveTab is not null)
+                await LoadActiveTabContentAsync(focusLine: GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber);
 
-        SetLocalizedStatus(() => AppLocalization.GetString("Status_RepoRefreshed"));
+            SetLocalizedStatus(() => AppLocalization.GetString("Status_RepoRefreshed"));
+        }
+        catch (Exception ex)
+        {
+            SetLocalizedStatus(() => AppLocalization.Format("Status_OperationFailed", ex.Message));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -430,7 +453,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         try
         {
-            var list = await _git.GetLogAsync(RepoPath, 0, 200, LogSearchQuery);
+            NoHistory = false;
+            var repo = RepoPath;
+            var list = await _git.GetLogAsync(repo, 0, 200, LogSearchQuery);
+            if (repo != RepoPath) return;
+            NoHistory = list.Count == 0;
             Commits.Clear();
             foreach (var commit in list)
             {
@@ -451,11 +478,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var statusTask = _git.GetWorkingTreeStatusAsync(RepoPath);
+        var repo = RepoPath;
+        var statusTask = _git.GetWorkingTreeStatusAsync(repo);
         var reviewKey = GetReviewTargetKey(new WorkingTreeTarget(false));
         var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, reviewKey);
         await Task.WhenAll(statusTask, statesTask);
 
+        if (repo != RepoPath) return;
         var status = statusTask.Result;
         var states = statesTask.Result;
 
@@ -488,6 +517,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             UnstagedFiles.Add(new FileChangeItemViewModel(f, StageFileCommand, DiscardFileCommand, reviewed, OnWorkingFileReviewedToggledAsync));
         }
 
+        WorkingTreeClean = StagedFiles.Count == 0 && UnstagedFiles.Count == 0;
         UpdateWorkingTreeProgress();
         OnPropertyChanged(nameof(StagedHeader));
         OnPropertyChanged(nameof(UnstagedHeader));
@@ -1225,6 +1255,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnModeChanged(SidebarMode value)
     {
         OnPropertyChanged(nameof(IsWorkingTreeMode));
+        OnPropertyChanged(nameof(ShowCleanActions));
         OnPropertyChanged(nameof(IsHistoryLogMode));
         OnPropertyChanged(nameof(IsBranchCompareMode));
         OnPropertyChanged(nameof(IsStashMode));
@@ -1639,6 +1670,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(CommentsHeader));
+        OnPropertyChanged(nameof(NoComments));
     }
 
     private async Task OnWorkingFileReviewedToggledAsync(FileChangeItemViewModel item, bool isReviewed)
@@ -1956,6 +1988,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _commentsTarget = null;
         TargetComments.Clear();
         OnPropertyChanged(nameof(CommentsHeader));
+        OnPropertyChanged(nameof(NoComments));
+        WorkingTreeClean = NoStashes = NoHistory = false;
         InvalidateComparison();
         NeedsComparison = false;
     }
@@ -2052,7 +2086,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         try
         {
-            var items = await _git.GetStashesAsync(RepoPath);
+            var repo = RepoPath;
+            NoStashes = false;
+            var items = await _git.GetStashesAsync(repo);
+            if (repo != RepoPath) return;
+            NoStashes = items.Count == 0;
             Stashes.Clear();
             foreach (var s in items)
             {
@@ -2351,6 +2389,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(StagedHeader));
         OnPropertyChanged(nameof(UnstagedHeader));
         OnPropertyChanged(nameof(CommentsHeader));
+        OnPropertyChanged(nameof(NoComments));
         OnPropertyChanged(nameof(SymbolEngineLabel));
         OnPropertyChanged(nameof(CompareFilesHeader));
         OnPropertyChanged(nameof(StatusBranchText));

@@ -467,4 +467,10 @@
   <data name="QuickOpen_FooterKeys" xml:space="preserve"><value>↑↓ Navigate · Enter Open · @ Symbols · # Text</value></data>
   <data name="Status_BlameCommentUnavailable" xml:space="preserve"><value>To comment, open a line in the version under review.</value></data>
   <data name="Main_NeedsComparison" xml:space="preserve"><value>Options changed. Run the comparison again.</value></data>
+  <data name="Main_Clean" xml:space="preserve"><value>Your working tree is clean</value></data>
+  <data name="Main_BrowseHistory" xml:space="preserve"><value>View history</value></data>
+  <data name="Main_BrowseFiles" xml:space="preserve"><value>Quick open</value></data>
+  <data name="Main_NoStashes" xml:space="preserve"><value>No stashes yet</value></data>
+  <data name="Main_NoComments" xml:space="preserve"><value>No comments on this review yet</value></data>
+  <data name="Main_NoHistory" xml:space="preserve"><value>No matching commits</value></data>
 </root>
