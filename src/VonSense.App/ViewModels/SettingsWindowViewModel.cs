@@ -75,56 +75,34 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     [ObservableProperty]
     private DiffPresetOption _selectedDiffPresetOption = null!;
 
-    [ObservableProperty]
-    private string _darkAddedBg = string.Empty;
+    [ObservableProperty] private bool _lspEnabled;
+    [ObservableProperty] private bool _isSaving;
+    [ObservableProperty] private bool _hasGeneralChanges;
+    [ObservableProperty] private bool _hasEditorChanges;
+    [ObservableProperty] private bool _hasLspChanges;
+    [ObservableProperty] private bool _hasChanges;
+    [ObservableProperty] private bool _isLightPreview;
+    [ObservableProperty] private bool _hasError;
 
-    [ObservableProperty]
-    private string _darkAddedWordBg = string.Empty;
+    public Func<string>? GetEngineLabel { get; init; }
+    public string EngineLabel => GetEngineLabel?.Invoke() ?? string.Empty;
+    public FontFamily PreviewFont
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(CodeFontFamily)) return FontFamily.Default;
+            try { return FontFamily.Parse(CodeFontFamily); }
+            catch (Exception ex) when (ex is ArgumentException or FormatException) { return FontFamily.Default; }
+        }
+    }
 
-    [ObservableProperty]
-    private string _darkDeletedBg = string.Empty;
-
-    [ObservableProperty]
-    private string _darkDeletedWordBg = string.Empty;
-
-    [ObservableProperty]
-    private string _lightAddedBg = string.Empty;
-
-    [ObservableProperty]
-    private string _lightAddedWordBg = string.Empty;
-
-    [ObservableProperty]
-    private string _lightDeletedBg = string.Empty;
-
-    [ObservableProperty]
-    private string _lightDeletedWordBg = string.Empty;
-
-    [ObservableProperty]
-    private bool _lspEnabled;
-
-    [ObservableProperty]
-    private string _lspCppCommand = "clangd";
-
-    [ObservableProperty]
-    private string _lspCppArgs = "--background-index";
-
-    [ObservableProperty]
-    private string _lspCSharpCommand = "csharp-ls";
-
-    [ObservableProperty]
-    private string _lspCSharpArgs = string.Empty;
-
-    [ObservableProperty]
-    private string _lspPythonCommand = "pyright-langserver";
-
-    [ObservableProperty]
-    private string _lspPythonArgs = "--stdio";
-
-    [ObservableProperty]
-    private string _lspTypeScriptCommand = "typescript-language-server";
-
-    [ObservableProperty]
-    private string _lspTypeScriptArgs = "--stdio";
+    public PaletteEditor Dark { get; }
+    public PaletteEditor Light { get; }
+    public PaletteEditor Preview => IsLightPreview ? Light : Dark;
+    public IBrush PreviewBackground => IsLightPreview ? Brushes.White : Brush.Parse("#141518");
+    public IBrush PreviewForeground => IsLightPreview ? Brush.Parse("#141416") : Brush.Parse("#F4F4F5");
+    public bool IsCustomPalette => SelectedDiffPresetOption?.Preset == DiffColorPreset.Custom;
+    public IReadOnlyList<ServerEditor> Servers { get; }
 
     [ObservableProperty]
     private int _selectedSectionIndex;
@@ -146,18 +124,18 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
 
         var palette = currentSettings.EffectiveDiffColors;
         RebuildLocalizedOptions(currentSettings.Language, currentSettings.Theme, currentSettings.DefaultDiffLayout, palette.Preset);
-        ApplyColorStrings(palette.Dark, palette.Light);
-
+        Dark = new(palette.Dark, OnColorEdited);
+        Light = new(palette.Light, OnColorEdited);
+        _isLightPreview = currentSettings.Theme == AppThemeMode.Light;
         var lsp = currentSettings.EffectiveLsp;
         _lspEnabled = lsp.Enabled;
-        _lspCppCommand = lsp.Cpp.Command;
-        _lspCppArgs = lsp.Cpp.Arguments;
-        _lspCSharpCommand = lsp.CSharp.Command;
-        _lspCSharpArgs = lsp.CSharp.Arguments;
-        _lspPythonCommand = lsp.Python.Command;
-        _lspPythonArgs = lsp.Python.Arguments;
-        _lspTypeScriptCommand = lsp.TypeScript.Command;
-        _lspTypeScriptArgs = lsp.TypeScript.Arguments;
+        Servers =
+        [
+            new("C / C++", lsp.Cpp, RefreshChanges),
+            new("C#", lsp.CSharp, RefreshChanges),
+            new("Python", lsp.Python, RefreshChanges),
+            new("TypeScript / JS", lsp.TypeScript, RefreshChanges)
+        ];
 
         ReloadKeybindings();
         AppLocalization.LanguageChanged += OnLanguageChanged;
@@ -173,30 +151,19 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
 
     public IReadOnlyList<DiffPresetOption> DiffPresetOptions { get; private set; } = [];
 
-    public IReadOnlyList<string> FontPresets { get; } =
+    public IReadOnlyList<FontPreset> FontPresets { get; } =
     [
-        "Cascadia Code, Consolas, JetBrains Mono, monospace",
-        "JetBrains Mono, Cascadia Code, Consolas, monospace",
-        "Consolas, monospace",
-        "SF Mono, Menlo, monospace"
+        new(AppSettings.Default.CodeFontFamily),
+        new("JetBrains Mono, Cascadia Code, Consolas, monospace"),
+        new("Consolas, monospace"),
+        new("SF Mono, Menlo, monospace")
     ];
 
     partial void OnKeybindingSearchQueryChanged(string value) => ReloadKeybindings();
-
     partial void OnSelectedLanguageOptionChanged(LanguageOption value)
     {
-        if (_suppressOptionSync || value is null)
-        {
-            return;
-        }
-
-        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusLanguageChanged"));
-        AppLocalization.SetLanguage(value.Mode);
-
-        var updated = _lastSavedSettings with { Language = value.Mode };
-        _lastSavedSettings = updated;
-        _applySettingsCallback(updated);
-        _ = PersistLanguageAsync(updated);
+        if (_suppressOptionSync || value is null) return;
+        _ = PersistLanguageAsync(_lastSavedSettings with { Language = value.Mode });
     }
 
     public void ReloadKeybindings()
@@ -291,93 +258,106 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusKeybindingsResetAll"));
     }
 
-    [RelayCommand]
-    private void SelectFontPreset(string preset)
+    partial void OnIsLightPreviewChanged(bool value)
     {
-        CodeFontFamily = preset;
+        OnPropertyChanged(nameof(Preview));
+        OnPropertyChanged(nameof(PreviewForeground));
+        OnPropertyChanged(nameof(PreviewBackground));
     }
-
-    public IBrush PreviewDarkAddedBg => ParseSwatch(DarkAddedBg, "#172A21");
-    public IBrush PreviewDarkAddedWordBg => ParseSwatch(DarkAddedWordBg, "#244D38");
-    public IBrush PreviewDarkDeletedBg => ParseSwatch(DarkDeletedBg, "#2B1A1E");
-    public IBrush PreviewDarkDeletedWordBg => ParseSwatch(DarkDeletedWordBg, "#55262E");
-    public IBrush PreviewLightAddedBg => ParseSwatch(LightAddedBg, "#EEFBF2");
-    public IBrush PreviewLightAddedWordBg => ParseSwatch(LightAddedWordBg, "#C9F0D6");
-    public IBrush PreviewLightDeletedBg => ParseSwatch(LightDeletedBg, "#FDF0EF");
-    public IBrush PreviewLightDeletedWordBg => ParseSwatch(LightDeletedWordBg, "#FAD1CE");
 
     partial void OnSelectedDiffPresetOptionChanged(DiffPresetOption value)
     {
-        if (_suppressOptionSync || _suppressPresetSync || value is null || value.Preset == DiffColorPreset.Custom)
+        OnPropertyChanged(nameof(IsCustomPalette));
+        if (_suppressOptionSync || value is null) return;
+        if (value.Preset != DiffColorPreset.Custom)
         {
-            return;
-        }
-
-        var preset = DiffColorPaletteConfig.FromPreset(value.Preset);
-        ApplyColorStrings(preset.Dark, preset.Light);
-    }
-
-    partial void OnDarkAddedBgChanged(string value) => HandleColorTextEdited(nameof(PreviewDarkAddedBg));
-    partial void OnDarkAddedWordBgChanged(string value) => HandleColorTextEdited(nameof(PreviewDarkAddedWordBg));
-    partial void OnDarkDeletedBgChanged(string value) => HandleColorTextEdited(nameof(PreviewDarkDeletedBg));
-    partial void OnDarkDeletedWordBgChanged(string value) => HandleColorTextEdited(nameof(PreviewDarkDeletedWordBg));
-    partial void OnLightAddedBgChanged(string value) => HandleColorTextEdited(nameof(PreviewLightAddedBg));
-    partial void OnLightAddedWordBgChanged(string value) => HandleColorTextEdited(nameof(PreviewLightAddedWordBg));
-    partial void OnLightDeletedBgChanged(string value) => HandleColorTextEdited(nameof(PreviewLightDeletedBg));
-    partial void OnLightDeletedWordBgChanged(string value) => HandleColorTextEdited(nameof(PreviewLightDeletedWordBg));
-
-    [RelayCommand]
-    private void ResetDiffColorsToSoft()
-    {
-        _suppressPresetSync = true;
-        try
-        {
-            SelectedDiffPresetOption = DiffPresetOptions[0];
-            ApplyColorStrings(DiffColorPaletteConfig.DefaultSoft.Dark, DiffColorPaletteConfig.DefaultSoft.Light);
-        }
-        finally
-        {
+            var preset = DiffColorPaletteConfig.FromPreset(value.Preset);
+            _suppressPresetSync = true;
+            Dark.Colors = preset.Dark;
+            Light.Colors = preset.Light;
             _suppressPresetSync = false;
         }
+        RefreshChanges();
+    }
 
-        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusDiffResetSoft"));
+    private void OnColorEdited()
+    {
+        if (_suppressPresetSync) return;
+        if (!IsCustomPalette) SelectedDiffPresetOption = DiffPresetOptions.First(o => o.Preset == DiffColorPreset.Custom);
+        RefreshChanges();
+    }
+
+    partial void OnSelectedThemeOptionChanged(ThemeOption value) => RefreshChanges();
+    partial void OnSelectedDiffLayoutOptionChanged(DiffLayoutOption value) => RefreshChanges();
+    partial void OnCustomGitPathChanged(string value) => RefreshChanges();
+    partial void OnCodeFontFamilyChanged(string value)
+    {
+        OnPropertyChanged(nameof(PreviewFont));
+        RefreshChanges();
+    }
+    partial void OnCodeFontSizeChanged(double value) => RefreshChanges();
+    partial void OnLspEnabledChanged(bool value) => RefreshChanges();
+
+    private void RefreshChanges()
+    {
+        if (_suppressOptionSync) return;
+        var draft = BuildUpdatedSettings();
+        var saved = _lastSavedSettings;
+        HasGeneralChanges = draft.Theme != saved.Theme || draft.DefaultDiffLayout != saved.DefaultDiffLayout
+            || draft.CustomGitPath != saved.CustomGitPath;
+        HasEditorChanges = draft.CodeFontFamily != saved.CodeFontFamily || draft.CodeFontSize != saved.CodeFontSize
+            || draft.EffectiveDiffColors != saved.EffectiveDiffColors;
+        HasLspChanges = draft.EffectiveLsp != saved.EffectiveLsp;
+        HasChanges = HasGeneralChanges || HasEditorChanges || HasLspChanges;
+        SetLocalizedStatus(() => HasChanges ? AppLocalization.GetString("Settings_Unsaved") : string.Empty);
     }
 
     [RelayCommand]
-    private async Task SaveAppearanceAsync()
-    {
-        var updated = BuildUpdatedSettings();
-        await _storage.SaveSettingsAsync(updated);
-        _lastSavedSettings = updated;
-        _applySettingsCallback(updated);
-        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusAppearanceSaved"));
-    }
-
-    [RelayCommand]
-    private async Task SaveLspAsync()
-    {
-        var updated = BuildUpdatedSettings();
-        await _storage.SaveSettingsAsync(updated);
-        _lastSavedSettings = updated;
-        _applySettingsCallback(updated);
-        var enabled = updated.EffectiveLsp.Enabled;
-        SetLocalizedStatus(() => AppLocalization.GetString(
-            enabled ? "Settings_StatusLspSavedEnabled" : "Settings_StatusLspSavedTreeSitterOnly"));
-    }
+    private void ResetDiffColorsToSoft() => SelectedDiffPresetOption = DiffPresetOptions[0];
 
     [RelayCommand]
     private void ResetLspDefaults()
     {
         var def = LspSettings.Default;
-        LspCppCommand = def.Cpp.Command;
-        LspCppArgs = def.Cpp.Arguments;
-        LspCSharpCommand = def.CSharp.Command;
-        LspCSharpArgs = def.CSharp.Arguments;
-        LspPythonCommand = def.Python.Command;
-        LspPythonArgs = def.Python.Arguments;
-        LspTypeScriptCommand = def.TypeScript.Command;
-        LspTypeScriptArgs = def.TypeScript.Arguments;
-        SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusLspReset"));
+        Servers[0].Config = def.Cpp;
+        Servers[1].Config = def.CSharp;
+        Servers[2].Config = def.Python;
+        Servers[3].Config = def.TypeScript;
+    }
+
+    public async Task<bool> SaveAllAsync()
+    {
+        if (IsSaving) return false;
+        if (Dark.Fields.Concat(Light.Fields).FirstOrDefault(f => f.IsInvalid) is { } invalid)
+        {
+            SelectedSectionIndex = 1;
+            IsLightPreview = Light.Fields.Contains(invalid);
+            SetLocalizedStatus(() => AppLocalization.GetString("Settings_InvalidColor"), true);
+            return false;
+        }
+
+        try
+        {
+            IsSaving = true;
+            var updated = BuildUpdatedSettings();
+            FontFamily.Parse(updated.CodeFontFamily);
+            await _storage.SaveSettingsAsync(updated);
+            _applySettingsCallback(updated);
+            OnPropertyChanged(nameof(EngineLabel));
+            _lastSavedSettings = updated;
+            RefreshChanges();
+            SetLocalizedStatus(() => AppLocalization.GetString("Settings_AllSaved"));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetLocalizedStatus(() => AppLocalization.Format("Settings_SaveFailed", ex.Message), true);
+            return false;
+        }
+        finally
+        {
+            IsSaving = false;
+        }
     }
 
     public void Dispose()
@@ -393,26 +373,34 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
             Math.Clamp(CodeFontSize, 10, 24),
             SelectedDiffLayoutOption?.Layout ?? _lastSavedSettings.DefaultDiffLayout,
             CustomGitPath.Trim(),
-            BuildDiffColorConfig(),
-            new LspSettings(
-                LspEnabled,
-                new LspServerConfig(LspCppCommand.Trim(), LspCppArgs.Trim()),
-                new LspServerConfig(LspCSharpCommand.Trim(), LspCSharpArgs.Trim()),
-                new LspServerConfig(LspPythonCommand.Trim(), LspPythonArgs.Trim()),
-                new LspServerConfig(LspTypeScriptCommand.Trim(), LspTypeScriptArgs.Trim())),
-            SelectedLanguageOption?.Mode ?? _lastSavedSettings.Language);
+            new DiffColorPaletteConfig(SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft, Dark.Colors, Light.Colors),
+            new LspSettings(LspEnabled, Servers[0].Config, Servers[1].Config, Servers[2].Config, Servers[3].Config),
+            _lastSavedSettings.Language);
     }
 
     private async Task PersistLanguageAsync(AppSettings updated)
     {
         try
         {
+            IsSaving = true;
+            AppLocalization.SetLanguage(updated.Language);
             await _storage.SaveSettingsAsync(updated);
+            _lastSavedSettings = updated;
+            _applySettingsCallback(updated);
+            OnPropertyChanged(nameof(EngineLabel));
+            SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusLanguageChanged"));
         }
         catch (Exception ex)
         {
-            var errMsg = ex.Message;
-            SetLocalizedStatus(() => AppLocalization.Format("Settings_StatusLanguageSaveFailed", errMsg));
+            _suppressOptionSync = true;
+            SelectedLanguageOption = LanguageOptions.First(o => o.Mode == _lastSavedSettings.Language);
+            _suppressOptionSync = false;
+            AppLocalization.SetLanguage(_lastSavedSettings.Language);
+            SetLocalizedStatus(() => AppLocalization.Format("Settings_StatusLanguageSaveFailed", ex.Message), true);
+        }
+        finally
+        {
+            IsSaving = false;
         }
     }
 
@@ -425,6 +413,8 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
 
         RebuildLocalizedOptions(currentLang, currentTheme, currentLayout, currentPreset);
         ReloadKeybindings();
+        foreach (var field in Dark.Fields.Concat(Light.Fields)) field.RefreshLabel();
+        OnPropertyChanged(nameof(EngineLabel));
         StatusMessage = _statusFactory();
         if (HasConflict && _conflictMessageFactory is not null)
         {
@@ -482,8 +472,9 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         }
     }
 
-    private void SetLocalizedStatus(Func<string> factory)
+    private void SetLocalizedStatus(Func<string> factory, bool error = false)
     {
+        HasError = error;
         _statusFactory = factory;
         StatusMessage = factory();
     }
@@ -492,84 +483,6 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         _keybindingService.GetAll()
             .FirstOrDefault(d => string.Equals(d.CommandId, commandId, StringComparison.Ordinal))
             ?.DisplayName ?? fallback;
-
-    private void ApplyColorStrings(DiffThemeColors dark, DiffThemeColors light)
-    {
-        _suppressPresetSync = true;
-        try
-        {
-            DarkAddedBg = dark.AddedBg;
-            DarkAddedWordBg = dark.AddedWordBg;
-            DarkDeletedBg = dark.DeletedBg;
-            DarkDeletedWordBg = dark.DeletedWordBg;
-            LightAddedBg = light.AddedBg;
-            LightAddedWordBg = light.AddedWordBg;
-            LightDeletedBg = light.DeletedBg;
-            LightDeletedWordBg = light.DeletedWordBg;
-        }
-        finally
-        {
-            _suppressPresetSync = false;
-        }
-
-        NotifyAllPreviewSwatches();
-    }
-
-    private void HandleColorTextEdited(string swatchProperty)
-    {
-        OnPropertyChanged(swatchProperty);
-        if (_suppressPresetSync)
-        {
-            return;
-        }
-
-        _suppressPresetSync = true;
-        try
-        {
-            SelectedDiffPresetOption = DiffPresetOptions.First(o => o.Preset == DiffColorPreset.Custom);
-        }
-        finally
-        {
-            _suppressPresetSync = false;
-        }
-    }
-
-    private void NotifyAllPreviewSwatches()
-    {
-        OnPropertyChanged(nameof(PreviewDarkAddedBg));
-        OnPropertyChanged(nameof(PreviewDarkAddedWordBg));
-        OnPropertyChanged(nameof(PreviewDarkDeletedBg));
-        OnPropertyChanged(nameof(PreviewDarkDeletedWordBg));
-        OnPropertyChanged(nameof(PreviewLightAddedBg));
-        OnPropertyChanged(nameof(PreviewLightAddedWordBg));
-        OnPropertyChanged(nameof(PreviewLightDeletedBg));
-        OnPropertyChanged(nameof(PreviewLightDeletedWordBg));
-    }
-
-    private DiffColorPaletteConfig BuildDiffColorConfig()
-    {
-        var soft = DiffColorPaletteConfig.DefaultSoft;
-        return new DiffColorPaletteConfig(
-            SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft,
-            new DiffThemeColors(
-                NormalizeHexOrFallback(DarkAddedBg, soft.Dark.AddedBg),
-                NormalizeHexOrFallback(DarkAddedWordBg, soft.Dark.AddedWordBg),
-                NormalizeHexOrFallback(DarkDeletedBg, soft.Dark.DeletedBg),
-                NormalizeHexOrFallback(DarkDeletedWordBg, soft.Dark.DeletedWordBg)),
-            new DiffThemeColors(
-                NormalizeHexOrFallback(LightAddedBg, soft.Light.AddedBg),
-                NormalizeHexOrFallback(LightAddedWordBg, soft.Light.AddedWordBg),
-                NormalizeHexOrFallback(LightDeletedBg, soft.Light.DeletedBg),
-                NormalizeHexOrFallback(LightDeletedWordBg, soft.Light.DeletedWordBg)));
-    }
-
-    private static string NormalizeHexOrFallback(string raw, string fallback) =>
-        Color.TryParse(raw.Trim(), out _) ? raw.Trim() : fallback;
-
-    private static IBrush ParseSwatch(string raw, string fallback) =>
-        Color.TryParse(raw.Trim(), out var c)
-            ? new SolidColorBrush(c)
-            : new SolidColorBrush(Color.Parse(fallback));
 
     private void ClearConflictState()
     {
@@ -580,21 +493,23 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         ConflictMessage = string.Empty;
     }
 
-    public bool IsKeybindingsSection => SelectedSectionIndex == 0;
-    public bool IsGeneralSection => SelectedSectionIndex == 1;
-    public bool IsLspSection => SelectedSectionIndex == 2;
+    public bool IsGeneralSection => SelectedSectionIndex == 0;
+    public bool IsEditorSection => SelectedSectionIndex == 1;
+    public bool IsKeybindingsSection => SelectedSectionIndex == 2;
+    public bool IsLspSection => SelectedSectionIndex == 3;
 
     partial void OnSelectedSectionIndexChanged(int value)
     {
         OnPropertyChanged(nameof(IsKeybindingsSection));
         OnPropertyChanged(nameof(IsGeneralSection));
+        OnPropertyChanged(nameof(IsEditorSection));
         OnPropertyChanged(nameof(IsLspSection));
     }
 
     [RelayCommand]
     private void SelectSection(string indexText)
     {
-        if (int.TryParse(indexText, out var idx) && idx is >= 0 and <= 2)
+        if (int.TryParse(indexText, out var idx) && idx is >= 0 and <= 3)
         {
             SelectedSectionIndex = idx;
         }

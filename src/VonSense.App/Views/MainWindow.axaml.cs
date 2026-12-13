@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private bool _placementInitializedWithScreens;
     private bool _isClosingSaved;
     private WindowBoundsState? _lastNormalBounds;
+    private int _lastSettingsSection;
     private double _savedSidebarWidth = 256;
 
     public MainWindow()
@@ -337,7 +338,11 @@ public partial class MainWindow : Window
             _keybindings,
             _storage,
             _vm.Settings,
-            updated => _vm.ApplySettings(updated));
+            updated => _vm.ApplySettings(updated))
+        {
+            SelectedSectionIndex = _lastSettingsSection,
+            GetEngineLabel = () => _vm.SymbolEngineLabel
+        };
 
         var dlg = new SettingsWindow(settingsVm, _router);
         dlg.ApplySafeBounds(this);
@@ -345,6 +350,7 @@ public partial class MainWindow : Window
         try
         {
             await dlg.ShowDialog(this);
+            _lastSettingsSection = settingsVm.SelectedSectionIndex;
         }
         finally
         {
