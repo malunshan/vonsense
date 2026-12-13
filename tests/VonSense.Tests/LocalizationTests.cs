@@ -204,6 +204,7 @@ public sealed partial class LocalizationTests : IDisposable
             Assert.Contains("优先处理标记为 `[缺陷]`", zhPrompt);
 
             Assert.Equal("储藏", AppLocalization.GetString("Main_ModeStash"));
+            Assert.Equal("搜索", AppLocalization.GetString("Main_SearchBtn"));
             Assert.Equal("注解", AppLocalization.GetString("Main_ViewBlameBtn"));
             Assert.Equal("修正", AppLocalization.GetString("Main_Amend"));
             Assert.Equal("应用", AppLocalization.GetString("Main_StashApplyBtn"));

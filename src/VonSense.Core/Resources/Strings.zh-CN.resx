@@ -87,9 +87,9 @@
   <data name="Main_CommitMessageWatermark" xml:space="preserve"><value>输入提交说明...</value></data>
   <data name="Main_Amend" xml:space="preserve"><value>修正</value></data>
   <data name="Main_CommitBtn" xml:space="preserve"><value>提交</value></data>
-  <data name="Main_SearchCommitsWatermark" xml:space="preserve"><value>搜索提交信息...</value></data>
-  <data name="Main_SearchBtn" xml:space="preserve"><value>搜</value></data>
-  <data name="Main_MultiCommitHint" xml:space="preserve"><value>提示：按住 Ctrl / Shift 多选提交可查看聚合范围差异</value></data>
+  <data name="Main_SearchCommitsWatermark" xml:space="preserve"><value>提交信息</value></data>
+  <data name="Main_SearchBtn" xml:space="preserve"><value>搜索</value></data>
+  <data name="Main_MultiCommitHint" xml:space="preserve"><value>按住 Ctrl 或 Shift 多选提交，查看区间差异</value></data>
   <data name="Main_CompareBaseBranch" xml:space="preserve"><value>基准分支（左侧）</value></data>
   <data name="Main_CompareTargetBranch" xml:space="preserve"><value>目标分支（右侧）</value></data>
   <data name="Main_CompareThreeDot" xml:space="preserve"><value>使用合并基点 (A...B)</value></data>

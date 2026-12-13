@@ -709,11 +709,17 @@
             <Grid IsVisible="{Binding IsHistoryLogMode}" RowDefinitions="Auto,Auto,1.4*,Auto,*">
               <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,2,4,2" ColumnSpacing="4">
                 <TextBox Grid.Column="0"
+                         FontSize="12"
+                         Padding="5,4"
+                         VerticalContentAlignment="Center"
                          Watermark="{loc:Tr Main_SearchCommitsWatermark}"
                          Text="{Binding LogSearchQuery}"
                          KeyDown="OnLogSearchKeyDown" />
                 <Button Grid.Column="1"
                         Classes="pill compact"
+                        VerticalAlignment="Stretch"
+                        MinWidth="48"
+                        Padding="5,2"
                         Content="{loc:Tr Main_SearchBtn}"
                         Command="{Binding LoadLogCommand}" />
               </Grid>

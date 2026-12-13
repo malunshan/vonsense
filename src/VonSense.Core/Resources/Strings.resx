@@ -87,9 +87,9 @@
   <data name="Main_CommitMessageWatermark" xml:space="preserve"><value>Enter commit message...</value></data>
   <data name="Main_Amend" xml:space="preserve"><value>Amend</value></data>
   <data name="Main_CommitBtn" xml:space="preserve"><value>Commit</value></data>
-  <data name="Main_SearchCommitsWatermark" xml:space="preserve"><value>Search commit messages...</value></data>
+  <data name="Main_SearchCommitsWatermark" xml:space="preserve"><value>Commit message</value></data>
   <data name="Main_SearchBtn" xml:space="preserve"><value>Search</value></data>
-  <data name="Main_MultiCommitHint" xml:space="preserve"><value>Tip: Ctrl / Shift + click commits to view aggregated range Diff</value></data>
+  <data name="Main_MultiCommitHint" xml:space="preserve"><value>Ctrl/Shift-click to review a commit range</value></data>
   <data name="Main_CompareBaseBranch" xml:space="preserve"><value>Base Branch (Left)</value></data>
   <data name="Main_CompareTargetBranch" xml:space="preserve"><value>Target Branch (Right)</value></data>
   <data name="Main_CompareThreeDot" xml:space="preserve"><value>Use merge base (A...B)</value></data>
