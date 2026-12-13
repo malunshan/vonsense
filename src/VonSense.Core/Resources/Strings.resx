@@ -202,13 +202,13 @@
 
   <!-- Settings Window -->
   <data name="Settings_Title" xml:space="preserve"><value>VonSense Settings</value></data>
-  <data name="Settings_TabKeybindings" xml:space="preserve"><value>Keybindings</value></data>
-  <data name="Settings_SearchKeybindingsWatermark" xml:space="preserve"><value>Search command name, category, or ID...</value></data>
-  <data name="Settings_ResetAllKeybindings" xml:space="preserve"><value>Reset All Defaults</value></data>
+  <data name="Settings_TabKeybindings" xml:space="preserve"><value>Shortcuts</value></data>
+  <data name="Settings_SearchKeybindingsWatermark" xml:space="preserve"><value>Search commands, keys, categories or IDs</value></data>
+  <data name="Settings_ResetAllKeybindings" xml:space="preserve"><value>Reset all</value></data>
   <data name="Settings_OverwriteBinding" xml:space="preserve"><value>Overwrite</value></data>
   <data name="Settings_Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Settings_Reset" xml:space="preserve"><value>Reset</value></data>
-  <data name="Settings_KeybindingHint" xml:space="preserve"><value>Tip: Click a shortcut pill and press a new key combination to change (takes effect immediately; Esc cancels, Backspace clears).</value></data>
+  <data name="Settings_KeybindingHint" xml:space="preserve"><value>Click a shortcut to record. Esc cancels, Backspace clears. Changes save immediately.</value></data>
   <data name="Settings_TabGeneral" xml:space="preserve"><value>General</value></data>
   <data name="Settings_InterfaceLanguage" xml:space="preserve"><value>Interface Language</value></data>
   <data name="Settings_LanguageSystem" xml:space="preserve"><value>Follow System ({0})</value></data>
@@ -459,6 +459,11 @@
   <data name="Settings_DeletedLine" xml:space="preserve"><value>Deleted line</value></data>
   <data name="Settings_DeletedWord" xml:space="preserve"><value>Deleted word</value></data>
   <data name="Settings_InvalidColor" xml:space="preserve"><value>Enter a valid color, e.g. #172A21.</value></data>
+  <data name="Settings_ModifiedOnly" xml:space="preserve"><value>Modified only</value></data>
+  <data name="Settings_NoBindings" xml:space="preserve"><value>No matching shortcuts</value></data>
+  <data name="Settings_ClearFilter" xml:space="preserve"><value>Clear filters</value></data>
+  <data name="Settings_Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Settings_Restored" xml:space="preserve"><value>Restored previous shortcuts</value></data>
   <data name="Settings_Close" xml:space="preserve"><value>Close</value></data>
   <data name="Settings_SaveAll" xml:space="preserve"><value>Save all changes</value></data>
   <data name="Settings_ConfirmClose" xml:space="preserve"><value>Save changes before closing?</value></data>

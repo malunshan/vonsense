@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using VonSense.Core.Helpers;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
@@ -76,13 +77,17 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     private DiffPresetOption _selectedDiffPresetOption = null!;
 
     [ObservableProperty] private bool _lspEnabled;
+    [ObservableProperty] private bool _onlyCustomized;
     [ObservableProperty] private bool _isSaving;
+    [ObservableProperty] private bool _canUndoReset;
+    [ObservableProperty] private bool _hasCustomBindings;
     [ObservableProperty] private bool _hasGeneralChanges;
     [ObservableProperty] private bool _hasEditorChanges;
     [ObservableProperty] private bool _hasLspChanges;
     [ObservableProperty] private bool _hasChanges;
     [ObservableProperty] private bool _isLightPreview;
     [ObservableProperty] private bool _hasError;
+    private IReadOnlyList<KeybindingDefinition> _beforeReset = [];
 
     public Func<string>? GetEngineLabel { get; init; }
     public string EngineLabel => GetEngineLabel?.Invoke() ?? string.Empty;
@@ -103,6 +108,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     public IBrush PreviewForeground => IsLightPreview ? Brush.Parse("#141416") : Brush.Parse("#F4F4F5");
     public bool IsCustomPalette => SelectedDiffPresetOption?.Preset == DiffColorPreset.Custom;
     public IReadOnlyList<ServerEditor> Servers { get; }
+    public bool NoBindings => FilteredKeybindings.Count == 0;
 
     [ObservableProperty]
     private int _selectedSectionIndex;
@@ -160,6 +166,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     ];
 
     partial void OnKeybindingSearchQueryChanged(string value) => ReloadKeybindings();
+    partial void OnOnlyCustomizedChanged(bool value) => ReloadKeybindings();
     partial void OnSelectedLanguageOptionChanged(LanguageOption value)
     {
         if (_suppressOptionSync || value is null) return;
@@ -169,24 +176,20 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     public void ReloadKeybindings()
     {
         FilteredKeybindings.Clear();
-        var q = KeybindingSearchQuery.Trim();
-
-        foreach (var def in _keybindingService.GetAll())
+        var bindings = _keybindingService.GetAll();
+        HasCustomBindings = bindings.Any(d => d.CurrentGesture != d.DefaultGesture);
+        foreach (var def in bindings)
         {
-            if (!string.IsNullOrEmpty(q) &&
-                !def.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) &&
-                !def.Category.Contains(q, StringComparison.OrdinalIgnoreCase) &&
-                !def.CommandId.Contains(q, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
+            var display = _keybindingService.FormatForDisplay(def.CurrentGesture);
+            if ((OnlyCustomized && def.CurrentGesture == def.DefaultGesture)
+                || !SettingsHelper.MatchesKeybinding(def, display, KeybindingSearchQuery)) continue;
 
             FilteredKeybindings.Add(new KeybindingRowViewModel(
-                def,
-                _keybindingService.FormatForDisplay(def.CurrentGesture),
+                def, display,
                 OnGestureRecorded,
                 OnResetRow));
         }
+        OnPropertyChanged(nameof(NoBindings));
     }
 
     private void OnGestureRecorded(KeybindingRowViewModel row, string canonicalGesture)
@@ -211,6 +214,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         }
 
         ClearConflictState();
+        CanUndoReset = false;
         _keybindingService.SetBinding(row.CommandId, canonicalGesture, clearConflict: false);
         ReloadKeybindings();
         var commandId = row.CommandId;
@@ -220,6 +224,12 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     private void OnResetRow(KeybindingRowViewModel row)
     {
         ClearConflictState();
+        if (_keybindingService.FindConflict(row.CommandId, row.DefaultGesture) is not null)
+        {
+            OnGestureRecorded(row, row.DefaultGesture);
+            return;
+        }
+        CanUndoReset = false;
         _keybindingService.ResetBinding(row.CommandId);
         ReloadKeybindings();
         var commandId = row.CommandId;
@@ -236,6 +246,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         }
 
         var row = _pendingConflictRow;
+        CanUndoReset = false;
         _keybindingService.SetBinding(row.CommandId, _pendingConflictGesture, clearConflict: true);
         SetLocalizedStatus(() => AppLocalization.Format("Settings_StatusKeybindingOverwritten", ResolveCommandDisplayName(row.CommandId, row.DisplayName)));
         ClearConflictState();
@@ -253,9 +264,29 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     private void ResetAllKeybindings()
     {
         ClearConflictState();
+        _beforeReset = _keybindingService.GetAll().Where(d => d.CurrentGesture != d.DefaultGesture).ToList();
+        CanUndoReset = _beforeReset.Count > 0;
         _keybindingService.ResetAll();
         ReloadKeybindings();
         SetLocalizedStatus(() => AppLocalization.GetString("Settings_StatusKeybindingsResetAll"));
+    }
+
+    [RelayCommand]
+    private void UndoReset()
+    {
+        if (!CanUndoReset) return;
+        foreach (var def in _beforeReset)
+            _keybindingService.SetBinding(def.CommandId, def.CurrentGesture);
+        CanUndoReset = false;
+        ReloadKeybindings();
+        SetLocalizedStatus(() => AppLocalization.GetString("Settings_Restored"));
+    }
+
+    [RelayCommand]
+    private void ClearFilter()
+    {
+        KeybindingSearchQuery = string.Empty;
+        OnlyCustomized = false;
     }
 
     partial void OnIsLightPreviewChanged(bool value)

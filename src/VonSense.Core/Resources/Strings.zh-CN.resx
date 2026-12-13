@@ -202,13 +202,13 @@
 
   <!-- 设置窗口 -->
   <data name="Settings_Title" xml:space="preserve"><value>VonSense 设置</value></data>
-  <data name="Settings_TabKeybindings" xml:space="preserve"><value>快捷键设置</value></data>
-  <data name="Settings_SearchKeybindingsWatermark" xml:space="preserve"><value>搜索命令名称、分类或 ID...</value></data>
-  <data name="Settings_ResetAllKeybindings" xml:space="preserve"><value>恢复全部默认</value></data>
+  <data name="Settings_TabKeybindings" xml:space="preserve"><value>快捷键</value></data>
+  <data name="Settings_SearchKeybindingsWatermark" xml:space="preserve"><value>搜索命令、按键、分类或 ID</value></data>
+  <data name="Settings_ResetAllKeybindings" xml:space="preserve"><value>重置全部</value></data>
   <data name="Settings_OverwriteBinding" xml:space="preserve"><value>覆盖原绑定</value></data>
   <data name="Settings_Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Settings_Reset" xml:space="preserve"><value>重置</value></data>
-  <data name="Settings_KeybindingHint" xml:space="preserve"><value>提示：点击快捷键胶囊后直接按下新组合键即可修改（实时生效，Esc 取消，Backspace 清空）。</value></data>
+  <data name="Settings_KeybindingHint" xml:space="preserve"><value>点击按键即可录制，Esc 取消，Backspace 清空。修改自动保存。</value></data>
   <data name="Settings_TabGeneral" xml:space="preserve"><value>常规</value></data>
   <data name="Settings_InterfaceLanguage" xml:space="preserve"><value>界面语言</value></data>
   <data name="Settings_LanguageSystem" xml:space="preserve"><value>跟随系统 ({0})</value></data>
@@ -459,6 +459,11 @@
   <data name="Settings_DeletedLine" xml:space="preserve"><value>删除行</value></data>
   <data name="Settings_DeletedWord" xml:space="preserve"><value>删除词</value></data>
   <data name="Settings_InvalidColor" xml:space="preserve"><value>请输入有效颜色，例如 #172A21。</value></data>
+  <data name="Settings_ModifiedOnly" xml:space="preserve"><value>仅看已修改</value></data>
+  <data name="Settings_NoBindings" xml:space="preserve"><value>没有匹配的快捷键</value></data>
+  <data name="Settings_ClearFilter" xml:space="preserve"><value>清除筛选</value></data>
+  <data name="Settings_Undo" xml:space="preserve"><value>撤销</value></data>
+  <data name="Settings_Restored" xml:space="preserve"><value>已撤销重置</value></data>
   <data name="Settings_Close" xml:space="preserve"><value>关闭</value></data>
   <data name="Settings_SaveAll" xml:space="preserve"><value>保存全部更改</value></data>
   <data name="Settings_ConfirmClose" xml:space="preserve"><value>关闭前保存未应用的更改吗？</value></data>

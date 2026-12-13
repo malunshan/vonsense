@@ -125,6 +125,7 @@ public sealed partial class KeybindingRowViewModel : ObservableObject
     public string CommandId { get; }
     public string DisplayName { get; }
     public string Category { get; }
+    public string Details => $"{Category}  ·  {CommandId}";
     public string DefaultGesture { get; }
 
     [ObservableProperty]
