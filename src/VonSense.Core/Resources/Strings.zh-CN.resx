@@ -92,21 +92,20 @@
   <data name="Main_MultiCommitHint" xml:space="preserve"><value>按住 Ctrl 或 Shift 多选提交，查看区间差异</value></data>
   <data name="Main_CompareBaseBranch" xml:space="preserve"><value>基准分支（左侧）</value></data>
   <data name="Main_CompareTargetBranch" xml:space="preserve"><value>目标分支（右侧）</value></data>
-  <data name="Main_CompareThreeDot" xml:space="preserve"><value>使用合并基点 (A...B)</value></data>
+  <data name="Main_CompareThreeDot" xml:space="preserve"><value>从合并基点开始对比</value></data>
   <data name="Main_CompareRunBtn" xml:space="preserve"><value>生成分支差异对比</value></data>
   <data name="Main_CompareFilesCount" xml:space="preserve"><value>差异文件 ({0})</value></data>
   <data name="Main_StashMessageWatermark" xml:space="preserve"><value>储藏备注信息（可选）...</value></data>
-  <data name="Main_StashIncludeUntracked" xml:space="preserve"><value>含未跟踪 (-u)</value></data>
+  <data name="Main_StashIncludeUntracked" xml:space="preserve"><value>包含未跟踪文件</value></data>
   <data name="Main_StashSaveBtn" xml:space="preserve"><value>保存储藏</value></data>
   <data name="Main_StashApplyBtn" xml:space="preserve"><value>应用</value></data>
   <data name="Main_StashPopBtn" xml:space="preserve"><value>弹出</value></data>
   <data name="Main_StashDropBtn" xml:space="preserve"><value>丢弃</value></data>
-  <data name="Main_StashFilesHeader" xml:space="preserve"><value>储藏内含文件（含未跟踪）</value></data>
+  <data name="Main_StashFilesHeader" xml:space="preserve"><value>储藏中的文件</value></data>
   <data name="Main_ViewSourceBtn" xml:space="preserve"><value>源码</value></data>
   <data name="Main_ViewDiffBtn" xml:space="preserve"><value>对比</value></data>
   <data name="Main_ViewBlameBtn" xml:space="preserve"><value>注解</value></data>
   <data name="Main_ToggleDiffLayoutBtn" xml:space="preserve"><value>分栏/单栏</value></data>
-  <data name="Main_IgnoreWhitespaceBtn" xml:space="preserve"><value>-w</value></data>
   <data name="Main_PrevHunkBtn" xml:space="preserve"><value>↑ 块</value></data>
   <data name="Main_NextHunkBtn" xml:space="preserve"><value>↓ 块</value></data>
   <data name="Main_JumpToSourceBtn" xml:space="preserve"><value>源码</value></data>
@@ -354,7 +353,7 @@
   <data name="Keybinding_CmdViewDiff" xml:space="preserve"><value>切换到「源码对比」视图</value></data>
   <data name="Keybinding_CmdViewBlame" xml:space="preserve"><value>切换到「注解」视图</value></data>
   <data name="Keybinding_CmdToggleDiffLayout" xml:space="preserve"><value>切换左右分栏 / 单栏内联对比</value></data>
-  <data name="Keybinding_CmdToggleWhitespace" xml:space="preserve"><value>切换忽略空白字符 (-w)</value></data>
+  <data name="Keybinding_CmdToggleWhitespace" xml:space="preserve"><value>切换忽略空白字符</value></data>
   <data name="Keybinding_CmdNextHunk" xml:space="preserve"><value>跳转到下一个差异变更块</value></data>
   <data name="Keybinding_CmdPrevHunk" xml:space="preserve"><value>跳转到上一个差异变更块</value></data>
   <data name="Keybinding_CmdJumpDiffToSource" xml:space="preserve"><value>从当前差异行跳转到完整源码</value></data>
@@ -451,7 +450,7 @@
   <data name="Main_TipCloseTab" xml:space="preserve"><value>关闭标签页</value></data>
   <data name="Main_TipCloseComments" xml:space="preserve"><value>关闭批注面板</value></data>
   <data name="Main_TipToggleDiffLayout" xml:space="preserve"><value>切换左右分栏 / 单栏内联对比</value></data>
-  <data name="Main_TipIgnoreWhitespace" xml:space="preserve"><value>切换忽略空白字符 (-w)</value></data>
+  <data name="Main_TipIgnoreWhitespace" xml:space="preserve"><value>忽略空白字符</value></data>
   <data name="Main_TipPrevHunk" xml:space="preserve"><value>上一个变更块</value></data>
   <data name="Main_TipNextHunk" xml:space="preserve"><value>下一个变更块</value></data>
   <data name="Main_TipJumpToSource" xml:space="preserve"><value>跳转到完整源码</value></data>

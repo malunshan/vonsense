@@ -62,7 +62,7 @@
   <!-- Main Window -->
   <data name="Main_OpenRepo" xml:space="preserve"><value>Open Repo</value></data>
   <data name="Main_Recent" xml:space="preserve"><value>Recent ▾</value></data>
-  <data name="Main_SwitchBranchHeader" xml:space="preserve"><value>Switch Local Branch (git switch)</value></data>
+  <data name="Main_SwitchBranchHeader" xml:space="preserve"><value>Switch Local Branch</value></data>
   <data name="Main_ModeWorkingTree" xml:space="preserve"><value>Changes</value></data>
   <data name="Main_ModeHistoryLog" xml:space="preserve"><value>History</value></data>
   <data name="Main_ModeBranchCompare" xml:space="preserve"><value>Compare</value></data>
@@ -92,21 +92,20 @@
   <data name="Main_MultiCommitHint" xml:space="preserve"><value>Ctrl/Shift-click to review a commit range</value></data>
   <data name="Main_CompareBaseBranch" xml:space="preserve"><value>Base Branch (Left)</value></data>
   <data name="Main_CompareTargetBranch" xml:space="preserve"><value>Target Branch (Right)</value></data>
-  <data name="Main_CompareThreeDot" xml:space="preserve"><value>Use merge base (A...B)</value></data>
+  <data name="Main_CompareThreeDot" xml:space="preserve"><value>Compare from the merge base</value></data>
   <data name="Main_CompareRunBtn" xml:space="preserve"><value>Compare Branches</value></data>
   <data name="Main_CompareFilesCount" xml:space="preserve"><value>Changed Files ({0})</value></data>
   <data name="Main_StashMessageWatermark" xml:space="preserve"><value>Stash message (optional)...</value></data>
-  <data name="Main_StashIncludeUntracked" xml:space="preserve"><value>Include untracked (-u)</value></data>
+  <data name="Main_StashIncludeUntracked" xml:space="preserve"><value>Include untracked files</value></data>
   <data name="Main_StashSaveBtn" xml:space="preserve"><value>Save Stash</value></data>
   <data name="Main_StashApplyBtn" xml:space="preserve"><value>Apply</value></data>
   <data name="Main_StashPopBtn" xml:space="preserve"><value>Pop</value></data>
   <data name="Main_StashDropBtn" xml:space="preserve"><value>Drop</value></data>
-  <data name="Main_StashFilesHeader" xml:space="preserve"><value>Stash Files (incl. untracked)</value></data>
+  <data name="Main_StashFilesHeader" xml:space="preserve"><value>Stashed Files</value></data>
   <data name="Main_ViewSourceBtn" xml:space="preserve"><value>Source</value></data>
   <data name="Main_ViewDiffBtn" xml:space="preserve"><value>Diff</value></data>
   <data name="Main_ViewBlameBtn" xml:space="preserve"><value>Blame</value></data>
   <data name="Main_ToggleDiffLayoutBtn" xml:space="preserve"><value>Split / Unified</value></data>
-  <data name="Main_IgnoreWhitespaceBtn" xml:space="preserve"><value>-w</value></data>
   <data name="Main_PrevHunkBtn" xml:space="preserve"><value>↑ Hunk</value></data>
   <data name="Main_NextHunkBtn" xml:space="preserve"><value>↓ Hunk</value></data>
   <data name="Main_JumpToSourceBtn" xml:space="preserve"><value>Source</value></data>
@@ -301,7 +300,7 @@
   <!-- Blame Viewer & Parser -->
   <data name="Blame_BackParentBtn" xml:space="preserve"><value>← Back One Level</value></data>
   <data name="Blame_ResetBtn" xml:space="preserve"><value>Reset to Initial View</value></data>
-  <data name="Blame_CtxReblameParent" xml:space="preserve"><value>Trace Before This Commit (Re-blame Parent)</value></data>
+  <data name="Blame_CtxReblameParent" xml:space="preserve"><value>Blame Previous Revision</value></data>
   <data name="Blame_CtxViewCommitDiff" xml:space="preserve"><value>View Commit Diff</value></data>
   <data name="Blame_CtxGlobalSearch" xml:space="preserve"><value>Global Search Selected Text</value></data>
   <data name="Blame_EmptyOverlay" xml:space="preserve"><value>No Git Blame history available for this file (e.g., untracked or binary file)</value></data>
@@ -354,7 +353,7 @@
   <data name="Keybinding_CmdViewDiff" xml:space="preserve"><value>Switch to 'Diff' view</value></data>
   <data name="Keybinding_CmdViewBlame" xml:space="preserve"><value>Switch to 'Blame' view</value></data>
   <data name="Keybinding_CmdToggleDiffLayout" xml:space="preserve"><value>Toggle Split / Unified Diff layout</value></data>
-  <data name="Keybinding_CmdToggleWhitespace" xml:space="preserve"><value>Toggle Ignore Whitespace (-w)</value></data>
+  <data name="Keybinding_CmdToggleWhitespace" xml:space="preserve"><value>Toggle Ignore Whitespace</value></data>
   <data name="Keybinding_CmdNextHunk" xml:space="preserve"><value>Jump to next Diff hunk</value></data>
   <data name="Keybinding_CmdPrevHunk" xml:space="preserve"><value>Jump to previous Diff hunk</value></data>
   <data name="Keybinding_CmdJumpDiffToSource" xml:space="preserve"><value>Jump from Diff line to full source</value></data>
@@ -422,7 +421,7 @@
   <data name="Git_SubmoduleNone" xml:space="preserve"><value>none</value></data>
   <data name="Git_SubmoduleAdded" xml:space="preserve"><value>Added submodule @ {0}</value></data>
   <data name="Git_SubmoduleRemoved" xml:space="preserve"><value>Removed submodule (was {0})</value></data>
-  <data name="Git_SubmoduleDirtyOnly" xml:space="preserve"><value>Submodule {0} has uncommitted changes (-dirty)</value></data>
+  <data name="Git_SubmoduleDirtyOnly" xml:space="preserve"><value>Submodule {0} has uncommitted changes</value></data>
   <data name="Git_SubmoduleChanged" xml:space="preserve"><value>Submodule commit changed: {0} -&gt; {1}</value></data>
   <data name="Git_SubmoduleChangedDirtySuffix" xml:space="preserve"><value> (with uncommitted changes)</value></data>
   <data name="Git_SubmoduleNotInitializedSuffix" xml:space="preserve"><value> (submodule not initialized locally; inner commits unavailable)</value></data>
@@ -451,7 +450,7 @@
   <data name="Main_TipCloseTab" xml:space="preserve"><value>Close Tab</value></data>
   <data name="Main_TipCloseComments" xml:space="preserve"><value>Close Comments</value></data>
   <data name="Main_TipToggleDiffLayout" xml:space="preserve"><value>Toggle Split / Unified Diff</value></data>
-  <data name="Main_TipIgnoreWhitespace" xml:space="preserve"><value>Toggle Ignore Whitespace (-w)</value></data>
+  <data name="Main_TipIgnoreWhitespace" xml:space="preserve"><value>Ignore Whitespace</value></data>
   <data name="Main_TipPrevHunk" xml:space="preserve"><value>Previous Hunk</value></data>
   <data name="Main_TipNextHunk" xml:space="preserve"><value>Next Hunk</value></data>
   <data name="Main_TipJumpToSource" xml:space="preserve"><value>Go to Full Source</value></data>
