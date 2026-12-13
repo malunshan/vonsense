@@ -65,6 +65,38 @@ public sealed class SqliteStorageTests : IDisposable
         Assert.Equal(saved, reloaded);
     }
 
+    [Fact]
+    public async Task Storage_InitializesBaselineSchemaVersionOne()
+    {
+        var paths = new AppPaths(_tempDir);
+        var storage = new SqliteStorage(paths);
+
+        await storage.InitializeAsync();
+
+        await using var conn = new SqliteConnection($"Data Source={paths.DatabasePath}");
+        await conn.OpenAsync();
+
+        await using (var verCmd = conn.CreateCommand())
+        {
+            verCmd.CommandText = "SELECT MAX(version) FROM schema_migrations;";
+            var version = Convert.ToInt32(await verCmd.ExecuteScalarAsync());
+            Assert.Equal(1, version);
+        }
+
+        var columns = new List<string>();
+        await using (var colCmd = conn.CreateCommand())
+        {
+            colCmd.CommandText = "PRAGMA table_info(review_comments);";
+            await using var reader = await colCmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                columns.Add(reader.GetString(1));
+            }
+        }
+
+        Assert.Contains("selection_json", columns);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

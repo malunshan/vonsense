@@ -69,6 +69,28 @@ public sealed class ReviewStorageAndExportTests : IDisposable
     }
 
     [Fact]
+    public async Task Storage_RoundTripsAndClearsSelectionOnBothQueries()
+    {
+        var paths = new AppPaths(_tempDir);
+        var now = DateTimeOffset.UtcNow;
+        var comment = new ReviewComment("c1", _tempDir, "working-tree", "路径/示例.cs",
+            1, 1, DiffSide.Right, ReviewSeverity.Question, "选区批注", now, now);
+        var storage = new SqliteStorage(paths);
+        var selection = new ReviewTextSelection("旧\n新", [
+            new(DiffSide.Left, 5, 2, 5, 3), new(DiffSide.Right, 1, 0, 1, 1)]);
+        await storage.UpsertReviewCommentAsync(comment with { Selection = selection });
+        var reopened = new SqliteStorage(paths);
+        foreach (var path in new[] { null, comment.FilePath })
+        {
+            var saved = Assert.Single(await reopened.GetReviewCommentsAsync(_tempDir, comment.TargetKey, path));
+            Assert.Equal(selection.Text, saved.Selection!.Text);
+            Assert.Equal(selection.Spans.ToArray(), saved.Selection.Spans.ToArray());
+        }
+        await reopened.UpsertReviewCommentAsync(comment);
+        Assert.Null(Assert.Single(await storage.GetReviewCommentsAsync(_tempDir, comment.TargetKey)).Selection);
+    }
+
+    [Fact]
     public void ReviewExporter_ShouldFormatMarkdownAndAiFixPrompt()
     {
         var now = DateTimeOffset.UtcNow;

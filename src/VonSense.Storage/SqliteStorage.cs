@@ -320,7 +320,7 @@ public sealed class SqliteStorage : IAppStorage
         if (string.IsNullOrEmpty(filePath))
         {
             cmd.CommandText = """
-                SELECT id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc
+                SELECT id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc, selection_json
                 FROM review_comments
                 WHERE repo_path = $repo AND target_key = $target
                 ORDER BY file_path ASC, start_line ASC, created_utc ASC;
@@ -329,7 +329,7 @@ public sealed class SqliteStorage : IAppStorage
         else
         {
             cmd.CommandText = """
-                SELECT id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc
+                SELECT id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc, selection_json
                 FROM review_comments
                 WHERE repo_path = $repo AND target_key = $target AND file_path = $file
                 ORDER BY start_line ASC, created_utc ASC;
@@ -364,7 +364,8 @@ public sealed class SqliteStorage : IAppStorage
                 Severity: severity,
                 Body: reader.GetString(8),
                 CreatedUtc: created,
-                UpdatedUtc: updated));
+                UpdatedUtc: updated,
+                Selection: reader.IsDBNull(11) ? null : ReadSelection(reader.GetString(11))));
         }
 
         return list;
@@ -378,14 +379,15 @@ public sealed class SqliteStorage : IAppStorage
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO review_comments (id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc)
-            VALUES ($id, $repo, $target, $file, $start, $end, $side, $sev, $body, $created, $updated)
+            INSERT INTO review_comments (id, repo_path, target_key, file_path, start_line, end_line, side, severity, body, created_utc, updated_utc, selection_json)
+            VALUES ($id, $repo, $target, $file, $start, $end, $side, $sev, $body, $created, $updated, $selection)
             ON CONFLICT(id) DO UPDATE SET
                 start_line = excluded.start_line,
                 end_line = excluded.end_line,
                 side = excluded.side,
                 severity = excluded.severity,
                 body = excluded.body,
+                selection_json = excluded.selection_json,
                 updated_utc = excluded.updated_utc;
             """;
         cmd.Parameters.AddWithValue("$id", comment.Id);
@@ -399,7 +401,25 @@ public sealed class SqliteStorage : IAppStorage
         cmd.Parameters.AddWithValue("$body", comment.Body);
         cmd.Parameters.AddWithValue("$created", comment.CreatedUtc.ToString("O", CultureInfo.InvariantCulture));
         cmd.Parameters.AddWithValue("$updated", comment.UpdatedUtc.ToString("O", CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$selection", comment.Selection is null
+            ? DBNull.Value
+            : JsonSerializer.Serialize(comment.Selection, StorageJsonContext.Default.ReviewTextSelection));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static ReviewTextSelection? ReadSelection(string json)
+    {
+        try
+        {
+            var selection = JsonSerializer.Deserialize(json, StorageJsonContext.Default.ReviewTextSelection);
+            return selection is { Text.Length: > 0, Spans.Count: > 0 } && selection.Spans.All(s => s is not null)
+                ? selection : null;
+        }
+        catch (JsonException)
+        {
+            // 选区损坏时仍可读取原有行号和批注正文。
+            return null;
+        }
     }
 
     public async Task DeleteReviewCommentAsync(string commentId, CancellationToken ct = default)
@@ -478,7 +498,8 @@ public sealed class SqliteStorage : IAppStorage
                         severity TEXT NOT NULL,
                         body TEXT NOT NULL,
                         created_utc TEXT NOT NULL,
-                        updated_utc TEXT NOT NULL
+                        updated_utc TEXT NOT NULL,
+                        selection_json TEXT
                     );
 
                     CREATE INDEX IF NOT EXISTS idx_review_comments_lookup

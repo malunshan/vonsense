@@ -19,7 +19,24 @@ public sealed record ReviewComment(
     ReviewSeverity Severity,
     string Body,
     DateTimeOffset CreatedUtc,
-    DateTimeOffset UpdatedUtc);
+    DateTimeOffset UpdatedUtc,
+    ReviewTextSelection? Selection = null)
+{
+    public ReviewCommentRange Range => new(StartLine, EndLine, Side, Selection);
+}
+
+// 行号从 1 开始。列是 UTF-16 偏移量，从 0 开始，结束列不包含在选区内。
+public sealed record ReviewTextSpan(DiffSide Side, int StartLine, int StartColumn, int EndLine, int EndColumn);
+
+// 统一视图可能同时选中删除和新增行，跨折叠区的选区也需要多个独立片段。
+public sealed record ReviewTextSelection(string Text, IReadOnlyList<ReviewTextSpan> Spans);
+
+public sealed record ReviewCommentRange(
+    int StartLine, int EndLine, DiffSide Side, ReviewTextSelection? Selection = null)
+{
+    public ReviewCommentRange WithLines(int start, int end) =>
+        start == StartLine && end == EndLine ? this : new(start, end, Side);
+}
 
 public sealed record FileReviewState(
     string RepoPath,
