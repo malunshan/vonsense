@@ -378,6 +378,8 @@
   <data name="Export_PromptOldSideNote" xml:space="preserve"><value>（参考旧版位置）</value></data>
   <data name="Export_PromptCommentLabel" xml:space="preserve"><value>- **审查意见**：{0}</value></data>
   <data name="Export_PromptSnippetLabel" xml:space="preserve"><value>- **对应代码片段**：</value></data>
+  <data name="Export_OriginalSelection" xml:space="preserve"><value>**原始选中文本**</value></data>
+  <data name="Export_CurrentLines" xml:space="preserve"><value>**当前行内容**</value></data>
 
   <!-- Git 层 -->
   <data name="Git_CommandFailed" xml:space="preserve"><value>Git 命令执行失败（退出代码={0}）: {1}</value></data>

@@ -378,6 +378,8 @@
   <data name="Export_PromptOldSideNote" xml:space="preserve"><value> (referring to old version)</value></data>
   <data name="Export_PromptCommentLabel" xml:space="preserve"><value>- **Review Comment**: {0}</value></data>
   <data name="Export_PromptSnippetLabel" xml:space="preserve"><value>- **Code Snippet**:</value></data>
+  <data name="Export_OriginalSelection" xml:space="preserve"><value>**Original selection**</value></data>
+  <data name="Export_CurrentLines" xml:space="preserve"><value>**Current lines**</value></data>
 
   <!-- Git Layer -->
   <data name="Git_CommandFailed" xml:space="preserve"><value>Git command failed (ExitCode={0}): {1}</value></data>

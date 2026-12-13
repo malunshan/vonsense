@@ -90,6 +90,36 @@ public sealed class ReviewStorageAndExportTests : IDisposable
         Assert.Null(Assert.Single(await storage.GetReviewCommentsAsync(_tempDir, comment.TargetKey)).Selection);
     }
 
+    [Theory]
+    [InlineData("en-US", "Original selection", "Current lines")]
+    [InlineData("zh-CN", "原始选中文本", "当前行内容")]
+    public void BothExports_KeepExactSelectionEvenWhenSourceChanges(string language, string original, string current)
+    {
+        var selection = new ReviewTextSelection("旧值\n```", [new(DiffSide.Left, 2, 4, 3, 3)]);
+        var comment = new ReviewComment("1", _tempDir, "working-tree", "example.cs", 2, 3,
+            DiffSide.Left, ReviewSeverity.Bug, "说明", default, default, selection);
+        var target = new WorkingTreeTarget(false);
+        var culture = CultureInfo.GetCultureInfo(language);
+        foreach (var snippet in new[] { null, "different();" })
+        {
+            var md = ReviewExporter.ExportMarkdown("demo", target, [comment], _ => snippet, culture);
+            var prompt = ReviewExporter.ExportAiFixPrompt("demo", "main", target, [comment], _ => snippet, culture);
+            foreach (var result in new[] { md, prompt })
+            {
+                Assert.Contains(original, result);
+                Assert.Contains("````csharp", result);
+                Assert.Contains(selection.Text, result);
+                if (snippet is null)
+                    Assert.DoesNotContain(current, result);
+                else
+                {
+                    Assert.Contains(current, result);
+                    Assert.Contains(snippet, result);
+                }
+            }
+        }
+    }
+
     [Fact]
     public void ReviewExporter_ShouldFormatMarkdownAndAiFixPrompt()
     {

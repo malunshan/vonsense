@@ -44,14 +44,7 @@ public static class ReviewExporter
                 sb.AppendLine($"### [{FormatSeverity(c.Severity, targetCulture)}] {lineRange}{sideTag}");
                 sb.AppendLine();
 
-                var snippet = snippetResolver(c);
-                if (!string.IsNullOrWhiteSpace(snippet))
-                {
-                    sb.AppendLine($"```{lang}");
-                    sb.AppendLine(snippet.TrimEnd('\r', '\n'));
-                    sb.AppendLine("```");
-                    sb.AppendLine();
-                }
+                AppendCode(sb, c, snippetResolver(c), lang, targetCulture, isPrompt: false);
 
                 sb.AppendLine(c.Body.Trim());
                 sb.AppendLine();
@@ -113,18 +106,9 @@ public static class ReviewExporter
             sb.AppendLine($"### {idx++}. [{FormatSeverity(c.Severity, targetCulture)}] `{c.FilePath}:{range}`{sideNote}");
             sb.AppendLine();
             sb.AppendLine(AppLocalization.FormatForCulture(targetCulture, "Export_PromptCommentLabel", c.Body.Trim()));
-
-            var snippet = snippetResolver(c);
-            if (!string.IsNullOrWhiteSpace(snippet))
-            {
-                var lang = InferMarkdownFenceLanguage(c.FilePath);
-                sb.AppendLine(AppLocalization.GetString("Export_PromptSnippetLabel", targetCulture));
-                sb.AppendLine($"```{lang}");
-                sb.AppendLine(snippet.TrimEnd('\r', '\n'));
-                sb.AppendLine("```");
-            }
-
             sb.AppendLine();
+
+            AppendCode(sb, c, snippetResolver(c), InferMarkdownFenceLanguage(c.FilePath), targetCulture, isPrompt: true);
         }
 
         return sb.ToString();
@@ -132,6 +116,39 @@ public static class ReviewExporter
 
     public static string FormatSeverity(ReviewSeverity severity, CultureInfo? culture = null) =>
         AppLocalization.FormatSeverity(severity, culture);
+
+    private static void AppendCode(StringBuilder sb, ReviewComment comment, string? snippet,
+        string language, CultureInfo culture, bool isPrompt)
+    {
+        if (comment.Selection is { } selection)
+        {
+            sb.AppendLine(AppLocalization.GetString("Export_OriginalSelection", culture));
+            AppendBlock(selection.Text);
+        }
+
+        if (string.IsNullOrWhiteSpace(snippet) || snippet == comment.Selection?.Text) return;
+        if (comment.Selection is not null)
+            sb.AppendLine(AppLocalization.GetString("Export_CurrentLines", culture));
+        else if (isPrompt)
+            sb.AppendLine(AppLocalization.GetString("Export_PromptSnippetLabel", culture));
+        AppendBlock(snippet.TrimEnd('\r', '\n'));
+
+        void AppendBlock(string code)
+        {
+            // 选中的 Markdown 可能本身包含代码围栏。
+            int run = 0, width = 3;
+            foreach (var ch in code)
+            {
+                run = ch == '`' ? run + 1 : 0;
+                width = Math.Max(width, run + 1);
+            }
+            var fence = new string('`', width);
+            sb.AppendLine(fence + language);
+            sb.AppendLine(code);
+            sb.AppendLine(fence);
+            sb.AppendLine();
+        }
+    }
 
     private static int SeverityPriority(ReviewComment c) => c.Severity switch
     {

@@ -1582,6 +1582,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var fileLinesCache = new Dictionary<(string Path, DiffSide Side), string[]>();
         foreach (var c in comments)
         {
+            // 跨版本或跨折叠区时没有单一连续的源码范围，导出原始选区即可。
+            if (c.Selection is { Spans.Count: > 1 }) continue;
             var key = (c.FilePath, c.Side);
             if (!fileLinesCache.ContainsKey(key))
             {
@@ -1592,7 +1594,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         string? ResolveSnippet(ReviewComment c)
         {
-            if (!fileLinesCache.TryGetValue((c.FilePath, c.Side), out var lines) || lines.Length == 0)
+            if (c.Selection is { Spans.Count: > 1 } ||
+                !fileLinesCache.TryGetValue((c.FilePath, c.Side), out var lines) || c.StartLine > lines.Length)
             {
                 return null;
             }
