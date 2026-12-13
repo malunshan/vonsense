@@ -57,8 +57,9 @@ public partial class DiffViewerControl : UserControl
         ActualThemeVariantChanged += (_, _) => RefreshTheme();
         AddHandler(SyntaxCodeBlock.SymbolClickedEvent, OnSymbolClicked);
         AddHandler(PointerPressedEvent, OnDiffPointerPressedTunnel, RoutingStrategies.Tunnel);
-        AddHandler(PointerMovedEvent, OnDiffPointerMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(PointerReleasedEvent, OnDiffPointerReleased, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        // 更新选区会使文本布局失效，同一移动事件不能在冒泡阶段再次计算字符位置。
+        AddHandler(PointerMovedEvent, OnDiffPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, OnDiffPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         DiffList.ContainerPrepared += OnDiffContainerPrepared;
         DiffList.ContainerClearing += OnDiffContainerClearing;
     }

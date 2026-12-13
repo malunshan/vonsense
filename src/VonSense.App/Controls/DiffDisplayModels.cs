@@ -116,7 +116,14 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        // 单行及跨多行选区均由 DiffViewerControl 统一控制，避免被内置单行状态机打断
+        // 左键选区由 DiffViewerControl 管理，右键（含触控板辅助点按）仍需触发 Control.ContextRequested。
+        if (e.InitialPressMouseButton == MouseButton.Right)
+        {
+            var start = SelectionStart;
+            var end = SelectionEnd;
+            base.OnPointerReleased(e);
+            SetVisualSelection(start, end);
+        }
     }
 
     protected override void OnLostFocus(RoutedEventArgs e)
@@ -164,6 +171,12 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
         if (string.IsNullOrEmpty(text) || localPoint.X <= 0)
         {
             return 0;
+        }
+
+        // 快速拖选可能在下一帧布局前再次命中同一行。选区改变后要先恢复内联文本的测量约束。
+        if (!IsMeasureValid && Bounds.Width > 0)
+        {
+            Measure(new Size(Bounds.Width, double.PositiveInfinity));
         }
 
         var adjusted = new Point(
