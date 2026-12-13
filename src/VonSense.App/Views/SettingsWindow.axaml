@@ -108,7 +108,11 @@
               <Border Classes="group">
                 <StackPanel Spacing="8">
                   <TextBlock Classes="label" Text="{loc:Tr Settings_CustomGitPath}" />
-                  <TextBox Text="{Binding CustomGitPath}" Watermark="{loc:Tr Settings_CustomGitWatermark}" />
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                    <TextBox Text="{Binding CustomGitPath}" Watermark="{loc:Tr Settings_CustomGitWatermark}" />
+                    <Button Grid.Column="1" Classes="pill" Content="{loc:Tr Settings_Browse}" Click="OnBrowseGitClick" />
+                    <Button Grid.Column="2" Classes="pill" Content="{loc:Tr Settings_CheckPath}" Command="{Binding CheckGitCommand}" />
+                  </Grid>
                   <TextBlock Classes="hint" Text="{loc:Tr Settings_GitHint}" />
                 </StackPanel>
               </Border>
@@ -262,13 +266,18 @@
                   <TextBlock Classes="hint" Text="{Binding EngineLabel}" />
                 </StackPanel>
               </Border>
-              <Button HorizontalAlignment="Right" Classes="subtle compact" Content="{loc:Tr Settings_ResetLspDefaults}" Command="{Binding ResetLspDefaultsCommand}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Button Classes="pill compact" Content="{loc:Tr Settings_CheckServers}" Command="{Binding CheckServersCommand}" />
+                <Button Grid.Column="1" Classes="subtle compact" Content="{loc:Tr Settings_ResetLspDefaults}" Command="{Binding ResetLspDefaultsCommand}" />
+              </Grid>
               <ItemsControl ItemsSource="{Binding Servers}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ServerEditor">
                     <Border Classes="group" Margin="0,0,0,10">
                       <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="12">
                         <TextBlock Grid.ColumnSpan="2" FontWeight="SemiBold" Text="{Binding Language}" />
+                        <TextBlock Grid.Column="1" HorizontalAlignment="Right" Classes="hint" IsVisible="{Binding IsFound}" Text="{loc:Tr Settings_Found}" />
+                        <TextBlock Grid.Column="1" HorizontalAlignment="Right" Classes="hint error" IsVisible="{Binding IsMissing}" Text="{loc:Tr Settings_NotFound}" />
                         <TextBlock Grid.Row="1" Classes="hint" VerticalAlignment="Center" Text="{loc:Tr Settings_LspHeaderCmd}" />
                         <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Command}" ToolTip.Tip="{Binding Command}" />
                         <TextBlock Grid.Row="2" Classes="hint" VerticalAlignment="Center" Text="{loc:Tr Settings_LspHeaderArgs}" />

@@ -356,6 +356,18 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         Servers[3].Config = def.TypeScript;
     }
 
+    [RelayCommand]
+    private async Task CheckServersAsync() => await Task.WhenAll(Servers.Select(server => server.CheckAsync()));
+
+    [RelayCommand]
+    private async Task CheckGitAsync()
+    {
+        var path = CustomGitPath;
+        var found = await Task.Run(() => SettingsHelper.CanLocateExecutable(string.IsNullOrWhiteSpace(path) ? "git" : path));
+        if (path == CustomGitPath)
+            SetLocalizedStatus(() => AppLocalization.GetString(found ? "Settings_GitFound" : "Settings_GitMissing"), !found);
+    }
+
     public async Task<bool> SaveAllAsync()
     {
         if (IsSaving) return false;

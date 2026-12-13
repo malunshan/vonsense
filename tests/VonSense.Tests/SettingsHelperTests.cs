@@ -27,4 +27,15 @@ public sealed class SettingsHelperTests
     {
         Assert.False(SettingsHelper.MatchesKeybinding(QuickOpen, "Ctrl + P", "Primary+K"));
     }
+
+    [Fact]
+    public void CheckExecutableAcceptsInstalledProgramAndRejectsMissingFilesAndArguments()
+    {
+        var program = Environment.ProcessPath!;
+        Assert.True(SettingsHelper.CanLocateExecutable($" {program} "));
+        Assert.False(SettingsHelper.CanLocateExecutable(program + " --help"));
+        Assert.False(SettingsHelper.CanLocateExecutable(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.exe")));
+        Assert.False(SettingsHelper.CanLocateExecutable("  "));
+        Assert.False(SettingsHelper.CanLocateExecutable(Path.Combine(".", Path.GetFileName(program))));
+    }
 }

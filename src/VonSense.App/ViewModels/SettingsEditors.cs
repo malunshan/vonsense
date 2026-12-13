@@ -1,5 +1,6 @@
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using VonSense.Core.Helpers;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
 
@@ -51,6 +52,12 @@ public sealed partial class ServerEditor(string language, LspServerConfig initia
 
     [ObservableProperty] private string _command = initial.Command;
     [ObservableProperty] private string _arguments = initial.Arguments;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFound), nameof(IsMissing))]
+    private bool? _found;
+
+    public bool IsFound => Found == true;
+    public bool IsMissing => Found == false;
 
     public LspServerConfig Config
     {
@@ -62,6 +69,18 @@ public sealed partial class ServerEditor(string language, LspServerConfig initia
         }
     }
 
-    partial void OnCommandChanged(string value) => changed();
+    partial void OnCommandChanged(string value)
+    {
+        Found = null;
+        changed();
+    }
+
     partial void OnArgumentsChanged(string value) => changed();
+
+    public async Task CheckAsync()
+    {
+        var command = Command;
+        var result = await Task.Run(() => SettingsHelper.CanLocateExecutable(command));
+        if (command == Command) Found = result;
+    }
 }

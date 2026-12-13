@@ -2,8 +2,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using VonSense.Core.Localization;
 using Avalonia.Interactivity;
 using VonSense.App.Controls;
 using VonSense.App.Services;
@@ -89,6 +91,17 @@ public partial class SettingsWindow : Window
     private void OnLightClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is SettingsWindowViewModel vm) vm.IsLightPreview = true;
+    }
+
+    private async void OnBrowseGitClick(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = AppLocalization.GetString("Settings_CustomGitPath"),
+            AllowMultiple = false
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is { } path && DataContext is SettingsWindowViewModel vm)
+            vm.CustomGitPath = path;
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)

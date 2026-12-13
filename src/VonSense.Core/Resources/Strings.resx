@@ -232,7 +232,7 @@
   <data name="Settings_PreviewLight" xml:space="preserve"><value>Light Theme Preview</value></data>
   <data name="Settings_TabLsp" xml:space="preserve"><value>LSP</value></data>
   <data name="Settings_EnableLsp" xml:space="preserve"><value>Enable local language servers</value></data>
-  <data name="Settings_LspDescription" xml:space="preserve"><value>Note: Enter an executable name on PATH or a full path. Historical commits, branch comparisons, or unavailable servers automatically fall back to the built-in Tree-sitter engine (supports C++20 .cppm modules and multi-language indexing).</value></data>
+  <data name="Settings_LspDescription" xml:space="preserve"><value>Use LSP for workspace definitions. History and unavailable servers use Tree-sitter. Path checks do not start servers.</value></data>
   <data name="Settings_LspHeaderCmd" xml:space="preserve"><value>Command</value></data>
   <data name="Settings_LspHeaderArgs" xml:space="preserve"><value>Arguments</value></data>
   <data name="Settings_LspOptionalArgsWatermark" xml:space="preserve"><value>Optional args</value></data>
@@ -453,6 +453,10 @@
   <data name="Settings_EditorTitle" xml:space="preserve"><value>Editor &amp; Diff</value></data>
   <data name="Settings_LspTitle" xml:space="preserve"><value>Code intelligence (LSP)</value></data>
   <data name="Settings_GitHint" xml:space="preserve"><value>Leave blank to use git from your system PATH.</value></data>
+  <data name="Settings_Browse" xml:space="preserve"><value>Browse</value></data>
+  <data name="Settings_CheckPath" xml:space="preserve"><value>Check</value></data>
+  <data name="Settings_GitFound" xml:space="preserve"><value>Git executable found</value></data>
+  <data name="Settings_GitMissing" xml:space="preserve"><value>Git executable not found. Check the path.</value></data>
   <data name="Settings_PreviewComment" xml:space="preserve"><value>// Items in stock · 128</value></data>
   <data name="Settings_AddedLine" xml:space="preserve"><value>Added line</value></data>
   <data name="Settings_AddedWord" xml:space="preserve"><value>Added word</value></data>
@@ -464,6 +468,9 @@
   <data name="Settings_ClearFilter" xml:space="preserve"><value>Clear filters</value></data>
   <data name="Settings_Undo" xml:space="preserve"><value>Undo</value></data>
   <data name="Settings_Restored" xml:space="preserve"><value>Restored previous shortcuts</value></data>
+  <data name="Settings_CheckServers" xml:space="preserve"><value>Check command paths</value></data>
+  <data name="Settings_Found" xml:space="preserve"><value>Found</value></data>
+  <data name="Settings_NotFound" xml:space="preserve"><value>Not found</value></data>
   <data name="Settings_Close" xml:space="preserve"><value>Close</value></data>
   <data name="Settings_SaveAll" xml:space="preserve"><value>Save all changes</value></data>
   <data name="Settings_ConfirmClose" xml:space="preserve"><value>Save changes before closing?</value></data>

@@ -232,7 +232,7 @@
   <data name="Settings_PreviewLight" xml:space="preserve"><value>亮色主题预览</value></data>
   <data name="Settings_TabLsp" xml:space="preserve"><value>代码智能</value></data>
   <data name="Settings_EnableLsp" xml:space="preserve"><value>启用本地语言服务器</value></data>
-  <data name="Settings_LspDescription" xml:space="preserve"><value>说明：请填写已加入 PATH 的命令名或完整可执行文件路径。历史提交、分支对比或服务器不可用时将自动回落至内置 Tree-sitter 引擎（支持 C++20 .cppm 模块与多语言索引）。</value></data>
+  <data name="Settings_LspDescription" xml:space="preserve"><value>工作区优先使用 LSP 跳转定义，历史版本或服务不可用时使用 Tree-sitter。检查路径不会启动服务器。</value></data>
   <data name="Settings_LspHeaderCmd" xml:space="preserve"><value>命令或路径</value></data>
   <data name="Settings_LspHeaderArgs" xml:space="preserve"><value>启动参数</value></data>
   <data name="Settings_LspOptionalArgsWatermark" xml:space="preserve"><value>可选参数</value></data>
@@ -453,6 +453,10 @@
   <data name="Settings_EditorTitle" xml:space="preserve"><value>编辑器与差异</value></data>
   <data name="Settings_LspTitle" xml:space="preserve"><value>代码智能 (LSP)</value></data>
   <data name="Settings_GitHint" xml:space="preserve"><value>留空时使用系统 PATH 中的 git。</value></data>
+  <data name="Settings_Browse" xml:space="preserve"><value>浏览</value></data>
+  <data name="Settings_CheckPath" xml:space="preserve"><value>检查路径</value></data>
+  <data name="Settings_GitFound" xml:space="preserve"><value>已找到 Git 可执行文件</value></data>
+  <data name="Settings_GitMissing" xml:space="preserve"><value>未找到 Git 可执行文件，请检查路径。</value></data>
   <data name="Settings_PreviewComment" xml:space="preserve"><value>// 剩余库存 · 128</value></data>
   <data name="Settings_AddedLine" xml:space="preserve"><value>新增行</value></data>
   <data name="Settings_AddedWord" xml:space="preserve"><value>新增词</value></data>
@@ -464,6 +468,9 @@
   <data name="Settings_ClearFilter" xml:space="preserve"><value>清除筛选</value></data>
   <data name="Settings_Undo" xml:space="preserve"><value>撤销</value></data>
   <data name="Settings_Restored" xml:space="preserve"><value>已撤销重置</value></data>
+  <data name="Settings_CheckServers" xml:space="preserve"><value>检查命令路径</value></data>
+  <data name="Settings_Found" xml:space="preserve"><value>已找到</value></data>
+  <data name="Settings_NotFound" xml:space="preserve"><value>未找到</value></data>
   <data name="Settings_Close" xml:space="preserve"><value>关闭</value></data>
   <data name="Settings_SaveAll" xml:space="preserve"><value>保存全部更改</value></data>
   <data name="Settings_ConfirmClose" xml:space="preserve"><value>关闭前保存未应用的更改吗？</value></data>
