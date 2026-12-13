@@ -165,7 +165,7 @@ public partial class MainWindow : Window
         _vm.GetSourceCaretSymbolAction = () => SourceViewer.TryGetSymbolAtCaret();
         _vm.GetDiffFocusedSymbolAction = () => DiffViewer.TryGetSelectedSymbol();
         _vm.GetSourceSelectedRangeAction = () => SourceViewer.GetSelectedLineRange();
-        _vm.GetDiffAnchorAction = () => DiffViewer.GetAnchorLineAndSide();
+        _vm.GetDiffCommentRangeAction = DiffViewer.GetCommentRange;
         _vm.OpenCommentDialogAsync = ShowCommentDialogAsync;
         _vm.CopyToClipboardAsync = async text =>
         {
@@ -198,8 +198,8 @@ public partial class MainWindow : Window
         DiffViewer.StageHunkRequested += async (_, hunk) => await _vm.HandleStageHunkAsync(hunk);
         DiffViewer.UnstageHunkRequested += async (_, hunk) => await _vm.HandleUnstageHunkAsync(hunk);
         DiffViewer.DiscardHunkRequested += async (_, hunk) => await _vm.HandleDiscardHunkAsync(hunk);
-        DiffViewer.AddCommentRequested += async (_, args) =>
-            await _vm.AddCommentAsync(args.StartLine, args.EndLine, args.Side);
+        DiffViewer.AddCommentRequested += async (_, _) =>
+            await _vm.AddReviewCommentOnCurrentViewCommand.ExecuteAsync(null);
         DiffViewer.EditCommentRequested += async (_, comment) => await _vm.EditCommentAsync(comment);
         DiffViewer.DeleteCommentRequested += async (_, comment) => await _vm.DeleteCommentAsync(comment);
         DiffViewer.GlobalSearchRequested += async (_, q) =>
@@ -217,7 +217,7 @@ public partial class MainWindow : Window
         SourceViewer.AddCommentRequested += async (_, args) =>
         {
             var side = _vm.ActiveTab?.Side ?? DiffSide.Right;
-            await _vm.AddCommentAsync(args.StartLine, args.EndLine, side);
+            await _vm.AddCommentAsync(new ReviewCommentRange(args.StartLine, args.EndLine, side));
         };
         SourceViewer.GlobalSearchRequested += async (_, q) =>
             await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
@@ -620,14 +620,12 @@ public partial class MainWindow : Window
 
     private async Task<ReviewCommentDraft?> ShowCommentDialogAsync(
         string filePath,
-        DiffSide side,
-        int startLine,
-        int endLine,
+        ReviewCommentRange range,
         ReviewSeverity severity,
         string body)
     {
         var dlg = new ReviewCommentDialog();
-        dlg.Initialize(filePath, side, startLine, endLine, severity, body);
+        dlg.Initialize(filePath, range, severity, body);
         dlg.ApplySafeBounds(this);
         _router.IsSuspended = true;
         try

@@ -152,6 +152,7 @@ public sealed class ReviewCommentItemViewModel(ReviewComment model) : Observable
     public string FilePath => Model.FilePath;
     public string FileName => System.IO.Path.GetFileName(Model.FilePath);
     public string Body => Model.Body;
+    public string? SelectionPreview => Model.Selection?.Text.Trim();
     public string LineRangeText => Model.StartLine == Model.EndLine
         ? $"L{Model.StartLine}"
         : $"L{Model.StartLine}-L{Model.EndLine}";

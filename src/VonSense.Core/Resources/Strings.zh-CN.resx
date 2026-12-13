@@ -256,7 +256,9 @@
   <data name="Diff_CtxGlobalSearch" xml:space="preserve"><value>全局快搜选中文本</value></data>
   <data name="Diff_CtxJumpToSource" xml:space="preserve"><value>跳转到完整源码（对应行）</value></data>
   <data name="Diff_CtxJumpLeftToSource" xml:space="preserve"><value>跳到左侧（旧版）源码行</value></data>
-  <data name="Diff_CtxAddComment" xml:space="preserve"><value>在此行添加审查批注...</value></data>
+  <data name="Diff_CtxAddComment" xml:space="preserve"><value>在此行添加批注…</value></data>
+  <data name="Diff_CtxCommentSelection" xml:space="preserve"><value>为选中文本添加批注…</value></data>
+  <data name="Diff_CtxCommentRange" xml:space="preserve"><value>为选中范围添加批注（第 {0}–{1} 行）…</value></data>
   <data name="Diff_StageHunk" xml:space="preserve"><value>暂存块</value></data>
   <data name="Diff_UnstageHunk" xml:space="preserve"><value>取消暂存块</value></data>
   <data name="Diff_DiscardHunk" xml:space="preserve"><value>丢弃块</value></data>
@@ -310,6 +312,8 @@
 
   <!-- Review 批注弹窗与严重级别 -->
   <data name="Comment_DialogTitle" xml:space="preserve"><value>添加 / 编辑审查批注</value></data>
+  <data name="Comment_SelectedText" xml:space="preserve"><value>选中的代码</value></data>
+  <data name="Comment_RangeChanged" xml:space="preserve"><value>行号已更改。保存后将按整行批注，不再保留原选区。</value></data>
   <data name="Comment_StartLine" xml:space="preserve"><value>起始行</value></data>
   <data name="Comment_EndLine" xml:space="preserve"><value>结束行</value></data>
   <data name="Comment_Severity" xml:space="preserve"><value>严重级别</value></data>
@@ -323,6 +327,7 @@
   <data name="Comment_Save" xml:space="preserve"><value>保存批注</value></data>
   <data name="Comment_SideLeft" xml:space="preserve"><value>旧版左侧</value></data>
   <data name="Comment_SideRight" xml:space="preserve"><value>新版右侧</value></data>
+  <data name="Comment_MixedSides" xml:space="preserve"><value>旧版与新版</value></data>
 
   <!-- 快捷键 -->
   <data name="Keybinding_Unbound" xml:space="preserve"><value>未绑定</value></data>

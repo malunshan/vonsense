@@ -1375,6 +1375,10 @@
                               <TextBlock Grid.Column="1" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" />
                               <TextBlock Grid.Column="2" FontFamily="Consolas, monospace" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding LineRangeText}" />
                             </Grid>
+                            <TextBlock IsVisible="{Binding SelectionPreview, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       FontFamily="Cascadia Code, Consolas, monospace" FontSize="11.5"
+                                       Foreground="{DynamicResource FgSecondary}" MaxLines="1"
+                                       TextTrimming="CharacterEllipsis" Text="{Binding SelectionPreview}" />
                             <TextBlock FontSize="12" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                                        Foreground="{DynamicResource FgPrimary}" Text="{Binding Body}" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">

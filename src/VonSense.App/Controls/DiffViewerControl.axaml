@@ -82,14 +82,14 @@
       </ListBox.ItemsPanel>
 
       <ListBox.ContextMenu>
-        <ContextMenu>
+        <ContextMenu Opening="OnDiffMenuOpening">
           <MenuItem Header="{loc:Tr Diff_CtxCopySelected}" Click="OnCopySelectedTextMenuClick" />
           <MenuItem Header="{loc:Tr Diff_CtxGlobalSearch}" Click="OnGlobalSearchMenuClick" />
           <Separator />
           <MenuItem Header="{loc:Tr Diff_CtxJumpToSource}" Click="OnJumpToSourceMenuClick" />
           <MenuItem Header="{loc:Tr Diff_CtxJumpLeftToSource}" Click="OnJumpLeftToSourceMenuClick" />
           <Separator />
-          <MenuItem Header="{loc:Tr Diff_CtxAddComment}" Click="OnAddCommentMenuClick" />
+          <MenuItem x:Name="AddCommentMenuItem" Click="OnAddCommentMenuClick" />
         </ContextMenu>
       </ListBox.ContextMenu>
 

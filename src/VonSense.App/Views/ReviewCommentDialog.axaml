@@ -1,7 +1,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:VonSense.App.Localization"
+        xmlns:views="clr-namespace:VonSense.App.Views"
         x:Class="VonSense.App.Views.ReviewCommentDialog"
+        x:DataType="views:ReviewCommentDialog"
         Title="{loc:Tr Comment_DialogTitle}"
         Width="480"
         MinWidth="360"
@@ -23,11 +25,24 @@
                  Foreground="{DynamicResource FgSecondary}"
                  TextTrimming="CharacterEllipsis" />
 
-      <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="10">
+      <StackPanel x:Name="SelectionPreview" IsVisible="False" Spacing="6">
+        <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="{loc:Tr Comment_SelectedText}" />
+        <Border Background="{DynamicResource BgHeader}" BorderBrush="{DynamicResource BorderSubtle}"
+                BorderThickness="1" CornerRadius="6" Padding="10,7">
+          <ScrollViewer MaxHeight="112" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="SelectedCode" FontFamily="Cascadia Code, Consolas, monospace"
+                       FontSize="12.5" Foreground="{DynamicResource FgPrimary}" />
+          </ScrollViewer>
+        </Border>
+      </StackPanel>
+      <TextBlock x:Name="RangeChangedHint" IsVisible="False" TextWrapping="Wrap"
+                 FontSize="12" Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Comment_RangeChanged}" />
+
+      <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8">
         <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="12.5" Text="{loc:Tr Comment_StartLine}" />
         <NumericUpDown x:Name="StartLineInput"
                        Grid.Column="1"
-                       MinWidth="96"
+                       MinWidth="0"
                        HorizontalAlignment="Stretch"
                        Increment="1"
                        Minimum="1"
@@ -36,7 +51,7 @@
         <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12.5" Text="{loc:Tr Comment_EndLine}" />
         <NumericUpDown x:Name="EndLineInput"
                        Grid.Column="3"
-                       MinWidth="96"
+                       MinWidth="0"
                        HorizontalAlignment="Stretch"
                        Increment="1"
                        Minimum="1"

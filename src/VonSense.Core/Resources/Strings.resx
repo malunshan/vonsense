@@ -256,7 +256,9 @@
   <data name="Diff_CtxGlobalSearch" xml:space="preserve"><value>Global Search Selected Text</value></data>
   <data name="Diff_CtxJumpToSource" xml:space="preserve"><value>Go to Full Source (Matching Line)</value></data>
   <data name="Diff_CtxJumpLeftToSource" xml:space="preserve"><value>Go to Left (Old) Source Line</value></data>
-  <data name="Diff_CtxAddComment" xml:space="preserve"><value>Add Review Comment Here...</value></data>
+  <data name="Diff_CtxAddComment" xml:space="preserve"><value>Comment on This Line…</value></data>
+  <data name="Diff_CtxCommentSelection" xml:space="preserve"><value>Comment on Selected Text…</value></data>
+  <data name="Diff_CtxCommentRange" xml:space="preserve"><value>Comment on Lines {0}–{1}…</value></data>
   <data name="Diff_StageHunk" xml:space="preserve"><value>Stage Hunk</value></data>
   <data name="Diff_UnstageHunk" xml:space="preserve"><value>Unstage Hunk</value></data>
   <data name="Diff_DiscardHunk" xml:space="preserve"><value>Discard Hunk</value></data>
@@ -310,6 +312,8 @@
 
   <!-- Review Comment Dialog & Severities -->
   <data name="Comment_DialogTitle" xml:space="preserve"><value>Add / Edit Review Comment</value></data>
+  <data name="Comment_SelectedText" xml:space="preserve"><value>Selected code</value></data>
+  <data name="Comment_RangeChanged" xml:space="preserve"><value>Changing the line range attaches this comment to whole lines and removes the original selection.</value></data>
   <data name="Comment_StartLine" xml:space="preserve"><value>Start Line</value></data>
   <data name="Comment_EndLine" xml:space="preserve"><value>End Line</value></data>
   <data name="Comment_Severity" xml:space="preserve"><value>Severity</value></data>
@@ -323,6 +327,7 @@
   <data name="Comment_Save" xml:space="preserve"><value>Save Comment</value></data>
   <data name="Comment_SideLeft" xml:space="preserve"><value>Old (Left)</value></data>
   <data name="Comment_SideRight" xml:space="preserve"><value>New (Right)</value></data>
+  <data name="Comment_MixedSides" xml:space="preserve"><value>Old and new versions</value></data>
 
   <!-- Keybindings -->
   <data name="Keybinding_Unbound" xml:space="preserve"><value>Unbound</value></data>

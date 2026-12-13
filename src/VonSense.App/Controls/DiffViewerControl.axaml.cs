@@ -81,7 +81,7 @@ public partial class DiffViewerControl : UserControl
     public event EventHandler<DiffHunk>? StageHunkRequested;
     public event EventHandler<DiffHunk>? UnstageHunkRequested;
     public event EventHandler<DiffHunk>? DiscardHunkRequested;
-    public event EventHandler<(int StartLine, int EndLine, DiffSide Side)>? AddCommentRequested;
+    public event EventHandler? AddCommentRequested;
     public event EventHandler<ReviewComment>? EditCommentRequested;
     public event EventHandler<ReviewComment>? DeleteCommentRequested;
     public event EventHandler<string>? GlobalSearchRequested;
@@ -665,21 +665,39 @@ public partial class DiffViewerControl : UserControl
         }
     }
 
-    private void OnAddCommentMenuClick(object? sender, RoutedEventArgs e)
+    public ReviewCommentRange? GetCommentRange()
     {
-        var selectedRange = DiffSelectionHelper.ResolveSelectedLineRange(
-            _rows.Count,
-            ResolveSelectableLine,
-            _selection);
-        if (selectedRange is { } range)
+        if (_rows.Count == 0) return null;
+        var range = DiffSelectionHelper.ResolveCommentRange(
+            _rows.Count, ResolveSelectableLine, _selection, _layoutMode == DiffLayoutMode.Split);
+        if (range is not null) return range;
+
+        // 分栏行默认锚点偏向新版，直接点击左栏时优先使用实际点击位置。
+        if (_lastCaretLocation is { } caret && caret.RowIndex == DiffList.SelectedIndex &&
+            ResolveSelectableLine(caret.RowIndex, caret.Side) is { LineNumber: > 0 } cell)
         {
-            AddCommentRequested?.Invoke(this, range);
-            return;
+            return new ReviewCommentRange(cell.LineNumber.Value, cell.LineNumber.Value, cell.Side);
         }
 
         var (line, side) = GetAnchorLineAndSide();
-        AddCommentRequested?.Invoke(this, (line, line, side));
+        return new ReviewCommentRange(line, line, side);
     }
+
+    private void OnDiffMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        var range = GetCommentRange();
+        AddCommentMenuItem.IsEnabled = range is not null;
+        AddCommentMenuItem.Header = range switch
+        {
+            { Selection.Spans.Count: 1 } when range.StartLine != range.EndLine =>
+                AppLocalization.Format("Diff_CtxCommentRange", range.StartLine, range.EndLine),
+            { Selection: not null } => AppLocalization.GetString("Diff_CtxCommentSelection"),
+            _ => AppLocalization.GetString("Diff_CtxAddComment")
+        };
+    }
+
+    private void OnAddCommentMenuClick(object? sender, RoutedEventArgs e) =>
+        AddCommentRequested?.Invoke(this, EventArgs.Empty);
 
     public string GetSelectedText()
     {
@@ -1005,6 +1023,8 @@ public partial class DiffViewerControl : UserControl
 
         return _rows[rowIndex] switch
         {
+            DiffUnifiedLineRow { OldLineNumber: > 0 } u when preferredSide == DiffSide.Left =>
+                new DiffSelectableLine(rowIndex, DiffSide.Left, u.OldLineNumber, u.CodePayload.Text),
             DiffUnifiedLineRow u => new DiffSelectableLine(rowIndex, u.TargetSide, u.TargetLine, u.CodePayload.Text),
             DiffSplitLineRow s => (preferredSide == DiffSide.Left ? s.Left : s.Right) is { CodePayload: { } payload } cell
                 ? new DiffSelectableLine(rowIndex, preferredSide, cell.LineNumber, payload.Text)

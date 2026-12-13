@@ -232,13 +232,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Action? RequestJumpToSourceFromDiffAction { get; set; }
     public Action? OpenFindInSourceAction { get; set; }
     public Action<AppSettings>? ApplyAppSettings { get; set; }
-    public Func<string, DiffSide, int, int, ReviewSeverity, string, Task<Views.ReviewCommentDraft?>>? OpenCommentDialogAsync { get; set; }
+    public Func<string, ReviewCommentRange, ReviewSeverity, string, Task<Views.ReviewCommentDraft?>>? OpenCommentDialogAsync { get; set; }
     public Action<IReadOnlyList<string>, Func<string, Task<IReadOnlyList<SymbolLocation>>>, Func<string, Task<IReadOnlyList<TextSearchMatch>>>, string>? ShowQuickOpenAction { get; set; }
     public Action<string, IReadOnlyList<SymbolLocation>>? ShowSymbolCandidatesAction { get; set; }
     public Func<(int Line, int Column, string SymbolName)?>? GetSourceCaretSymbolAction { get; set; }
     public Func<(int Line, DiffSide Side, int Column, string SymbolName)?>? GetDiffFocusedSymbolAction { get; set; }
     public Func<(int StartLine, int EndLine)>? GetSourceSelectedRangeAction { get; set; }
-    public Func<(int Line, DiffSide Side)>? GetDiffAnchorAction { get; set; }
+    public Func<ReviewCommentRange?>? GetDiffCommentRangeAction { get; set; }
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
     public Func<string, string, Task<bool>>? SaveMarkdownFileAsync { get; set; }
 
@@ -1405,7 +1405,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (CurrentViewMode == CodeViewMode.Source && GetSourceSelectedRangeAction is not null)
         {
             var (start, end) = GetSourceSelectedRangeAction();
-            await AddCommentAsync(start, end, ActiveTab.Side);
+            await AddCommentAsync(new ReviewCommentRange(start, end, ActiveTab.Side));
         }
         else if (CurrentViewMode == CodeViewMode.Blame)
         {
@@ -1418,16 +1418,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             // 已暂存文件的注解显示 HEAD，其他目标显示右侧版本。
             var side = ActiveTab.Target is WorkingTreeTarget { StagedOnly: true } ? DiffSide.Left : DiffSide.Right;
-            await AddCommentAsync(line, line, side);
+            await AddCommentAsync(new ReviewCommentRange(line, line, side));
         }
-        else if (CurrentViewMode == CodeViewMode.Diff && GetDiffAnchorAction is not null)
+        else if (CurrentViewMode == CodeViewMode.Diff && GetDiffCommentRangeAction?.Invoke() is { } range)
         {
-            var (line, side) = GetDiffAnchorAction();
-            await AddCommentAsync(line, line, side);
+            await AddCommentAsync(range);
         }
     }
 
-    public async Task AddCommentAsync(int startLine, int endLine, DiffSide side)
+    public async Task AddCommentAsync(ReviewCommentRange range)
     {
         if (!HasRepo || ActiveTab is null || OpenCommentDialogAsync is null)
         {
@@ -1438,9 +1437,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var repo = RepoPath;
         var draft = await OpenCommentDialogAsync(
             tab.File.Path,
-            side,
-            startLine,
-            endLine,
+            range,
             ReviewSeverity.Suggestion,
             string.Empty);
         if (draft is null)
@@ -1454,13 +1451,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             RepoPath: repo,
             TargetKey: GetReviewTargetKey(tab.Target),
             FilePath: tab.File.Path,
-            StartLine: draft.StartLine,
-            EndLine: draft.EndLine,
-            Side: side,
+            StartLine: draft.Range.StartLine,
+            EndLine: draft.Range.EndLine,
+            Side: draft.Range.Side,
             Severity: draft.Severity,
             Body: draft.Body,
             CreatedUtc: now,
-            UpdatedUtc: now);
+            UpdatedUtc: now,
+            Selection: draft.Range.Selection);
 
         await _storage.UpsertReviewCommentAsync(comment);
         if (tab != ActiveTab || repo != RepoPath) return;
@@ -1468,7 +1466,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (tab != ActiveTab || repo != RepoPath) return;
         if (CurrentViewMode == CodeViewMode.Diff)
         {
-            await LoadActiveTabContentAsync(draft.EndLine);
+            await LoadActiveTabContentAsync(comment.EndLine);
         }
 
         SetLocalizedStatus(() => AppLocalization.GetString("Status_CommentSaved"));
@@ -1483,9 +1481,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var draft = await OpenCommentDialogAsync(
             comment.FilePath,
-            comment.Side,
-            comment.StartLine,
-            comment.EndLine,
+            comment.Range,
             comment.Severity,
             comment.Body);
         if (draft is null)
@@ -1495,8 +1491,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var updated = comment with
         {
-            StartLine = draft.StartLine,
-            EndLine = draft.EndLine,
+            StartLine = draft.Range.StartLine,
+            EndLine = draft.Range.EndLine,
+            Selection = draft.Range.Selection,
             Severity = draft.Severity,
             Body = draft.Body,
             UpdatedUtc = DateTimeOffset.UtcNow
