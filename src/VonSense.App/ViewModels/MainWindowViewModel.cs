@@ -37,6 +37,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _blameReady;
     private int _commentsVersion;
     private ReviewTarget? _commentsTarget;
+    private bool _suppressComparisonInvalidation;
     public BranchCompareTarget? ComparisonResult { get; private set; }
 
     [ObservableProperty]
@@ -1912,31 +1913,55 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var repo = RepoPath;
             var list = await _git.GetBranchesAsync(repo);
             if (repo != RepoPath) return;
-            LocalBranches.Clear();
-            AllBranches.Clear();
-            foreach (var b in list)
+
+            var prevBase = CompareBaseBranch?.Name;
+            var prevTarget = CompareTargetBranch?.Name;
+
+            _suppressComparisonInvalidation = true;
+            try
             {
-                AllBranches.Add(b);
-                if (!b.IsRemote)
+                LocalBranches.Clear();
+                AllBranches.Clear();
+                foreach (var b in list)
                 {
-                    LocalBranches.Add(b);
+                    AllBranches.Add(b);
+                    if (!b.IsRemote)
+                    {
+                        LocalBranches.Add(b);
+                    }
                 }
+
+                CompareTargetBranch = (!string.IsNullOrEmpty(preferTarget)
+                    ? AllBranches.FirstOrDefault(b => string.Equals(b.Name, preferTarget, StringComparison.Ordinal))
+                    : null)
+                    ?? LocalBranches.FirstOrDefault(b => b.IsCurrent)
+                    ?? AllBranches.FirstOrDefault();
+
+                CompareBaseBranch = (!string.IsNullOrEmpty(preferBase)
+                    ? AllBranches.FirstOrDefault(b => string.Equals(b.Name, preferBase, StringComparison.Ordinal))
+                    : null)
+                    ?? AllBranches.FirstOrDefault(b => !b.IsCurrent &&
+                        (string.Equals(b.Name, "main", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(b.Name, "master", StringComparison.OrdinalIgnoreCase)))
+                    ?? AllBranches.FirstOrDefault(b => !ReferenceEquals(b, CompareTargetBranch))
+                    ?? AllBranches.FirstOrDefault();
+            }
+            finally
+            {
+                _suppressComparisonInvalidation = false;
             }
 
-            CompareTargetBranch = (!string.IsNullOrEmpty(preferTarget)
-                ? AllBranches.FirstOrDefault(b => string.Equals(b.Name, preferTarget, StringComparison.Ordinal))
-                : null)
-                ?? LocalBranches.FirstOrDefault(b => b.IsCurrent)
-                ?? AllBranches.FirstOrDefault();
-
-            CompareBaseBranch = (!string.IsNullOrEmpty(preferBase)
-                ? AllBranches.FirstOrDefault(b => string.Equals(b.Name, preferBase, StringComparison.Ordinal))
-                : null)
-                ?? AllBranches.FirstOrDefault(b => !b.IsCurrent &&
-                    (string.Equals(b.Name, "main", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(b.Name, "master", StringComparison.OrdinalIgnoreCase)))
-                ?? AllBranches.FirstOrDefault(b => !ReferenceEquals(b, CompareTargetBranch))
-                ?? AllBranches.FirstOrDefault();
+            var optionsChanged =
+                (ComparisonResult is { } current &&
+                 (!string.Equals(current.BaseRef, CompareBaseBranch?.Name, StringComparison.Ordinal) ||
+                  !string.Equals(current.TargetRef, CompareTargetBranch?.Name, StringComparison.Ordinal))) ||
+                (RunBranchCompareCommand.IsRunning &&
+                 (!string.Equals(prevBase, CompareBaseBranch?.Name, StringComparison.Ordinal) ||
+                  !string.Equals(prevTarget, CompareTargetBranch?.Name, StringComparison.Ordinal)));
+            if (optionsChanged)
+            {
+                InvalidateComparison();
+            }
         }
         catch (Exception ex)
         {
@@ -1998,8 +2023,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         NeedsComparison = false;
     }
 
-    partial void OnCompareBaseBranchChanged(GitBranch? value) => InvalidateComparison();
-    partial void OnCompareTargetBranchChanged(GitBranch? value) => InvalidateComparison();
+    partial void OnCompareBaseBranchChanged(GitBranch? value)
+    {
+        if (!_suppressComparisonInvalidation) InvalidateComparison();
+    }
+
+    partial void OnCompareTargetBranchChanged(GitBranch? value)
+    {
+        if (!_suppressComparisonInvalidation) InvalidateComparison();
+    }
+
     partial void OnCompareThreeDotChanged(bool value) => InvalidateComparison();
 
     private void InvalidateComparison()
