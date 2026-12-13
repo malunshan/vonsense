@@ -30,7 +30,7 @@ public sealed class SyntaxHighlightService
 
     public SyntaxHighlightService()
     {
-        _registryOptions = new RegistryOptions(_themeName);
+        _registryOptions = new CodeRegistryOptions(_themeName);
         _registry = new Registry(_registryOptions);
     }
 
@@ -45,7 +45,7 @@ public sealed class SyntaxHighlightService
             }
 
             _themeName = target;
-            _registryOptions = new RegistryOptions(_themeName);
+            _registryOptions = new CodeRegistryOptions(_themeName);
             _registry = new Registry(_registryOptions);
         }
     }
@@ -167,8 +167,10 @@ public sealed class SyntaxHighlightService
                         }
                     }
 
-                    var isBold = (fontStyle & TmFontStyle.Bold) != 0;
-                    var isItalic = (fontStyle & TmFontStyle.Italic) != 0;
+                    // NotSet 为 -1，直接按位判断会同时命中粗体和斜体。
+                    var style = fontStyle == TmFontStyle.NotSet ? TmFontStyle.None : fontStyle;
+                    var isBold = (style & TmFontStyle.Bold) != 0;
+                    var isItalic = (style & TmFontStyle.Italic) != 0;
                     if (brush is not null || isBold || isItalic)
                     {
                         spans.Add(new SyntaxTokenSpan(start, end - start, brush, isBold, isItalic));
@@ -251,5 +253,23 @@ public sealed class SyntaxHighlightService
         }
 
         return null;
+    }
+
+    private sealed class CodeRegistryOptions(ThemeName themeName) : RegistryOptions(themeName), IRegistryOptions
+    {
+        // Dark+ 和 Light+ 都从基础主题继承注释颜色，Diff 和编辑器共用这条规则。
+        IRawTheme IRegistryOptions.GetTheme(string scopeName)
+        {
+            var theme = base.GetTheme(scopeName);
+            foreach (var rule in theme.GetTokenColors())
+            {
+                if (rule.GetScope() is "comment" && rule.GetSetting() is IDictionary<string, object> settings)
+                {
+                    settings["fontStyle"] = "italic";
+                }
+            }
+
+            return theme;
+        }
     }
 }
