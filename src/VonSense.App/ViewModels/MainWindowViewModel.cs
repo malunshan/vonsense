@@ -248,10 +248,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void ApplySettings(AppSettings updated)
     {
+        if (Settings.DefaultDiffLayout != updated.DefaultDiffLayout)
+        {
+            DiffLayout = updated.DefaultDiffLayout;
+            UpdateDiffLayoutOnly?.Invoke(DiffLayout);
+        }
+        if (Settings.EffectiveLsp != updated.EffectiveLsp)
+            _symbols.ConfigureLsp(updated.EffectiveLsp);
         Settings = updated;
-        DiffLayout = updated.DefaultDiffLayout;
         _git.SetCustomGitPath(updated.CustomGitPath);
-        _symbols.ConfigureLsp(updated.EffectiveLsp);
         AppLocalization.SetLanguage(updated.Language);
         OnPropertyChanged(nameof(SymbolEngineLabel));
         ApplyAppSettings?.Invoke(updated);

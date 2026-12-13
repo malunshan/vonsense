@@ -166,7 +166,7 @@ public partial class DiffViewerControl : UserControl
     {
         _comments = comments;
         ResetGaps();
-        RebuildRows();
+        RebuildAtReadingPosition();
     }
 
     public void SetLayoutMode(DiffLayoutMode layoutMode)
@@ -177,7 +177,7 @@ public partial class DiffViewerControl : UserControl
         }
 
         _layoutMode = layoutMode;
-        RebuildRows();
+        RebuildAtReadingPosition();
     }
 
     public void RefreshTheme()
@@ -189,7 +189,23 @@ public partial class DiffViewerControl : UserControl
 
         _oldSyntax = _syntaxService?.TokenizeLines(_fileDiff.OldFilePath ?? _fileDiff.FilePath, _oldLines) ?? [];
         _newSyntax = _syntaxService?.TokenizeLines(_fileDiff.FilePath, _newLines) ?? [];
+        RebuildAtReadingPosition();
+    }
+
+    private void RebuildAtReadingPosition()
+    {
+        // 优先保留正在查看的选中行。滚出视口后改用当前可见的首行。
+        var (line, side) = GetAnchorLineAndSide();
+        if (DiffList.SelectedIndex < 0 || DiffList.ContainerFromIndex(DiffList.SelectedIndex) is not ListBoxItem selected ||
+            selected.TranslatePoint(default, DiffList) is not { } origin ||
+            origin.Y + selected.Bounds.Height <= 0 || origin.Y >= DiffList.Bounds.Height)
+        {
+            var visible = FindNearestRealizedRow(1, out _)?.DataContext as DiffDisplayRow;
+            line = visible?.AnchorLine ?? line;
+            side = visible?.AnchorSide ?? side;
+        }
         RebuildRows();
+        if (line > 0) ScrollToLine(line, side);
     }
 
     public int GetAnchorLine()
@@ -1262,6 +1278,6 @@ public partial class DiffViewerControl : UserControl
             SubmoduleSummaryText.Text = _submoduleSummary.GetLocalizedSummaryText();
         }
 
-        RebuildRows();
+        RebuildAtReadingPosition();
     }
 }
