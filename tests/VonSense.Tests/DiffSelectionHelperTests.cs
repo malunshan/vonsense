@@ -27,6 +27,14 @@ public sealed class DiffSelectionHelperTests
             DiffSide.Right);
         Assert.Equal((12, 24), DiffSelectionHelper.GetRowSelectionSlice(0, lines[0]!.Value.Text.Length, backward, DiffSide.Right, matchSide: true));
         Assert.Equal("ComputeTotal", DiffSelectionHelper.ExtractSelectedText(1, (r, _) => lines[r], backward, matchSide: true));
+        foreach (var selection in new[] { forward, backward })
+        {
+            var range = DiffSelectionHelper.ResolveCommentRange(1, (r, _) => lines[r], selection, true)!;
+            Assert.Equal("ComputeTotal", range.Selection!.Text);
+            Assert.Equal(new ReviewTextSpan(DiffSide.Right, 10, 12, 10, 24), Assert.Single(range.Selection.Spans));
+            Assert.Same(range, range.WithLines(10, 10));
+            Assert.Null(range.WithLines(10, 11).Selection);
+        }
     }
 
     [Fact]
@@ -58,6 +66,13 @@ public sealed class DiffSelectionHelperTests
 
         var extracted = DiffSelectionHelper.ExtractSelectedText(3, Resolver, selection, matchSide: true);
         Assert.Equal("line_1();\nnew_line_2", extracted);
+        var range = DiffSelectionHelper.ResolveCommentRange(3, Resolver, selection, true)!;
+        Assert.Equal(extracted, range.Selection!.Text);
+        Assert.Equal(new ReviewTextSpan(DiffSide.Right, 1, 4, 2, 10), Assert.Single(range.Selection.Spans));
+        var highlights = DiffSelectionHelper.ResolveCommentHighlights(range.Selection, [],
+            ["new_line_1();", "new_line_2();"])!;
+        Assert.Equal((4, 13), highlights[(DiffSide.Right, 1)]);
+        Assert.Equal((0, 10), highlights[(DiffSide.Right, 2)]);
     }
 
     [Fact]
@@ -84,6 +99,50 @@ public sealed class DiffSelectionHelperTests
 
         var commentRange = DiffSelectionHelper.ResolveSelectedLineRange(5, Resolver, sel);
         Assert.Equal((42, 43, DiffSide.Right), commentRange);
+        var range = DiffSelectionHelper.ResolveCommentRange(5, Resolver, sel, false)!;
+        Assert.Equal(text, range.Selection!.Text);
+        Assert.Equal(new ReviewTextSpan(DiffSide.Right, 42, 4, 43, 10), Assert.Single(range.Selection.Spans));
+    }
+
+    [Fact]
+    public void UnifiedComment_PreservesBothVersionsAndSkipsHiddenLines()
+    {
+        DiffSelectableLine? Resolver(int row, DiffSide _) => row switch
+        {
+            0 => new(row, DiffSide.Left, 3, "旧值"),
+            1 => new(row, DiffSide.Right, 1, "新值"),
+            3 => new(row, DiffSide.Right, 5, "返回"),
+            _ => null
+        };
+        var selection = new DiffSelectionRange(new(3, 1), new(0, 1), DiffSide.Right);
+        var range = DiffSelectionHelper.ResolveCommentRange(4, Resolver, selection, false)!;
+        Assert.Equal((1, 5, DiffSide.Right), (range.StartLine, range.EndLine, range.Side));
+        Assert.Equal("值\n新值\n返", range.Selection!.Text);
+        Assert.Equal(3, range.Selection.Spans.Count);
+        string[] oldLines = ["", "", "旧值"];
+        string[] newLines = ["新值", "hidden", "", "", "返回"];
+        var highlights = DiffSelectionHelper.ResolveCommentHighlights(range.Selection, oldLines, newLines)!;
+        Assert.Equal(3, highlights.Count);
+        Assert.Equal((1, 2), highlights[(DiffSide.Left, 3)]);
+        Assert.Equal((0, 2), highlights[(DiffSide.Right, 1)]);
+        Assert.Equal((0, 1), highlights[(DiffSide.Right, 5)]);
+        newLines[0] = "变化";
+        Assert.Null(DiffSelectionHelper.ResolveCommentHighlights(range.Selection, oldLines, newLines));
+        Assert.Null(DiffSelectionHelper.ResolveCommentHighlights(range.Selection, [], []));
+    }
+
+    [Fact]
+    public void Comment_ClampsOffsetsAndKeepsEmptyLinesAndUtf16Columns()
+    {
+        string[] lines = ["🎵变量", "", "ok"];
+        DiffSelectableLine? Resolver(int row, DiffSide side) => new(row, side, row + 1, lines[row]);
+        var selection = new DiffSelectionRange(new(0, 2), new(2, int.MaxValue), DiffSide.Left);
+        var range = DiffSelectionHelper.ResolveCommentRange(3, Resolver, selection, true)!;
+        Assert.Equal("变量\n\nok", range.Selection!.Text);
+        Assert.Equal(new ReviewTextSpan(DiffSide.Left, 1, 2, 3, 2), Assert.Single(range.Selection.Spans));
+        Assert.NotNull(DiffSelectionHelper.ResolveCommentHighlights(range.Selection, lines, []));
+        Assert.Null(DiffSelectionHelper.ResolveCommentRange(3, Resolver, selection with { Active = selection.Anchor }, true));
+        Assert.Null(DiffSelectionHelper.ResolveCommentRange(0, Resolver, selection, true));
     }
 
     [Fact]

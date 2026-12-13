@@ -83,63 +83,64 @@ public static class DiffSelectionHelper
         int rowCount,
         Func<int, DiffSide, DiffSelectableLine?> lineResolver,
         DiffSelectionRange? selection,
+        bool matchSide) =>
+        string.Join('\n', SelectedSlices(rowCount, lineResolver, selection, matchSide)
+            .Select(s => s.Line.Text[s.Start..s.End]));
+
+    private static IEnumerable<(DiffSelectableLine Line, int Start, int End)> SelectedSlices(
+        int rowCount,
+        Func<int, DiffSide, DiffSelectableLine?> lineResolver,
+        DiffSelectionRange? selection,
         bool matchSide)
     {
-        if (selection is null || selection.IsEmpty || rowCount <= 0)
-        {
-            return string.Empty;
-        }
+        if (selection is null || selection.IsEmpty || rowCount <= 0) yield break;
 
         var (start, end) = selection.GetOrdered();
-        var minRow = Math.Clamp(start.RowIndex, 0, rowCount - 1);
-        var maxRow = Math.Clamp(end.RowIndex, 0, rowCount - 1);
-
-        var chunks = new List<string>();
-        for (var r = minRow; r <= maxRow; r++)
+        var lastRow = Math.Min(end.RowIndex, rowCount - 1);
+        for (var row = Math.Max(start.RowIndex, 0); row <= lastRow; row++)
         {
-            if (maxRow > minRow && r == end.RowIndex && end.CharOffset <= 0)
-            {
-                continue;
-            }
+            if (row == end.RowIndex && end.CharOffset <= 0) break;
+            if (lineResolver(row, selection.Side) is not { } line ||
+                (matchSide && line.Side != selection.Side)) continue;
 
-            var resolved = lineResolver(r, selection.Side);
-            if (resolved is null)
-            {
-                continue;
-            }
+            var length = line.Text.Length;
+            var from = row == start.RowIndex ? Math.Clamp(start.CharOffset, 0, length) : 0;
+            var to = row == end.RowIndex ? Math.Clamp(end.CharOffset, 0, length) : length;
+            // 保留多行选区中的空行和换行。
+            if (from < to || start.RowIndex != end.RowIndex) yield return (line, from, to);
+        }
+    }
 
-            if (matchSide && resolved.Value.Side != selection.Side)
+    public static ReviewCommentRange? ResolveCommentRange(
+        int rowCount,
+        Func<int, DiffSide, DiffSelectableLine?> lineResolver,
+        DiffSelectionRange? selection,
+        bool matchSide)
+    {
+        var spans = new List<ReviewTextSpan>();
+        var text = new System.Text.StringBuilder();
+        foreach (var (line, start, end) in SelectedSlices(rowCount, lineResolver, selection, matchSide))
+        {
+            if (line.LineNumber is not > 0) continue;
+            var number = line.LineNumber.Value;
+            if (spans.Count > 0) text.Append('\n');
+            text.Append(line.Text, start, end - start);
+            if (spans.Count > 0 && spans[^1].Side == line.Side && spans[^1].EndLine + 1 == number)
             {
-                continue;
-            }
-
-            var text = resolved.Value.Text ?? string.Empty;
-            if (start.RowIndex == end.RowIndex)
-            {
-                var s = Math.Clamp(start.CharOffset, 0, text.Length);
-                var e = Math.Clamp(end.CharOffset, 0, text.Length);
-                if (e > s)
-                {
-                    chunks.Add(text[s..e]);
-                }
-            }
-            else if (r == start.RowIndex)
-            {
-                var s = Math.Clamp(start.CharOffset, 0, text.Length);
-                chunks.Add(text[s..]);
-            }
-            else if (r == end.RowIndex)
-            {
-                var e = Math.Clamp(end.CharOffset, 0, text.Length);
-                chunks.Add(text[..e]);
+                spans[^1] = spans[^1] with { EndLine = number, EndColumn = end };
             }
             else
             {
-                chunks.Add(text);
+                spans.Add(new ReviewTextSpan(line.Side, number, start, number, end));
             }
         }
 
-        return string.Join('\n', chunks);
+        if (spans.Count == 0) return null;
+        // 行内批注跟随选区最后一行。不同版本的行号不能直接取最小值和最大值。
+        var last = spans[^1];
+        var first = spans.First(s => s.Side == last.Side);
+        return new ReviewCommentRange(first.StartLine, last.EndLine, last.Side,
+            text.Length > 0 ? new ReviewTextSelection(text.ToString(), spans) : null);
     }
 
     public static (int StartLine, int EndLine, DiffSide Side)? ResolveSelectedLineRange(
@@ -147,37 +148,37 @@ public static class DiffSelectionHelper
         Func<int, DiffSide, DiffSelectableLine?> lineResolver,
         DiffSelectionRange? selection)
     {
-        if (selection is null || selection.IsEmpty || rowCount <= 0)
+        var range = ResolveCommentRange(rowCount, lineResolver, selection, matchSide: false);
+        return range is null ? null : (range.StartLine, range.EndLine, range.Side);
+    }
+
+    // 工作区内容可能已改动。仅当选中的原文仍匹配时才恢复精确高亮。
+    public static Dictionary<(DiffSide Side, int Line), (int Start, int End)>? ResolveCommentHighlights(
+        ReviewTextSelection selection, IReadOnlyList<string> oldLines, IReadOnlyList<string> newLines)
+    {
+        var highlights = new Dictionary<(DiffSide, int), (int, int)>();
+        var remaining = selection.Text.AsSpan();
+        foreach (var span in selection.Spans)
         {
-            return null;
-        }
-
-        var (start, end) = selection.GetOrdered();
-        var minRow = Math.Clamp(start.RowIndex, 0, rowCount - 1);
-        var maxRow = Math.Clamp(end.RowIndex, 0, rowCount - 1);
-
-        int? minLine = null;
-        int? maxLine = null;
-
-        for (var r = minRow; r <= maxRow; r++)
-        {
-            if (maxRow > minRow && r == end.RowIndex && end.CharOffset <= 0)
+            var lines = span.Side == DiffSide.Left ? oldLines : newLines;
+            if (span.StartLine < 1 || span.EndLine < span.StartLine || span.EndLine > lines.Count) return null;
+            for (var i = span.StartLine; i <= span.EndLine; i++)
             {
-                continue;
-            }
-
-            var resolved = lineResolver(r, selection.Side);
-            if (resolved is { LineNumber: > 0 } lineInfo)
-            {
-                var ln = lineInfo.LineNumber.Value;
-                minLine = minLine is null ? ln : Math.Min(minLine.Value, ln);
-                maxLine = maxLine is null ? ln : Math.Max(maxLine.Value, ln);
+                var line = lines[i - 1];
+                var start = i == span.StartLine ? span.StartColumn : 0;
+                var end = i == span.EndLine ? span.EndColumn : line.Length;
+                if (start < 0 || end < start || end > line.Length) return null;
+                if (highlights.Count > 0)
+                {
+                    if (remaining.IsEmpty || remaining[0] != '\n') return null;
+                    remaining = remaining[1..];
+                }
+                if (!remaining.StartsWith(line.AsSpan(start, end - start), StringComparison.Ordinal)) return null;
+                remaining = remaining[(end - start)..];
+                highlights[(span.Side, i)] = (start, end);
             }
         }
-
-        return minLine is not null && maxLine is not null
-            ? (minLine.Value, maxLine.Value, selection.Side)
-            : null;
+        return remaining.IsEmpty ? highlights : null;
     }
 
     public static (int Start, int End) FindWordBounds(string text, int offset)
