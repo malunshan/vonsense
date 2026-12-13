@@ -833,30 +833,27 @@
             <!-- 分支对比边栏 -->
             <Grid IsVisible="{Binding IsBranchCompareMode}" RowDefinitions="Auto,*">
               <StackPanel Grid.Row="0" Margin="8,2,4,6" Spacing="8">
+                <StackPanel.Resources>
+                  <DataTemplate x:Key="CompareBranchTemplate" x:DataType="core:GitBranch">
+                    <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                  </DataTemplate>
+                </StackPanel.Resources>
                 <StackPanel Spacing="3">
                   <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_CompareBaseBranch}" />
                   <ComboBox HorizontalAlignment="Stretch"
                             ItemsSource="{Binding AllBranches}"
-                            SelectedItem="{Binding CompareBaseBranch}">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="core:GitBranch">
-                        <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
+                            ItemTemplate="{StaticResource CompareBranchTemplate}"
+                            ToolTip.Tip="{Binding CompareBaseBranch.Name}"
+                            SelectedItem="{Binding CompareBaseBranch}" />
                 </StackPanel>
 
                 <StackPanel Spacing="3">
                   <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_CompareTargetBranch}" />
                   <ComboBox HorizontalAlignment="Stretch"
                             ItemsSource="{Binding AllBranches}"
-                            SelectedItem="{Binding CompareTargetBranch}">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="core:GitBranch">
-                        <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
+                            ItemTemplate="{StaticResource CompareBranchTemplate}"
+                            ToolTip.Tip="{Binding CompareTargetBranch.Name}"
+                            SelectedItem="{Binding CompareTargetBranch}" />
                 </StackPanel>
 
                 <CheckBox MinWidth="0"

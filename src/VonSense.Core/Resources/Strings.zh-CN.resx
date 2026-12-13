@@ -92,7 +92,7 @@
   <data name="Main_MultiCommitHint" xml:space="preserve"><value>提示：按住 Ctrl / Shift 多选提交可查看聚合范围差异</value></data>
   <data name="Main_CompareBaseBranch" xml:space="preserve"><value>基准分支（左侧）</value></data>
   <data name="Main_CompareTargetBranch" xml:space="preserve"><value>目标分支（右侧）</value></data>
-  <data name="Main_CompareThreeDot" xml:space="preserve"><value>使用合并基点三点对比 (...)</value></data>
+  <data name="Main_CompareThreeDot" xml:space="preserve"><value>使用合并基点 (A...B)</value></data>
   <data name="Main_CompareRunBtn" xml:space="preserve"><value>生成分支差异对比</value></data>
   <data name="Main_CompareFilesCount" xml:space="preserve"><value>差异文件 ({0})</value></data>
   <data name="Main_StashMessageWatermark" xml:space="preserve"><value>储藏备注信息（可选）...</value></data>

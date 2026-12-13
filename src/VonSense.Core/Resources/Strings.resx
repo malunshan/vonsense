@@ -92,7 +92,7 @@
   <data name="Main_MultiCommitHint" xml:space="preserve"><value>Tip: Ctrl / Shift + click commits to view aggregated range Diff</value></data>
   <data name="Main_CompareBaseBranch" xml:space="preserve"><value>Base Branch (Left)</value></data>
   <data name="Main_CompareTargetBranch" xml:space="preserve"><value>Target Branch (Right)</value></data>
-  <data name="Main_CompareThreeDot" xml:space="preserve"><value>Use Merge-Base three-dot comparison (...)</value></data>
+  <data name="Main_CompareThreeDot" xml:space="preserve"><value>Use merge base (A...B)</value></data>
   <data name="Main_CompareRunBtn" xml:space="preserve"><value>Compare Branches</value></data>
   <data name="Main_CompareFilesCount" xml:space="preserve"><value>Changed Files ({0})</value></data>
   <data name="Main_StashMessageWatermark" xml:space="preserve"><value>Stash message (optional)...</value></data>
