@@ -551,7 +551,7 @@
                              SelectionChanged="OnWorkingFileSelectionChanged">
                       <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="5">
+                          <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
                             <CheckBox Grid.Column="0"
                                       IsChecked="{Binding IsReviewed}"
                                       VerticalAlignment="Center"
@@ -569,22 +569,16 @@
                                          Foreground="{DynamicResource SuccessBrush}"
                                          Text="{Binding StatusBadge}" />
                             </Border>
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                              <TextBlock FontSize="12.5"
-                                         TextTrimming="CharacterEllipsis"
-                                         Text="{Binding DisplayName}" />
-                              <TextBlock FontSize="10.5"
-                                         Foreground="{DynamicResource FgMuted}"
-                                         TextTrimming="CharacterEllipsis"
-                                         IsVisible="{Binding DirectoryPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                         Text="{Binding DirectoryPath}" />
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}">
+                              <TextBlock FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+                                <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
+                                           TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
+                                <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource FgMuted}"
+                                           Text="{Binding StatSummary}" />
+                              </Grid>
                             </StackPanel>
-                            <TextBlock Grid.Column="3"
-                                       VerticalAlignment="Center"
-                                       FontSize="11"
-                                       Foreground="{DynamicResource FgMuted}"
-                                       Text="{Binding StatSummary}" />
-                            <Button Grid.Column="4"
+                            <Button Grid.Column="3"
                                     Classes="icon-sm"
                                     FontSize="13"
                                     ToolTip.Tip="{Binding PrimaryActionTip}"
@@ -612,7 +606,7 @@
                              SelectionChanged="OnWorkingFileSelectionChanged">
                       <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="5">
+                          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="5">
                             <CheckBox Grid.Column="0"
                                       IsChecked="{Binding IsReviewed}"
                                       VerticalAlignment="Center"
@@ -630,29 +624,23 @@
                                          Foreground="{DynamicResource WarningBrush}"
                                          Text="{Binding StatusBadge}" />
                             </Border>
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                              <TextBlock FontSize="12.5"
-                                         TextTrimming="CharacterEllipsis"
-                                         Text="{Binding DisplayName}" />
-                              <TextBlock FontSize="10.5"
-                                         Foreground="{DynamicResource FgMuted}"
-                                         TextTrimming="CharacterEllipsis"
-                                         IsVisible="{Binding DirectoryPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                         Text="{Binding DirectoryPath}" />
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}">
+                              <TextBlock FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+                                <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
+                                           TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
+                                <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource FgMuted}"
+                                           Text="{Binding StatSummary}" />
+                              </Grid>
                             </StackPanel>
-                            <TextBlock Grid.Column="3"
-                                       VerticalAlignment="Center"
-                                       FontSize="11"
-                                       Foreground="{DynamicResource FgMuted}"
-                                       Text="{Binding StatSummary}" />
-                            <Button Grid.Column="4"
+                            <Button Grid.Column="3"
                                     Classes="icon-sm"
                                     FontSize="13"
                                     ToolTip.Tip="{Binding PrimaryActionTip}"
                                     Content="{Binding PrimaryActionLabel}"
                                     Command="{Binding PrimaryActionCommand}"
                                     CommandParameter="{Binding}" />
-                            <Button Grid.Column="5"
+                            <Button Grid.Column="4"
                                     Classes="icon-sm"
                                     Foreground="{DynamicResource DangerBrush}"
                                     ToolTip.Tip="{loc:Tr Main_DiscardWorkingChangesTip}"
@@ -827,7 +815,7 @@
                         </Border>
                         <TextBlock Grid.Column="2"
                                    FontSize="12.5"
-                                   TextTrimming="CharacterEllipsis"
+                                   TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding Path}"
                                    Text="{Binding DisplayName}" />
                         <TextBlock Grid.Column="3"
                                    FontSize="11"
@@ -924,7 +912,7 @@
                       </Border>
                       <TextBlock Grid.Column="2"
                                  FontSize="12.5"
-                                 TextTrimming="CharacterEllipsis"
+                                 TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding Path}"
                                  Text="{Binding DisplayName}" />
                       <TextBlock Grid.Column="3"
                                  FontSize="11"
@@ -1057,7 +1045,7 @@
                         </Border>
                         <TextBlock Grid.Column="2"
                                    FontSize="12.5"
-                                   TextTrimming="CharacterEllipsis"
+                                   TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding Path}"
                                    Text="{Binding DisplayName}" />
                         <TextBlock Grid.Column="3"
                                    FontSize="11"
@@ -1148,7 +1136,7 @@
                                     Click="OnTabSelectClick">
                               <TextBlock FontSize="12"
                                          VerticalAlignment="Center"
-                                         TextTrimming="CharacterEllipsis"
+                                         TextTrimming="PrefixCharacterEllipsis"
                                          FontStyle="{Binding TabFontStyle}"
                                          Text="{Binding Title}" />
                             </Button>

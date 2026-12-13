@@ -790,7 +790,12 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainWindowViewModel.IsSidebarVisible))
+        if (e.PropertyName is nameof(MainWindowViewModel.ActiveTab) or nameof(MainWindowViewModel.StagedHeader)
+            or nameof(MainWindowViewModel.UnstagedHeader))
+        {
+            SyncWorkingFileSelection();
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.IsSidebarVisible))
         {
             SyncSidebarColumnWidth();
             UpdateCommentsDrawerPresentation();
@@ -798,6 +803,25 @@ public partial class MainWindow : Window
         else if (e.PropertyName == nameof(MainWindowViewModel.IsCommentsDrawerVisible))
         {
             UpdateCommentsDrawerPresentation();
+        }
+    }
+
+    private void SyncWorkingFileSelection()
+    {
+        if (_switchingListSelection) return;
+        _switchingListSelection = true;
+        try
+        {
+            var tab = _vm.ActiveTab;
+            var working = tab?.Target as WorkingTreeTarget;
+            StagedList.SelectedItem = working?.StagedOnly == true
+                ? _vm.StagedFiles.FirstOrDefault(f => f.Path == tab!.File.Path) : null;
+            UnstagedList.SelectedItem = working?.StagedOnly == false
+                ? _vm.UnstagedFiles.FirstOrDefault(f => f.Path == tab!.File.Path) : null;
+        }
+        finally
+        {
+            _switchingListSelection = false;
         }
     }
 
