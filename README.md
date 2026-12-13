@@ -90,7 +90,13 @@ dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-
 
 如需在目标机检查依赖，可给可执行文件传入 `--verify-native`。例如在 macOS Apple Silicon 上运行 `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`。该模式不打开窗口，会测试 SQLite 内存数据库、语法高亮和七种 Tree-sitter 语法，成功时退出码为 0。
 
-也可在 GitHub 的 **Actions → Native AOT → Run workflow** 手动运行[六平台构建](.github/workflows/native-aot.yml)。工作流在各自的系统和架构上发布并运行上述检查，成功后提供 Windows 和 macOS 的 ZIP、Linux 的 tar.gz 下载包。不会自动创建 Release。
+#### 通过 GitHub Actions 发布版本
+
+1. 将版本标签推送到 GitHub。在 **Actions → Native AOT → Run workflow** 中选择使用 `main` 上的[工作流](.github/workflows/native-aot.yml)。
+2. 在 `tag` 字段填写已有标签名（如 `v0.0.1`），点击 **Run workflow**。六个平台均构建该标签指向的提交，旧标签也可使用新版工作流。
+3. 六个平台全部通过原生依赖自检并打包后，工作流会自动生成发布说明、创建对应标签的 GitHub Release 并上传 Windows 和 macOS 的 ZIP、Linux 的 tar.gz，共六个附件。
+
+构建期间标签被移动或删除、任一平台失败或缺少产物时，工作流会停止发布。重复运行不会覆盖已发布的同版本 Release。若上传中断，请先检查 **Releases** 中是否有未完成的草稿。
 
 ### 运行自动化测试
 

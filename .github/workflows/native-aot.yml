@@ -1,13 +1,55 @@
 name: Native AOT
+run-name: Native AOT · ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: '要构建并发布的已有 Git 标签（例如 v0.0.1）'
+        required: true
+        type: string
+
+concurrency:
+  group: native-aot-${{ inputs.tag }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+      object: ${{ steps.tag.outputs.object }}
+    steps:
+      - name: Resolve existing tag to a commit
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._+/-]*$ ]] || ! git check-ref-format "refs/tags/$TAG"; then
+            echo "::error::Invalid version tag"
+            exit 1
+          fi
+          api="repos/$GITHUB_REPOSITORY/git"
+          query='[.object.type, .object.sha] | @tsv'
+          object=$(gh api "$api/ref/tags/$TAG" --jq "$query")
+          read -r type sha <<< "$object"
+          echo "object=$sha" >> "$GITHUB_OUTPUT"
+          # Annotated tags point to tag objects, lightweight tags directly to commits.
+          while [[ "$type" == tag ]]; do
+            object=$(gh api "$api/tags/$sha" --jq "$query")
+            read -r type sha <<< "$object"
+          done
+          [[ "$type" == commit && -n "$sha" ]]
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+
   publish:
+    needs: resolve
     name: ${{ matrix.rid }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -24,6 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -65,3 +108,38 @@ jobs:
           path: ${{ runner.temp }}/VonSense-${{ matrix.rid }}.*
           archive: false
           if-no-files-found: error
+
+  release:
+    needs: [resolve, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: VonSense-*
+          path: packages
+          merge-multiple: true
+          skip-decompress: true
+      - name: Publish all six packages to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          EXPECTED_OBJECT: ${{ needs.resolve.outputs.object }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(packages/VonSense-{win,osx}-{x64,arm64}.zip packages/VonSense-linux-{x64,arm64}.tar.gz)
+          for file in "${files[@]}"; do
+            if [[ ! -f "$file" || ! -s "$file" ]]; then
+              echo "::error::Missing or empty package: $file"
+              exit 1
+            fi
+          done
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+          if [[ "$current" != "$EXPECTED_OBJECT" ]]; then
+            echo "::error::Tag changed during the build"
+            exit 1
+          fi
+          gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$TAG" --generate-notes
