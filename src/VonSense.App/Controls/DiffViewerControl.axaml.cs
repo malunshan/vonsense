@@ -16,6 +16,7 @@ public partial class DiffViewerControl : UserControl
 {
     private sealed class GapExpansionState
     {
+        public int BeforeHunk { get; init; }
         public int OldStart { get; init; }
         public int NewStart { get; init; }
         public int TotalCount { get; init; }
@@ -108,7 +109,8 @@ public partial class DiffViewerControl : UserControl
         bool isWorkingTree,
         int? scrollToLine = null,
         IReadOnlyList<ReviewComment>? comments = null,
-        SubmoduleDiffSummary? submoduleSummary = null)
+        SubmoduleDiffSummary? submoduleSummary = null,
+        DiffSide focusSide = DiffSide.Right)
     {
         _fileDiff = diff;
         _layoutMode = layoutMode;
@@ -125,7 +127,7 @@ public partial class DiffViewerControl : UserControl
 
         if (scrollToLine is > 0)
         {
-            ScrollToLine(scrollToLine.Value);
+            ScrollToLine(scrollToLine.Value, focusSide);
         }
     }
 
@@ -163,6 +165,7 @@ public partial class DiffViewerControl : UserControl
     public void SetComments(IReadOnlyList<ReviewComment> comments)
     {
         _comments = comments;
+        ResetGaps();
         RebuildRows();
     }
 
@@ -257,10 +260,16 @@ public partial class DiffViewerControl : UserControl
         JumpToSourceRequested?.Invoke(this, (GetAnchorLine(), DiffSide.Right));
     }
 
-    public void ScrollToLine(int targetLine)
+    public void ScrollToLine(int targetLine, DiffSide side = DiffSide.Right)
     {
-        var match = _rows.FirstOrDefault(r => r is not DiffInlineCommentRow && r.AnchorLine == targetLine)
-                    ?? _rows.FirstOrDefault(r => r is not DiffInlineCommentRow && r.AnchorLine is > 0 && r.AnchorLine >= targetLine);
+        var match = _rows.FirstOrDefault(row => row switch
+        {
+            DiffSplitLineRow split => (side == DiffSide.Left ? split.Left : split.Right).LineNumber == targetLine,
+            DiffUnifiedLineRow line => (side == DiffSide.Left ? line.OldLineNumber : line.NewLineNumber) == targetLine,
+            _ => false
+        })
+            ?? _rows.FirstOrDefault(r => r is not DiffInlineCommentRow && r.AnchorLine == targetLine)
+            ?? _rows.FirstOrDefault(r => r is not DiffInlineCommentRow && r.AnchorLine is > 0 && r.AnchorLine >= targetLine);
         if (match is not null)
         {
             DiffList.SelectedItem = match;
@@ -320,54 +329,36 @@ public partial class DiffViewerControl : UserControl
     private void ResetGaps()
     {
         _gaps.Clear();
-        if (_fileDiff is null || _fileDiff.IsBinary || _fileDiff.Hunks.Count == 0)
+        if (_fileDiff is null || _fileDiff.IsBinary || (_fileDiff.Hunks.Count == 0 && _comments.Count == 0))
         {
             return;
         }
 
-        var prevOldEnd = 1;
-        var prevNewEnd = 1;
-        foreach (var hunk in _fileDiff.Hunks)
+        int oldStart = 1, newStart = 1;
+        for (var i = 0; i < _fileDiff.Hunks.Count; i++)
         {
-            var newGapStart = prevNewEnd;
-            var newGapCount = Math.Max(0, hunk.NewStart - newGapStart);
-            var oldGapStart = prevOldEnd;
-            var oldGapCount = Math.Max(0, hunk.OldStart - oldGapStart);
-            var count = Math.Min(newGapCount, oldGapCount);
+            var hunk = _fileDiff.Hunks[i];
+            AddContext(i, Math.Min(hunk.OldStart - oldStart, hunk.NewStart - newStart));
+            oldStart = Math.Max(oldStart, hunk.OldStart + hunk.OldCount);
+            newStart = Math.Max(newStart, hunk.NewStart + hunk.NewCount);
+        }
 
-            if (count > 0 && _newLines.Count >= newGapStart + count - 1)
+        AddContext(_fileDiff.Hunks.Count, Math.Min(_oldLines.Count - oldStart + 1, _newLines.Count - newStart + 1));
+
+        void AddContext(int beforeHunk, int count)
+        {
+            if (count <= 0 || newStart + count - 1 > _newLines.Count) return;
+            foreach (var part in DiffContextHelper.SplitAtComments(oldStart, newStart, count, _comments))
             {
                 _gaps.Add(new GapExpansionState
                 {
-                    OldStart = oldGapStart,
-                    NewStart = newGapStart,
-                    TotalCount = count
+                    BeforeHunk = beforeHunk,
+                    OldStart = oldStart + part.Offset,
+                    NewStart = newStart + part.Offset,
+                    TotalCount = part.Count,
+                    TailExpanded = part.RevealLast ? 1 : 0
                 });
             }
-            else
-            {
-                _gaps.Add(new GapExpansionState { TotalCount = 0 });
-            }
-
-            prevOldEnd = Math.Max(prevOldEnd, hunk.OldStart + hunk.OldCount);
-            prevNewEnd = Math.Max(prevNewEnd, hunk.NewStart + hunk.NewCount);
-        }
-
-        var tailNewCount = Math.Max(0, _newLines.Count - prevNewEnd + 1);
-        var tailOldCount = Math.Max(0, _oldLines.Count - prevOldEnd + 1);
-        var tailCount = Math.Min(tailNewCount, tailOldCount);
-        if (tailCount > 0)
-        {
-            _gaps.Add(new GapExpansionState
-            {
-                OldStart = prevOldEnd,
-                NewStart = prevNewEnd,
-                TotalCount = tailCount
-            });
-        }
-        else
-        {
-            _gaps.Add(new GapExpansionState { TotalCount = 0 });
         }
     }
 
@@ -396,7 +387,7 @@ public partial class DiffViewerControl : UserControl
             return;
         }
 
-        if (_fileDiff.Hunks.Count == 0)
+        if (_fileDiff.Hunks.Count == 0 && _gaps.Count == 0)
         {
             InfoOverlayText.Text = AppLocalization.GetString("Diff_InfoNoTextChanges");
             InfoOverlay.IsVisible = true;
@@ -434,12 +425,15 @@ public partial class DiffViewerControl : UserControl
             }
         }
 
-        for (var hIdx = 0; hIdx < _fileDiff.Hunks.Count; hIdx++)
+        int gapIndex = 0;
+        for (var hIdx = 0; hIdx <= _fileDiff.Hunks.Count; hIdx++)
         {
-            if (hIdx < _gaps.Count)
+            while (gapIndex < _gaps.Count && _gaps[gapIndex].BeforeHunk == hIdx)
             {
-                AppendGapRows(rows, hIdx, _gaps[hIdx], palette, EmitMatchingComments);
+                AppendGapRows(rows, gapIndex, _gaps[gapIndex], palette, EmitMatchingComments);
+                gapIndex++;
             }
+            if (hIdx == _fileDiff.Hunks.Count) break;
 
             var hunk = _fileDiff.Hunks[hIdx];
             var canStage = _isWorkingTree && !_fileDiff.IsStaged && _fileDiff.Status != FileChangeStatus.Untracked;
@@ -462,13 +456,7 @@ public partial class DiffViewerControl : UserControl
             }
         }
 
-        var tailIdx = _fileDiff.Hunks.Count;
-        if (tailIdx < _gaps.Count)
-        {
-            AppendGapRows(rows, tailIdx, _gaps[tailIdx], palette, EmitMatchingComments);
-        }
-
-        // 未命中展开行号（例如在折叠区内）的批注仍兜底展示在末尾，避免批注丢失不可见
+        // 文件内容已变化时，找不到原行的批注仍展示在末尾。
         foreach (var c in _comments)
         {
             if (!emittedComments.Contains(c.Id))
@@ -592,19 +580,8 @@ public partial class DiffViewerControl : UserControl
         };
 
         var payload = new FormattedCodePayload(line.Text, syntax, line.WordHighlights, wordBg, bg, palette.PrimaryFg);
-        var targetLine = line.NewLineNumber ?? line.OldLineNumber;
-        var targetSide = line.NewLineNumber.HasValue ? DiffSide.Right : DiffSide.Left;
-
         return new DiffUnifiedLineRow(
-            line.OldLineNumber?.ToString() ?? string.Empty,
-            line.NewLineNumber?.ToString() ?? string.Empty,
-            marker,
-            bg,
-            gutter,
-            markerFg,
-            payload,
-            targetLine,
-            targetSide);
+            line.OldLineNumber, line.NewLineNumber, marker, bg, gutter, markerFg, payload);
     }
 
     private DiffSplitLineRow CreateSplitContextRow(DiffLine line, DiffPalette palette)

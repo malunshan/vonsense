@@ -359,16 +359,18 @@ public sealed record DiffExpandGapRow(
     string ExpandAllText) : DiffDisplayRow;
 
 public sealed record DiffUnifiedLineRow(
-    string OldNumberText,
-    string NewNumberText,
+    int? OldLineNumber,
+    int? NewLineNumber,
     string Marker,
     IBrush RowBackground,
     IBrush GutterBackground,
     IBrush MarkerForeground,
-    FormattedCodePayload CodePayload,
-    int? TargetLine,
-    DiffSide TargetSide) : DiffDisplayRow
+    FormattedCodePayload CodePayload) : DiffDisplayRow
 {
+    public string OldNumberText => OldLineNumber?.ToString() ?? string.Empty;
+    public string NewNumberText => NewLineNumber?.ToString() ?? string.Empty;
+    public int? TargetLine => NewLineNumber ?? OldLineNumber;
+    public DiffSide TargetSide => NewLineNumber.HasValue ? DiffSide.Right : DiffSide.Left;
     public override int? AnchorLine => TargetLine;
     public override DiffSide AnchorSide => TargetSide;
 }
