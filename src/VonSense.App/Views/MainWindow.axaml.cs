@@ -513,13 +513,8 @@ public partial class MainWindow : Window
     private async void OnCompareFileSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (sender is ListBox { SelectedItem: FileChangeItemViewModel item } &&
-            _vm.CompareBaseBranch is not null &&
-            _vm.CompareTargetBranch is not null)
+            _vm.ComparisonResult is { } target && _vm.CompareFiles.Contains(item))
         {
-            var target = new BranchCompareTarget(
-                _vm.CompareBaseBranch.Name,
-                _vm.CompareTargetBranch.Name,
-                _vm.CompareThreeDot);
             await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
         }
     }

@@ -465,4 +465,5 @@
   <data name="Main_RepoMenuCloseCurrent" xml:space="preserve"><value>关闭当前仓库</value></data>
   <data name="Main_RepoMenuOpenedRepos" xml:space="preserve"><value>已打开的仓库</value></data>
   <data name="QuickOpen_FooterKeys" xml:space="preserve"><value>↑↓ 选择 · Enter 打开 · @ 符号 · # 全局文本</value></data>
+  <data name="Main_NeedsComparison" xml:space="preserve"><value>对比条件已更改，请重新生成对比。</value></data>
 </root>

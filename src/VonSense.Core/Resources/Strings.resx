@@ -465,4 +465,5 @@
   <data name="Main_RepoMenuCloseCurrent" xml:space="preserve"><value>Close Current Repository</value></data>
   <data name="Main_RepoMenuOpenedRepos" xml:space="preserve"><value>Open Repositories</value></data>
   <data name="QuickOpen_FooterKeys" xml:space="preserve"><value>↑↓ Navigate · Enter Open · @ Symbols · # Text</value></data>
+  <data name="Main_NeedsComparison" xml:space="preserve"><value>Options changed. Run the comparison again.</value></data>
 </root>

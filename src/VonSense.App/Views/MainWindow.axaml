@@ -873,6 +873,8 @@
                         HorizontalContentAlignment="Center"
                         Content="{loc:Tr Main_CompareRunBtn}"
                         Command="{Binding RunBranchCompareCommand}" />
+                <TextBlock IsVisible="{Binding NeedsComparison}" TextWrapping="Wrap" FontSize="12"
+                           Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Main_NeedsComparison}" />
 
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                   <TextBlock Grid.Column="0"

@@ -32,6 +32,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string? _overrideBlameFilePath;
     private Func<string> _statusFactory = () => AppLocalization.GetString("Status_Ready");
     private int _commitRangeCount;
+    private int _comparisonVersion;
+    public BranchCompareTarget? ComparisonResult { get; private set; }
+
+    [ObservableProperty]
+    private bool _needsComparison;
     private string _commitRangeOldestShortSha = string.Empty;
     private string _commitRangeNewestShortSha = string.Empty;
 
@@ -1809,7 +1814,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         try
         {
-            var list = await _git.GetBranchesAsync(RepoPath);
+            var repo = RepoPath;
+            var list = await _git.GetBranchesAsync(repo);
+            if (repo != RepoPath) return;
             LocalBranches.Clear();
             AllBranches.Clear();
             foreach (var b in list)
@@ -1883,6 +1890,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    partial void OnRepoPathChanged(string value)
+    {
+        InvalidateComparison();
+        NeedsComparison = false;
+    }
+
+    partial void OnCompareBaseBranchChanged(GitBranch? value) => InvalidateComparison();
+    partial void OnCompareTargetBranchChanged(GitBranch? value) => InvalidateComparison();
+    partial void OnCompareThreeDotChanged(bool value) => InvalidateComparison();
+
+    private void InvalidateComparison()
+    {
+        ++_comparisonVersion;
+        NeedsComparison |= ComparisonResult is not null || RunBranchCompareCommand.IsRunning;
+        ComparisonResult = null;
+        CompareFiles.Clear();
+        UpdateCompareProgress();
+    }
+
     [RelayCommand]
     public async Task RunBranchCompareAsync()
     {
@@ -1891,39 +1917,45 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var version = ++_comparisonVersion;
+        var repo = RepoPath;
+        var target = new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot);
         try
         {
             IsBusy = true;
-            var target = new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot);
-            var filesTask = _git.GetTargetFilesAsync(RepoPath, target);
-            var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, GetReviewTargetKey(target));
+            var filesTask = _git.GetTargetFilesAsync(repo, target);
+            var statesTask = _storage.GetFileReviewStatesAsync(repo, target.TargetKey);
             await Task.WhenAll(filesTask, statesTask);
+            if (version != _comparisonVersion) return;
 
             var files = filesTask.Result;
             var states = statesTask.Result;
             CompareFiles.Clear();
+            ComparisonResult = target;
+            NeedsComparison = false;
             foreach (var f in files)
             {
                 var reviewed = states.GetValueOrDefault(f.Path, false);
-                CompareFiles.Add(new FileChangeItemViewModel(f, null, null, reviewed, OnCompareFileReviewedToggledAsync));
+                CompareFiles.Add(new FileChangeItemViewModel(f, null, null, reviewed, SetReviewedAsync));
             }
 
             UpdateCompareProgress();
-            await ReloadTargetCommentsAsync(target);
-
             if (CompareFiles.Count > 0)
             {
                 await OpenFileAsync(target, CompareFiles[0].Model, CodeViewMode.Diff);
-                var count = CompareFiles.Count;
-                SetLocalizedStatus(() => AppLocalization.Format("Status_ComparedBranches", target.DisplayTitle, count));
+                if (version != _comparisonVersion) return;
+                SetLocalizedStatus(() => AppLocalization.Format("Status_ComparedBranches", target.DisplayTitle, files.Count));
             }
             else
             {
+                await ReloadTargetCommentsAsync(target);
+                if (version != _comparisonVersion) return;
                 SetLocalizedStatus(() => AppLocalization.Format("Status_NoBranchDiff", target.DisplayTitle));
             }
         }
         catch (Exception ex)
         {
+            if (version != _comparisonVersion) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_BranchCompareFailed", errMsg));
         }
@@ -1931,18 +1963,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             IsBusy = false;
         }
-    }
 
-    private async Task OnCompareFileReviewedToggledAsync(FileChangeItemViewModel item, bool isReviewed)
-    {
-        if (!HasRepo || CompareBaseBranch is null || CompareTargetBranch is null)
+        async Task SetReviewedAsync(FileChangeItemViewModel item, bool isReviewed)
         {
-            return;
+            if (!ReferenceEquals(ComparisonResult, target) || RepoPath != repo) return;
+            await _storage.SetFileReviewedAsync(repo, target.TargetKey, item.Path, isReviewed);
+            if (ReferenceEquals(ComparisonResult, target)) UpdateCompareProgress();
         }
-
-        var target = new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot);
-        await _storage.SetFileReviewedAsync(RepoPath, GetReviewTargetKey(target), item.Path, isReviewed);
-        UpdateCompareProgress();
     }
 
     private void UpdateCompareProgress()
