@@ -33,6 +33,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private Func<string> _statusFactory = () => AppLocalization.GetString("Status_Ready");
     private int _commitRangeCount;
     private int _comparisonVersion;
+    private int _contentVersion;
+    private bool _blameReady;
+    private int _commentsVersion;
+    private ReviewTarget? _commentsTarget;
     public BranchCompareTarget? ComparisonResult { get; private set; }
 
     [ObservableProperty]
@@ -181,6 +185,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsSourceView => CurrentViewMode == CodeViewMode.Source;
     public bool IsDiffView => CurrentViewMode == CodeViewMode.Diff;
     public bool IsBlameView => CurrentViewMode == CodeViewMode.Blame;
+    public bool CanCommentOnVersion => !IsBlameView || (_blameReady && _blameTrail.Count == 0);
     public bool IsSplitLayout => DiffLayout == DiffLayoutMode.Split;
     public string DiffLayoutShortLabel => AppLocalization.GetString(IsSplitLayout ? "Main_DiffLayoutSplitShort" : "Main_DiffLayoutUnifiedShort");
     public bool CanGoBack => _navHistory.CanGoBack;
@@ -939,6 +944,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public async Task LoadActiveTabContentAsync(int? focusLine = null)
     {
+        _blameReady = false;
+        OnPropertyChanged(nameof(CanCommentOnVersion));
         if (!HasRepo || ActiveTab is null)
         {
             OnPropertyChanged(nameof(HasActiveTab));
@@ -947,10 +954,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(HasActiveTab));
         var tab = ActiveTab;
+        var version = ++_contentVersion;
+        bool IsCurrent() => version == _contentVersion && tab == ActiveTab;
         var line = focusLine ?? tab.LineNumber;
 
         try
         {
+            if (tab.ViewMode != CodeViewMode.Diff && _commentsTarget != tab.Target)
+            {
+                await ReloadTargetCommentsAsync(tab.Target);
+                if (!IsCurrent()) return;
+            }
             switch (tab.ViewMode)
             {
                 case CodeViewMode.Diff:
@@ -963,7 +977,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     var submoduleTask = _git.GetSubmoduleDiffSummaryAsync(RepoPath, tab.Target, tab.File);
                     await Task.WhenAll(diffTask, oldTask, newTask, commentsTask, submoduleTask);
 
+                    if (!IsCurrent()) return;
                     await ReloadTargetCommentsAsync(tab.Target);
+                    if (!IsCurrent()) return;
                     RenderDiff?.Invoke(
                         diffTask.Result,
                         oldTask.Result,
@@ -985,6 +1001,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     var diffTask = _git.GetFileDiffAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace);
                     await Task.WhenAll(contentTask, diffTask);
 
+                    if (!IsCurrent()) return;
                     RenderSource?.Invoke(pathToLoad, contentTask.Result, diffTask.Result, line);
                     break;
                 }
@@ -994,7 +1011,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     var revision = _overrideBlameRevision ?? ResolveDefaultBlameRevision(tab.Target);
                     var blamePath = _overrideBlameFilePath ?? tab.File.Path;
                     var blame = await _git.GetBlameAsync(RepoPath, revision, blamePath);
+                    if (!IsCurrent()) return;
                     RenderBlame?.Invoke(blame, line);
+                    _blameReady = blame.Lines.Count > 0;
+                    OnPropertyChanged(nameof(CanCommentOnVersion));
                     UpdateBlameTrailUI?.Invoke(_blameTrail, revision, blamePath);
                     break;
                 }
@@ -1002,6 +1022,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            if (!IsCurrent()) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_LoadViewFailed", errMsg));
         }
@@ -1171,6 +1192,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsSourceView));
         OnPropertyChanged(nameof(IsDiffView));
         OnPropertyChanged(nameof(IsBlameView));
+        OnPropertyChanged(nameof(CanCommentOnVersion));
     }
 
     partial void OnDiffLayoutChanged(DiffLayoutMode value)
@@ -1184,6 +1206,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (oldValue is not null)
         {
             oldValue.IsActive = false;
+            ResetBlameTrailState();
         }
 
         if (newValue is not null)
@@ -1348,7 +1371,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var (start, end) = GetSourceSelectedRangeAction();
             await AddCommentAsync(start, end, ActiveTab.Side);
         }
-        else if (GetDiffAnchorAction is not null)
+        else if (CurrentViewMode == CodeViewMode.Blame)
+        {
+            var line = GetCurrentEditorLine?.Invoke() ?? 0;
+            if (!CanCommentOnVersion || line <= 0)
+            {
+                SetLocalizedStatus(() => AppLocalization.GetString("Status_BlameCommentUnavailable"));
+                return;
+            }
+
+            // 已暂存文件的注解显示 HEAD，其他目标显示右侧版本。
+            var side = ActiveTab.Target is WorkingTreeTarget { StagedOnly: true } ? DiffSide.Left : DiffSide.Right;
+            await AddCommentAsync(line, line, side);
+        }
+        else if (CurrentViewMode == CodeViewMode.Diff && GetDiffAnchorAction is not null)
         {
             var (line, side) = GetDiffAnchorAction();
             await AddCommentAsync(line, line, side);
@@ -1362,8 +1398,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var tab = ActiveTab;
+        var repo = RepoPath;
         var draft = await OpenCommentDialogAsync(
-            ActiveTab.File.Path,
+            tab.File.Path,
             side,
             startLine,
             endLine,
@@ -1377,9 +1415,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var now = DateTimeOffset.UtcNow;
         var comment = new ReviewComment(
             Id: Guid.NewGuid().ToString("N"),
-            RepoPath: RepoPath,
-            TargetKey: GetReviewTargetKey(ActiveTab.Target),
-            FilePath: ActiveTab.File.Path,
+            RepoPath: repo,
+            TargetKey: GetReviewTargetKey(tab.Target),
+            FilePath: tab.File.Path,
             StartLine: draft.StartLine,
             EndLine: draft.EndLine,
             Side: side,
@@ -1389,7 +1427,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             UpdatedUtc: now);
 
         await _storage.UpsertReviewCommentAsync(comment);
-        await ReloadTargetCommentsAsync(ActiveTab.Target);
+        if (tab != ActiveTab || repo != RepoPath) return;
+        await ReloadTargetCommentsAsync(tab.Target);
+        if (tab != ActiveTab || repo != RepoPath) return;
         if (CurrentViewMode == CodeViewMode.Diff)
         {
             await LoadActiveTabContentAsync(draft.EndLine);
@@ -1427,7 +1467,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         };
 
         await _storage.UpsertReviewCommentAsync(updated);
-        await ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+        await ReloadTargetCommentsAsync(_commentsTarget ?? GetCurrentReviewTarget());
         if (ActiveTab is not null && CurrentViewMode == CodeViewMode.Diff)
         {
             await LoadActiveTabContentAsync(updated.EndLine);
@@ -1439,7 +1479,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public async Task DeleteCommentAsync(ReviewComment comment)
     {
         await _storage.DeleteReviewCommentAsync(comment.Id);
-        await ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+        await ReloadTargetCommentsAsync(_commentsTarget ?? GetCurrentReviewTarget());
         if (ActiveTab is not null && CurrentViewMode == CodeViewMode.Diff)
         {
             await LoadActiveTabContentAsync();
@@ -1455,10 +1495,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var target = GetCurrentReviewTarget();
-        var changedItem = StagedFiles.Concat(UnstagedFiles).Concat(CommitFiles).Concat(CompareFiles).Concat(StashFiles)
-            .FirstOrDefault(f => string.Equals(f.Path, comment.FilePath, StringComparison.Ordinal))?.Model
-            ?? new FileChangeItem(comment.FilePath, null, FileChangeStatus.Modified, false);
+        if (_commentsTarget is not { } target || comment.RepoPath != RepoPath ||
+            GetReviewTargetKey(target) != comment.TargetKey) return;
+        IEnumerable<FileChangeItemViewModel> candidates = target switch
+        {
+            WorkingTreeTarget { StagedOnly: true } => StagedFiles.Concat(UnstagedFiles),
+            WorkingTreeTarget => UnstagedFiles.Concat(StagedFiles),
+            BranchCompareTarget when target == ComparisonResult => CompareFiles,
+            StashTarget stash when SelectedStash?.RefName == stash.StashRef => StashFiles,
+            SingleCommitTarget or CommitRangeTarget when target == GetCurrentHistoryTarget() => CommitFiles,
+            _ => []
+        };
+        var changedItem = candidates.FirstOrDefault(f => f.Path == comment.FilePath)?.Model
+            ?? OpenTabs.FirstOrDefault(t => t.Target.TargetKey == target.TargetKey && t.File.Path == comment.FilePath)?.File
+            ?? new FileChangeItem(comment.FilePath, null, FileChangeStatus.Modified, target is WorkingTreeTarget { StagedOnly: true });
+        if (target is WorkingTreeTarget) target = new WorkingTreeTarget(changedItem.IsStaged);
 
         await OpenFileAsync(target, changedItem, CodeViewMode.Diff, comment.StartLine, comment.Side);
     }
@@ -1482,7 +1533,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var target = GetCurrentReviewTarget();
+        var target = _commentsTarget ?? GetCurrentReviewTarget();
         var comments = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target));
         if (comments.Count == 0)
         {
@@ -1572,7 +1623,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var version = ++_commentsVersion;
         var items = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target));
+        if (version != _commentsVersion) return;
+        _commentsTarget = target;
         TargetComments.Clear();
         foreach (var item in items)
         {
@@ -1892,6 +1946,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnRepoPathChanged(string value)
     {
+        ++_contentVersion;
+        ++_commentsVersion;
+        _commentsTarget = null;
+        TargetComments.Clear();
+        OnPropertyChanged(nameof(CommentsHeader));
         InvalidateComparison();
         NeedsComparison = false;
     }
@@ -2248,6 +2307,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void ResetBlameTrailState()
     {
         _blameTrail.Clear();
+        _blameReady = false;
+        OnPropertyChanged(nameof(CanCommentOnVersion));
         _overrideBlameRevision = null;
         _overrideBlameFilePath = null;
         UpdateBlameTrailUI?.Invoke(_blameTrail, null, null);

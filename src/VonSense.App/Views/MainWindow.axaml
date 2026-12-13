@@ -1322,7 +1322,7 @@
                       Background="{DynamicResource BgElevated}"
                       BorderBrush="{DynamicResource BorderSubtle}"
                       BorderThickness="1,0,0,0">
-                <Grid RowDefinitions="Auto,*">
+                <Grid RowDefinitions="Auto,Auto,*">
                   <Border Grid.Row="0"
                           Background="{DynamicResource BgHeader}"
                           BorderBrush="{DynamicResource BorderSubtle}"
@@ -1339,6 +1339,7 @@
                               Classes="pill compact"
                               FontSize="11"
                               IsVisible="{Binding HasActiveTab}"
+                              IsEnabled="{Binding CanCommentOnVersion}"
                               Content="{loc:Tr Main_AddCommentBtn}"
                               Command="{Binding AddReviewCommentOnCurrentViewCommand}" />
                       <Button x:Name="CloseCommentsBtn"
@@ -1350,7 +1351,9 @@
                       </Button>
                     </Grid>
                   </Border>
-                  <ListBox Grid.Row="1"
+                  <TextBlock Grid.Row="1" IsVisible="{Binding !CanCommentOnVersion}" Text="{loc:Tr Status_BlameCommentUnavailable}"
+                             Foreground="{DynamicResource FgSecondary}" FontSize="12.5" TextWrapping="Wrap" Margin="12,10,12,0" />
+                  <ListBox Grid.Row="2"
                            Classes="compact-list"
                            ItemsSource="{Binding TargetComments}"
                            Background="Transparent"
