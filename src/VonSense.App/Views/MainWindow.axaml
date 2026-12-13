@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
         xmlns:vm="clr-namespace:VonSense.App.ViewModels"
         xmlns:core="clr-namespace:VonSense.Core.Models;assembly=VonSense.Core"
         xmlns:controls="clr-namespace:VonSense.App.Controls"
@@ -19,6 +20,10 @@
         Foreground="{DynamicResource FgPrimary}">
 
   <Window.Styles>
+    <!-- 标题栏重绘时，透明背景会截断下方按钮的悬停提示。只让提示服务忽略这层背景。 -->
+    <Style Selector="chrome|TitleBar /template/ Border#PART_Background">
+      <Setter Property="ToolTip.ServiceEnabled" Value="False" />
+    </Style>
     <Style Selector="Border.tab-pill">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
