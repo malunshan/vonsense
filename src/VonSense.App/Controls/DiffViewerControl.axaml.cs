@@ -436,7 +436,7 @@ public partial class DiffViewerControl : UserControl
                 if (hit)
                 {
                     emittedComments.Add(c.Id);
-                    rows.Add(CreateInlineCommentRow(c, palette));
+                    rows.Add(CreateInlineCommentRow(c));
                 }
             }
         }
@@ -477,7 +477,7 @@ public partial class DiffViewerControl : UserControl
         {
             if (!emittedComments.Contains(c.Id))
             {
-                rows.Add(CreateInlineCommentRow(c, palette));
+                rows.Add(CreateInlineCommentRow(c));
             }
         }
 
@@ -635,18 +635,9 @@ public partial class DiffViewerControl : UserControl
             side);
     }
 
-    private DiffInlineCommentRow CreateInlineCommentRow(ReviewComment c, DiffPalette palette)
+    private static DiffInlineCommentRow CreateInlineCommentRow(ReviewComment c)
     {
         var label = AppLocalization.FormatSeverity(c.Severity);
-
-        var brush = c.Severity switch
-        {
-            ReviewSeverity.Bug => palette.DangerFg,
-            ReviewSeverity.Suggestion => palette.AccentFg,
-            ReviewSeverity.Question => palette.WarningFg,
-            ReviewSeverity.Nit => palette.MutedFg,
-            _ => palette.AccentFg
-        };
 
         var range = c.StartLine == c.EndLine ? $"L{c.StartLine}" : $"L{c.StartLine}-L{c.EndLine}";
         if (c.Side == DiffSide.Left)
@@ -654,7 +645,7 @@ public partial class DiffViewerControl : UserControl
             range += AppLocalization.GetString("Diff_OldSideSuffix");
         }
 
-        return new DiffInlineCommentRow(c, label, brush, range);
+        return new DiffInlineCommentRow(c, label, range);
     }
 
     private void OnJumpToSourceMenuClick(object? sender, RoutedEventArgs e) => RequestJumpToSelectedOrAnchor();
@@ -1234,10 +1225,7 @@ public partial class DiffViewerControl : UserControl
             DeletedBg: deletedBg,
             DeletedGutter: DeriveGutter(deletedBg, isDark),
             DeletedWordBg: deletedWordBg,
-            DeletedFg: Find("DiffDeletedFg", isDark ? "#E57373" : "#CF222E"),
-            AccentFg: Find("AccentBrush", isDark ? "#4F9CF9" : "#0969DA"),
-            WarningFg: Find("WarningBrush", isDark ? "#F5A623" : "#BF8700"),
-            DangerFg: Find("DangerBrush", isDark ? "#EF5350" : "#CF222E"));
+            DeletedFg: Find("DiffDeletedFg", isDark ? "#E57373" : "#CF222E"));
     }
 
     private sealed record DiffPalette(
@@ -1253,10 +1241,7 @@ public partial class DiffViewerControl : UserControl
         IBrush DeletedBg,
         IBrush DeletedGutter,
         IBrush DeletedWordBg,
-        IBrush DeletedFg,
-        IBrush AccentFg,
-        IBrush WarningFg,
-        IBrush DangerFg);
+        IBrush DeletedFg);
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {

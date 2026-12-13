@@ -6,6 +6,21 @@ namespace VonSense.Tests;
 
 public class ColorContrastTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReviewBadgesHaveReadableTextInBothThemes(bool dark)
+    {
+        foreach (var severity in Enum.GetValues<ReviewSeverity>())
+        {
+            var (background, foreground) = ColorContrastHelper.ReviewBadge(severity, dark);
+            Assert.True(ColorContrastHelper.TryParseHexRgb(background, out var br, out var bg, out var bb));
+            Assert.True(ColorContrastHelper.TryParseHexRgb(foreground, out var fr, out var fg, out var fb));
+            var ratio = ColorContrastHelper.ComputeContrastRatio(fr, fg, fb, br, bg, bb);
+            Assert.True(ratio >= 4.5, $"{severity}: {ratio:F2}");
+        }
+    }
+
     [Fact]
     public void ContrastRatio_ShouldDetectLowContrastAndApproveSoftPalette()
     {

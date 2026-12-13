@@ -162,14 +162,6 @@ public sealed class ReviewCommentItemViewModel(ReviewComment model) : Observable
         OnPropertyChanged(nameof(SeverityLabel));
     }
 
-    public Avalonia.Media.IBrush SeverityBrush => Model.Severity switch
-    {
-        ReviewSeverity.Bug => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#EF5350")),
-        ReviewSeverity.Suggestion => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#4F9CF9")),
-        ReviewSeverity.Question => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#F5A623")),
-        ReviewSeverity.Nit => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#6E7681")),
-        _ => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#4F9CF9"))
-    };
 }
 
 public sealed class StashItemViewModel(

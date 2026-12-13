@@ -1366,9 +1366,7 @@
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                           <StackPanel Spacing="4">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                              <Border Grid.Column="0" Background="{Binding SeverityBrush}" CornerRadius="4" Padding="5,1">
-                                <TextBlock FontSize="10.5" FontWeight="SemiBold" Foreground="#FFFFFF" Text="{Binding SeverityLabel}" />
-                              </Border>
+                              <controls:ReviewBadge Severity="{Binding Model.Severity}" Label="{Binding SeverityLabel}" />
                               <TextBlock Grid.Column="1" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" />
                               <TextBlock Grid.Column="2" FontFamily="Consolas, monospace" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding LineRangeText}" />
                             </Grid>

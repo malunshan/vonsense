@@ -396,7 +396,6 @@ public sealed record DiffSplitLineRow(
 public sealed record DiffInlineCommentRow(
     ReviewComment Comment,
     string SeverityLabel,
-    IBrush SeverityBrush,
     string LineRangeText) : DiffDisplayRow
 {
     public override int? AnchorLine => Comment.EndLine;

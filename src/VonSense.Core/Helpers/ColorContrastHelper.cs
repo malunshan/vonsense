@@ -1,4 +1,5 @@
 using System.Globalization;
+using VonSense.Core.Models;
 
 namespace VonSense.Core.Helpers;
 
@@ -7,6 +8,19 @@ namespace VonSense.Core.Helpers;
 /// </summary>
 public static class ColorContrastHelper
 {
+    public static (string Background, string Foreground) ReviewBadge(ReviewSeverity severity, bool dark) =>
+        (severity, dark) switch
+        {
+            (ReviewSeverity.Bug, true) => ("#FFB4BA", "#55151F"),
+            (ReviewSeverity.Bug, false) => ("#FFE2E5", "#901E32"),
+            (ReviewSeverity.Suggestion, true) => ("#A8D1FF", "#102F56"),
+            (ReviewSeverity.Suggestion, false) => ("#DCEBFF", "#17488A"),
+            (ReviewSeverity.Question, true) => ("#FBD17A", "#462C03"),
+            (ReviewSeverity.Question, false) => ("#FFF0C9", "#704606"),
+            (_, true) => ("#C6C8D1", "#272833"),
+            (_, false) => ("#E7E8EC", "#424451")
+        };
+
     public static bool TryParseHexRgb(string? hex, out byte r, out byte g, out byte b)
     {
         r = g = b = 0;

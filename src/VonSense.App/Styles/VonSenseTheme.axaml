@@ -24,7 +24,7 @@
 
       <SolidColorBrush x:Key="FgPrimary">#F4F4F5</SolidColorBrush>
       <SolidColorBrush x:Key="FgSecondary">#A1A1AA</SolidColorBrush>
-      <SolidColorBrush x:Key="FgMuted">#71717A</SolidColorBrush>
+      <SolidColorBrush x:Key="FgMuted">#90909B</SolidColorBrush>
       <SolidColorBrush x:Key="AccentBrush">#F4F4F5</SolidColorBrush>
       <SolidColorBrush x:Key="AccentHoverBrush">#FFFFFF</SolidColorBrush>
       <SolidColorBrush x:Key="AccentFgBrush">#0B0B0D</SolidColorBrush>
@@ -152,7 +152,7 @@
 
       <SolidColorBrush x:Key="FgPrimary">#141416</SolidColorBrush>
       <SolidColorBrush x:Key="FgSecondary">#52525B</SolidColorBrush>
-      <SolidColorBrush x:Key="FgMuted">#8A8A95</SolidColorBrush>
+      <SolidColorBrush x:Key="FgMuted">#656570</SolidColorBrush>
       <SolidColorBrush x:Key="AccentBrush">#141416</SolidColorBrush>
       <SolidColorBrush x:Key="AccentHoverBrush">#27272A</SolidColorBrush>
       <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
