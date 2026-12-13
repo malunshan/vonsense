@@ -166,6 +166,7 @@ public partial class MainWindow : Window
         _vm.GetDiffFocusedSymbolAction = () => DiffViewer.TryGetSelectedSymbol();
         _vm.GetSourceSelectedRangeAction = () => SourceViewer.GetSelectedLineRange();
         _vm.GetDiffCommentRangeAction = DiffViewer.GetCommentRange;
+        _vm.FocusDiffCommentAction = DiffViewer.FocusComment;
         _vm.OpenCommentDialogAsync = ShowCommentDialogAsync;
         _vm.CopyToClipboardAsync = async text =>
         {

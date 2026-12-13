@@ -19,6 +19,16 @@ public static class DiffContextHelper
         var boundaries = new SortedSet<int>();
         foreach (var comment in comments)
         {
+            if (comment.Selection is { } selection)
+            {
+                foreach (var span in selection.Spans)
+                {
+                    var origin = span.Side == DiffSide.Left ? oldStart : newStart;
+                    AddBoundary(span.StartLine - origin);
+                    AddBoundary(span.EndLine - origin);
+                }
+                continue;
+            }
             var start = comment.Side == DiffSide.Left ? oldStart : newStart;
             AddBoundary(comment.StartLine - start);
             AddBoundary(comment.EndLine - start);

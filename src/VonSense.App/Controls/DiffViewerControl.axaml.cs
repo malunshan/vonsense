@@ -39,6 +39,8 @@ public partial class DiffViewerControl : UserControl
     private readonly Dictionary<DiffDisplayRow, int> _rowIndexMap = new(ReferenceEqualityComparer.Instance);
     private List<DiffDisplayRow> _rows = [];
     private DiffSelectionRange? _selection;
+    private ReviewComment? _focusedComment;
+    private Dictionary<(DiffSide Side, int Line), (int Start, int End)>? _commentHighlights;
     private bool _isDraggingSelection;
     private (int RowIndex, int CharOffset, DiffSide Side)? _lastCaretLocation;
     private SubmoduleDiffSummary? _submoduleSummary;
@@ -117,6 +119,7 @@ public partial class DiffViewerControl : UserControl
         _layoutMode = layoutMode;
         _isWorkingTree = isWorkingTree;
         _comments = comments ?? [];
+        ClearCommentFocus();
         _oldLines = SplitLines(oldContent);
         _newLines = SplitLines(newContent);
         _oldSyntax = _syntaxService?.TokenizeLines(diff?.OldFilePath ?? diff?.FilePath, _oldLines) ?? [];
@@ -166,6 +169,7 @@ public partial class DiffViewerControl : UserControl
     public void SetComments(IReadOnlyList<ReviewComment> comments)
     {
         _comments = comments;
+        ClearCommentFocus();
         ResetGaps();
         RebuildAtReadingPosition();
     }
@@ -777,6 +781,7 @@ public partial class DiffViewerControl : UserControl
 
         DiffList.SelectedItem = targetRow;
         DiffList.Focus();
+        ClearCommentFocus();
 
         var offset = scb.HitTestCharOffset(e.GetPosition(scb));
         _lastCaretLocation = (rowIndex, offset, scb.Side);
@@ -909,12 +914,13 @@ public partial class DiffViewerControl : UserControl
     private void ClearSelection()
     {
         _isDraggingSelection = false;
-        if (_selection is null)
+        if (_selection is null && _focusedComment is null)
         {
             return;
         }
 
         _selection = null;
+        ClearCommentFocus();
         ApplySelectionToRealizedContainers();
     }
 
@@ -932,12 +938,9 @@ public partial class DiffViewerControl : UserControl
             foreach (var scb in container.GetVisualDescendants().OfType<SyntaxCodeBlock>())
             {
                 var textLen = scb.Payload?.Text.Length ?? 0;
-                var (start, end) = DiffSelectionHelper.GetRowSelectionSlice(
-                    rowIndex,
-                    textLen,
-                    _selection,
-                    scb.Side,
-                    matchSide);
+                var (start, end) = _focusedComment is { } comment
+                    ? GetCommentHighlight(comment, row, scb, textLen)
+                    : DiffSelectionHelper.GetRowSelectionSlice(rowIndex, textLen, _selection, scb.Side, matchSide);
                 scb.SetVisualSelection(start, end);
             }
         }
@@ -1082,6 +1085,76 @@ public partial class DiffViewerControl : UserControl
 
         var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         return lines.Length > 0 ? lines[0].Trim() : string.Empty;
+    }
+
+    private void OnInlineCommentTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Border { DataContext: DiffInlineCommentRow row } &&
+            e.Source is Visual source && source.FindAncestorOfType<Button>(includeSelf: true) is null)
+        {
+            FocusComment(row.Comment.Id);
+        }
+    }
+
+    public void FocusComment(string commentId)
+    {
+        var comment = _comments.FirstOrDefault(c => c.Id == commentId);
+        if (comment is null) return;
+
+        _selection = null;
+        _lastCaretLocation = null;
+        _focusedComment = comment;
+        _commentHighlights = comment.Selection is { } selection
+            ? DiffSelectionHelper.ResolveCommentHighlights(selection, _oldLines, _newLines)
+            : null;
+
+        // 折叠区已按各片段的首尾行分段，只展开这条批注实际选中的部分。
+        if (_commentHighlights is not null)
+        {
+            var expanded = false;
+            foreach (var gap in _gaps)
+            {
+                if (gap.Remaining <= 0) continue;
+                var offset = gap.HeadExpanded;
+                if (_commentHighlights.ContainsKey((DiffSide.Left, gap.OldStart + offset)) ||
+                    _commentHighlights.ContainsKey((DiffSide.Right, gap.NewStart + offset)))
+                {
+                    gap.HeadExpanded += gap.Remaining;
+                    expanded = true;
+                }
+            }
+            if (expanded) RebuildRows();
+        }
+
+        var first = comment.Selection?.Spans[0];
+        ScrollToLine(first?.StartLine ?? comment.StartLine, first?.Side ?? comment.Side);
+        ApplySelectionToRealizedContainers();
+    }
+
+    private void ClearCommentFocus()
+    {
+        _focusedComment = null;
+        _commentHighlights = null;
+    }
+
+    private (int Start, int End) GetCommentHighlight(
+        ReviewComment comment, DiffDisplayRow row, SyntaxCodeBlock code, int length)
+    {
+        if (row is DiffUnifiedLineRow unified)
+        {
+            var right = Slice(DiffSide.Right, unified.NewLineNumber);
+            return right == default ? Slice(DiffSide.Left, unified.OldLineNumber) : right;
+        }
+        return Slice(code.Side, code.LineNumber);
+
+        (int, int) Slice(DiffSide side, int? line)
+        {
+            if (line is null) return default;
+            if (comment.Selection is not null)
+                return _commentHighlights?.GetValueOrDefault((side, line.Value)) ?? default;
+            return side == comment.Side && line >= comment.StartLine && line <= comment.EndLine
+                ? (0, length) : default;
+        }
     }
 
     private void OnEditInlineCommentClick(object? sender, RoutedEventArgs e)

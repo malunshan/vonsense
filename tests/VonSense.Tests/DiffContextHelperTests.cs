@@ -23,6 +23,19 @@ public sealed class DiffContextHelperTests
     }
 
     [Fact]
+    public void SelectionAcrossCollapsedRows_SplitsAtEachVisibleSpan()
+    {
+        var selection = new ReviewTextSelection("a\nb\nc", [
+            new(DiffSide.Left, 12, 0, 13, 1),
+            new(DiffSide.Right, 26, 0, 26, 1)
+        ]);
+        var comment = new ReviewComment("1", "repo", "target", "a.cs", 26, 26, DiffSide.Right,
+            ReviewSeverity.Question, "sample", default, default, selection);
+        var parts = DiffContextHelper.SplitAtComments(11, 20, 10, [comment]);
+        Assert.Equal([(0, 2, true), (2, 1, true), (3, 4, true), (7, 3, false)], parts.ToArray());
+    }
+
+    [Fact]
     public void LargeGapOnlyRevealsCommentedLines()
     {
         var comment = new ReviewComment("1", "repo", "target", "a.cs", 50000, 50000, DiffSide.Right,

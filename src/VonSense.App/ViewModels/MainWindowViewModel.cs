@@ -239,6 +239,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Func<(int Line, DiffSide Side, int Column, string SymbolName)?>? GetDiffFocusedSymbolAction { get; set; }
     public Func<(int StartLine, int EndLine)>? GetSourceSelectedRangeAction { get; set; }
     public Func<ReviewCommentRange?>? GetDiffCommentRangeAction { get; set; }
+    public Action<string>? FocusDiffCommentAction { get; set; }
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
     public Func<string, string, Task<bool>>? SaveMarkdownFileAsync { get; set; }
 
@@ -1467,6 +1468,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (CurrentViewMode == CodeViewMode.Diff)
         {
             await LoadActiveTabContentAsync(comment.EndLine);
+            FocusDiffCommentAction?.Invoke(comment.Id);
         }
 
         SetLocalizedStatus(() => AppLocalization.GetString("Status_CommentSaved"));
@@ -1501,9 +1503,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         await _storage.UpsertReviewCommentAsync(updated);
         await ReloadTargetCommentsAsync(_commentsTarget ?? GetCurrentReviewTarget());
-        if (ActiveTab is not null && CurrentViewMode == CodeViewMode.Diff)
+        if (ActiveTab?.File.Path == updated.FilePath && CurrentViewMode == CodeViewMode.Diff)
         {
             await LoadActiveTabContentAsync(updated.EndLine);
+            FocusDiffCommentAction?.Invoke(updated.Id);
         }
 
         SetLocalizedStatus(() => AppLocalization.GetString("Status_CommentUpdated"));
@@ -1545,6 +1548,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (target is WorkingTreeTarget) target = new WorkingTreeTarget(changedItem.IsStaged);
 
         await OpenFileAsync(target, changedItem, CodeViewMode.Diff, comment.StartLine, comment.Side);
+        FocusDiffCommentAction?.Invoke(comment.Id);
     }
 
     [RelayCommand]

@@ -262,6 +262,8 @@
 
         <DataTemplate DataType="controls:DiffInlineCommentRow" x:DataType="controls:DiffInlineCommentRow">
           <Border Margin="36,4,16,6"
+                  Tapped="OnInlineCommentTapped"
+                  Cursor="Hand"
                   Padding="10,8"
                   CornerRadius="8"
                   Background="{DynamicResource BgElevated}"
