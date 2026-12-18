@@ -1,5 +1,13 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:editing="clr-namespace:AvaloniaEdit.Editing;assembly=AvaloniaEdit">
+
+  <!-- 源码和注解共用 Diff 选区背景，保留各语法标记的前景色。 -->
+  <Style Selector="editing|TextArea">
+    <Setter Property="SelectionBrush" Value="{DynamicResource DiffSelectionBg}" />
+    <Setter Property="SelectionForeground" Value="{x:Null}" />
+    <Setter Property="SelectionBorder" Value="{x:Null}" />
+  </Style>
 
   <!-- 全局按钮微动效 -->
   <Style Selector="Button">

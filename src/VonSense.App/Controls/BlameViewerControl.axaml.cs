@@ -32,6 +32,8 @@ public partial class BlameViewerControl : UserControl
         Editor.TextArea.LeftMargins.Insert(0, _blameMargin);
         Editor.Options.HighlightCurrentLine = true;
         Editor.SizeChanged += (_, e) => _blameMargin.Width = WindowBoundsHelper.BlameGutterWidth(e.NewSize.Width);
+        ActualThemeVariantChanged += (_, _) =>
+            _syntaxService?.UpdateEditorLanguage(_textMateInstallation, _currentFilePath);
     }
 
     public event EventHandler<BlameLine>? CommitClicked;
