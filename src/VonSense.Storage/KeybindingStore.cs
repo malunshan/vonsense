@@ -34,7 +34,11 @@ public sealed class KeybindingStore : IKeybindingService
         new(AppCommandIds.ToggleSidebar, "Keybinding_CmdToggleSidebar", "Keybinding_CatWindowGit", "Primary+B"),
         new(AppCommandIds.RefreshRepo, "Keybinding_CmdRefreshRepo", "Keybinding_CatWindowGit", "F5"),
         new(AppCommandIds.OpenSettings, "Keybinding_CmdOpenSettings", "Keybinding_CatWindowGit", "Primary+Comma"),
-        new(AppCommandIds.CloseTab, "Keybinding_CmdCloseTab", "Keybinding_CatWindowGit", "Primary+W")
+        new(AppCommandIds.CloseTab, "Keybinding_CmdCloseTab", "Keybinding_CatWindowGit", "Primary+W"),
+        new(AppCommandIds.CloseOtherTabs, "Keybinding_CmdCloseOtherTabs", "Keybinding_CatWindowGit", "Primary+Alt+W"),
+        new(AppCommandIds.CloseTabsToLeft, "Keybinding_CmdCloseTabsToLeft", "Keybinding_CatWindowGit", string.Empty),
+        new(AppCommandIds.CloseTabsToRight, "Keybinding_CmdCloseTabsToRight", "Keybinding_CatWindowGit", string.Empty),
+        new(AppCommandIds.CloseAllTabs, "Keybinding_CmdCloseAllTabs", "Keybinding_CatWindowGit", "Primary+Alt+Shift+W")
     ];
 
     private readonly AppPaths _paths;

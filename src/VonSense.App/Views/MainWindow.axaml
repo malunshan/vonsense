@@ -342,7 +342,7 @@
               MinHeight="30"
               Background="{DynamicResource BgShell}"
               Padding="8,0,8,4">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
           <ScrollViewer Grid.Column="0"
                         HorizontalScrollBarVisibility="Auto"
                         VerticalScrollBarVisibility="Disabled"
@@ -361,6 +361,17 @@
                           BorderThickness="1"
                           MaxWidth="220"
                           Padding="4,2">
+                    <Border.ContextMenu>
+                      <ContextMenu Opening="OnRepoTabContextMenuOpening">
+                        <MenuItem Header="{loc:Tr Tab_CtxClose}" Tag="Single" Click="OnRepoTabContextMenuItemClick" />
+                        <Separator />
+                        <MenuItem Header="{loc:Tr RepoTab_CtxCloseOthers}" Tag="Others" Click="OnRepoTabContextMenuItemClick" />
+                        <MenuItem Header="{loc:Tr RepoTab_CtxCloseLeft}" Tag="ToLeft" Click="OnRepoTabContextMenuItemClick" />
+                        <MenuItem Header="{loc:Tr RepoTab_CtxCloseRight}" Tag="ToRight" Click="OnRepoTabContextMenuItemClick" />
+                        <Separator />
+                        <MenuItem Header="{loc:Tr RepoTab_CtxCloseAll}" Tag="All" Click="OnRepoTabContextMenuItemClick" />
+                      </ContextMenu>
+                    </Border.ContextMenu>
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
                       <Button Grid.Column="0"
                               Classes="subtle compact"
@@ -410,6 +421,28 @@
                   ToolTip.Tip="{loc:Tr Main_NewRepoTabTip}"
                   Content="{loc:Tr Main_AddRepoTab}"
                   Command="{Binding BrowseAndOpenRepositoryCommand}" />
+          <Button x:Name="RepoTabActionsBtn"
+                  Grid.Column="2"
+                  Classes="icon-sm"
+                  Width="24"
+                  Height="24"
+                  MinWidth="24"
+                  MinHeight="24"
+                  VerticalAlignment="Center"
+                  ToolTip.Tip="{loc:Tr RepoTab_TipActions}">
+            <PathIcon Width="13" Height="13" Data="{StaticResource IconMoreHorizontal}" />
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnRepoTabActionsMenuOpening">
+                <MenuItem Header="{loc:Tr RepoTab_ActionCloseCurrent}" Tag="Single" Click="OnRepoTabActionsMenuItemClick" />
+                <Separator />
+                <MenuItem Header="{loc:Tr RepoTab_CtxCloseOthers}" Tag="Others" Click="OnRepoTabActionsMenuItemClick" />
+                <MenuItem Header="{loc:Tr RepoTab_CtxCloseLeft}" Tag="ToLeft" Click="OnRepoTabActionsMenuItemClick" />
+                <MenuItem Header="{loc:Tr RepoTab_CtxCloseRight}" Tag="ToRight" Click="OnRepoTabActionsMenuItemClick" />
+                <Separator />
+                <MenuItem Header="{loc:Tr RepoTab_CtxCloseAll}" Tag="All" Click="OnRepoTabActionsMenuItemClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
         </Grid>
       </Border>
 
@@ -1087,7 +1120,7 @@
                     BorderBrush="{DynamicResource BorderSubtle}"
                     BorderThickness="0,0,0,1"
                     Padding="8,3">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                   <Button x:Name="BackBtn"
                           Classes="icon-sm"
@@ -1130,6 +1163,17 @@
                                 MaxWidth="210"
                                 Padding="4,2"
                                 DoubleTapped="OnTabDoubleTapped">
+                          <Border.ContextMenu>
+                            <ContextMenu Opening="OnCodeTabContextMenuOpening">
+                              <MenuItem Header="{loc:Tr Tab_CtxClose}" Tag="Single" Click="OnCodeTabContextMenuItemClick" />
+                              <Separator />
+                              <MenuItem Header="{loc:Tr Tab_CtxCloseOthers}" Tag="Others" Click="OnCodeTabContextMenuItemClick" />
+                              <MenuItem Header="{loc:Tr Tab_CtxCloseLeft}" Tag="ToLeft" Click="OnCodeTabContextMenuItemClick" />
+                              <MenuItem Header="{loc:Tr Tab_CtxCloseRight}" Tag="ToRight" Click="OnCodeTabContextMenuItemClick" />
+                              <Separator />
+                              <MenuItem Header="{loc:Tr Tab_CtxCloseAll}" Tag="All" Click="OnCodeTabContextMenuItemClick" />
+                            </ContextMenu>
+                          </Border.ContextMenu>
                           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
                             <Button Grid.Column="0"
                                     Classes="subtle compact"
@@ -1162,6 +1206,30 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </ScrollViewer>
+
+                <Button x:Name="CodeTabActionsBtn"
+                        Grid.Column="2"
+                        Classes="icon-sm"
+                        Width="24"
+                        Height="24"
+                        MinWidth="24"
+                        MinHeight="24"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding HasOpenTabs}"
+                        ToolTip.Tip="{loc:Tr Tab_TipActions}">
+                  <PathIcon Width="13" Height="13" Data="{StaticResource IconMoreHorizontal}" />
+                  <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnCodeTabActionsMenuOpening">
+                      <MenuItem Header="{loc:Tr Tab_ActionCloseCurrent}" Tag="Single" Click="OnCodeTabActionsMenuItemClick" />
+                      <Separator />
+                      <MenuItem Header="{loc:Tr Tab_CtxCloseOthers}" Tag="Others" Click="OnCodeTabActionsMenuItemClick" />
+                      <MenuItem Header="{loc:Tr Tab_CtxCloseLeft}" Tag="ToLeft" Click="OnCodeTabActionsMenuItemClick" />
+                      <MenuItem Header="{loc:Tr Tab_CtxCloseRight}" Tag="ToRight" Click="OnCodeTabActionsMenuItemClick" />
+                      <Separator />
+                      <MenuItem Header="{loc:Tr Tab_CtxCloseAll}" Tag="All" Click="OnCodeTabActionsMenuItemClick" />
+                    </MenuFlyout>
+                  </Button.Flyout>
+                </Button>
               </Grid>
             </Border>
 

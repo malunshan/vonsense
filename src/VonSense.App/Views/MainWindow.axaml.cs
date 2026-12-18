@@ -35,6 +35,8 @@ public partial class MainWindow : Window
     private int _lastSettingsSection;
     private double _savedSidebarWidth = 256;
     private int _memoryTrimVersion;
+    private CodeTabViewModel? _contextMenuCodeTab;
+    private RepoTabViewModel? _contextMenuRepoTab;
 
     public MainWindow()
     {
@@ -270,6 +272,10 @@ public partial class MainWindow : Window
         _router.RegisterAsync(AppCommandIds.QuickOpen, () => _vm.OpenQuickOpenCommand.ExecuteAsync(null));
         _router.RegisterAsync(AppCommandIds.GoToDefinition, () => _vm.GoToDefinitionCommand.ExecuteAsync(null));
         _router.RegisterAsync(AppCommandIds.AddReviewComment, () => _vm.AddReviewCommentOnCurrentViewCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.CloseOtherTabs, () => _vm.CloseOtherTabsCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.CloseTabsToLeft, () => _vm.CloseTabsToLeftCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.CloseTabsToRight, () => _vm.CloseTabsToRightCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.CloseAllTabs, () => _vm.CloseAllTabsCommand.ExecuteAsync(null));
     }
 
     private void OnBindingsOrLanguageChanged(object? sender, EventArgs e) => UpdateShortcutTooltips();
@@ -1004,5 +1010,125 @@ public partial class MainWindow : Window
                 }, DispatcherPriority.Background);
             });
         }, DispatcherPriority.Background);
+    }
+
+    private void OnCodeTabContextMenuOpening(object? sender, CancelEventArgs e)
+    {
+        if (sender is not ContextMenu menu)
+        {
+            return;
+        }
+
+        _contextMenuCodeTab = (menu.PlacementTarget as Control)?.DataContext as CodeTabViewModel
+            ?? menu.DataContext as CodeTabViewModel;
+        UpdateBatchCloseMenuItems(menu.Items, kind => _vm.CanCloseTabsBatch(_contextMenuCodeTab, kind));
+    }
+
+    private async void OnCodeTabContextMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem item || !TryParseBatchCloseKind(item.Tag, out var kind))
+        {
+            return;
+        }
+
+        var tab = item.DataContext as CodeTabViewModel
+            ?? (item.FindAncestorOfType<ContextMenu>()?.PlacementTarget as Control)?.DataContext as CodeTabViewModel
+            ?? _contextMenuCodeTab;
+        _contextMenuCodeTab = null;
+        await _vm.CloseTabsBatchAsync(tab, kind);
+    }
+
+    private void OnCodeTabActionsMenuOpening(object? sender, EventArgs e)
+    {
+        if (sender is not MenuFlyout flyout)
+        {
+            return;
+        }
+
+        UpdateBatchCloseMenuItems(flyout.Items, kind => _vm.CanCloseTabsBatch(_vm.ActiveTab, kind));
+    }
+
+    private async void OnCodeTabActionsMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem item || !TryParseBatchCloseKind(item.Tag, out var kind))
+        {
+            return;
+        }
+
+        await _vm.CloseTabsBatchAsync(_vm.ActiveTab, kind);
+    }
+
+    private void OnRepoTabContextMenuOpening(object? sender, CancelEventArgs e)
+    {
+        if (sender is not ContextMenu menu)
+        {
+            return;
+        }
+
+        _contextMenuRepoTab = (menu.PlacementTarget as Control)?.DataContext as RepoTabViewModel
+            ?? menu.DataContext as RepoTabViewModel;
+        UpdateBatchCloseMenuItems(menu.Items, kind => _vm.CanCloseRepoTabsBatch(_contextMenuRepoTab, kind));
+    }
+
+    private async void OnRepoTabContextMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem item || !TryParseBatchCloseKind(item.Tag, out var kind))
+        {
+            return;
+        }
+
+        var tab = item.DataContext as RepoTabViewModel
+            ?? (item.FindAncestorOfType<ContextMenu>()?.PlacementTarget as Control)?.DataContext as RepoTabViewModel
+            ?? _contextMenuRepoTab;
+        _contextMenuRepoTab = null;
+        await _vm.CloseRepoTabsBatchAsync(tab, kind);
+    }
+
+    private void OnRepoTabActionsMenuOpening(object? sender, EventArgs e)
+    {
+        if (sender is not MenuFlyout flyout)
+        {
+            return;
+        }
+
+        UpdateBatchCloseMenuItems(flyout.Items, kind => _vm.CanCloseRepoTabsBatch(_vm.ActiveRepoTab, kind));
+    }
+
+    private async void OnRepoTabActionsMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem item || !TryParseBatchCloseKind(item.Tag, out var kind))
+        {
+            return;
+        }
+
+        await _vm.CloseRepoTabsBatchAsync(_vm.ActiveRepoTab, kind);
+    }
+
+    private static void UpdateBatchCloseMenuItems(System.Collections.IEnumerable items, Func<TabBatchCloseKind, bool> canExecute)
+    {
+        foreach (var entry in items)
+        {
+            if (entry is MenuItem menuItem && TryParseBatchCloseKind(menuItem.Tag, out var kind))
+            {
+                menuItem.IsEnabled = canExecute(kind);
+            }
+        }
+    }
+
+    private static bool TryParseBatchCloseKind(object? tag, out TabBatchCloseKind kind)
+    {
+        if (tag is TabBatchCloseKind parsed)
+        {
+            kind = parsed;
+            return true;
+        }
+
+        if (tag is string text && Enum.TryParse(text, ignoreCase: true, out kind))
+        {
+            return true;
+        }
+
+        kind = default;
+        return false;
     }
 }

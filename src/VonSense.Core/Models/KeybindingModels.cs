@@ -20,6 +20,10 @@ public static class AppCommandIds
     public const string CloseTab = "tab.close";
     public const string QuickOpen = "app.quickOpen";
     public const string AddReviewComment = "review.addComment";
+    public const string CloseOtherTabs = "tab.closeOthers";
+    public const string CloseTabsToLeft = "tab.closeLeft";
+    public const string CloseTabsToRight = "tab.closeRight";
+    public const string CloseAllTabs = "tab.closeAll";
 }
 
 public sealed record KeybindingDefinition(

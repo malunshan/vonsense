@@ -495,4 +495,23 @@
   <data name="Main_NoStashes" xml:space="preserve"><value>暂无储藏</value></data>
   <data name="Main_NoComments" xml:space="preserve"><value>本次审查暂无批注</value></data>
   <data name="Main_NoHistory" xml:space="preserve"><value>没有匹配的提交</value></data>
+
+  <!-- 标签页批量关闭 -->
+  <data name="Tab_TipActions" xml:space="preserve"><value>标签页操作</value></data>
+  <data name="Tab_CtxClose" xml:space="preserve"><value>关闭</value></data>
+  <data name="Tab_ActionCloseCurrent" xml:space="preserve"><value>关闭当前标签页</value></data>
+  <data name="Tab_CtxCloseOthers" xml:space="preserve"><value>关闭其他标签页</value></data>
+  <data name="Tab_CtxCloseLeft" xml:space="preserve"><value>关闭左侧标签页</value></data>
+  <data name="Tab_CtxCloseRight" xml:space="preserve"><value>关闭右侧标签页</value></data>
+  <data name="Tab_CtxCloseAll" xml:space="preserve"><value>关闭全部标签页</value></data>
+  <data name="RepoTab_TipActions" xml:space="preserve"><value>仓库标签页操作</value></data>
+  <data name="RepoTab_ActionCloseCurrent" xml:space="preserve"><value>关闭当前仓库</value></data>
+  <data name="RepoTab_CtxCloseOthers" xml:space="preserve"><value>关闭其他仓库</value></data>
+  <data name="RepoTab_CtxCloseLeft" xml:space="preserve"><value>关闭左侧仓库</value></data>
+  <data name="RepoTab_CtxCloseRight" xml:space="preserve"><value>关闭右侧仓库</value></data>
+  <data name="RepoTab_CtxCloseAll" xml:space="preserve"><value>关闭全部仓库</value></data>
+  <data name="Keybinding_CmdCloseOtherTabs" xml:space="preserve"><value>关闭其他代码标签页</value></data>
+  <data name="Keybinding_CmdCloseTabsToLeft" xml:space="preserve"><value>关闭左侧代码标签页</value></data>
+  <data name="Keybinding_CmdCloseTabsToRight" xml:space="preserve"><value>关闭右侧代码标签页</value></data>
+  <data name="Keybinding_CmdCloseAllTabs" xml:space="preserve"><value>关闭全部代码标签页</value></data>
 </root>

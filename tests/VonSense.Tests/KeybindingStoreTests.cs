@@ -46,6 +46,38 @@ public sealed class KeybindingStoreTests : IDisposable
         Assert.Equal("Primary+3", reloaded.GetGesture(AppCommandIds.ViewBlame));
     }
 
+    [Fact]
+    public void BatchCloseTabKeybindings_ShouldBeRegisteredConflictFreeAndCustomizable()
+    {
+        var paths = new AppPaths(_tempDir);
+        var store = new KeybindingStore(paths);
+        var all = store.GetAll();
+
+        // 验证所有非空默认快捷键全局唯一、无冲突
+        var nonEmptyDefaults = all
+            .Where(d => !string.IsNullOrWhiteSpace(d.DefaultGesture))
+            .Select(d => d.DefaultGesture)
+            .ToList();
+        Assert.Equal(nonEmptyDefaults.Count, nonEmptyDefaults.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+        Assert.Equal("Primary+Alt+W", store.GetGesture(AppCommandIds.CloseOtherTabs));
+        Assert.Equal("Primary+Alt+Shift+W", store.GetGesture(AppCommandIds.CloseAllTabs));
+        Assert.Equal(string.Empty, store.GetGesture(AppCommandIds.CloseTabsToLeft));
+        Assert.Equal(string.Empty, store.GetGesture(AppCommandIds.CloseTabsToRight));
+
+        Assert.Equal(AppCommandIds.CloseOtherTabs, store.ResolveCommand("Primary+Alt+W"));
+        Assert.Equal(AppCommandIds.CloseAllTabs, store.ResolveCommand("Primary+Alt+Shift+W"));
+
+        // 为默认未绑定的批量关闭命令配置自定义手势，验证持久化与重置回未绑定
+        store.SetBinding(AppCommandIds.CloseTabsToLeft, "Primary+Alt+Left", clearConflict: false);
+        var reloaded = new KeybindingStore(paths);
+        Assert.Equal("Primary+Alt+Left", reloaded.GetGesture(AppCommandIds.CloseTabsToLeft));
+        Assert.Equal(AppCommandIds.CloseTabsToLeft, reloaded.ResolveCommand("Primary+Alt+Left"));
+
+        reloaded.ResetBinding(AppCommandIds.CloseTabsToLeft);
+        Assert.Equal(string.Empty, reloaded.GetGesture(AppCommandIds.CloseTabsToLeft));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

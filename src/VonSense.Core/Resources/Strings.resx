@@ -495,4 +495,23 @@
   <data name="Main_NoStashes" xml:space="preserve"><value>No stashes yet</value></data>
   <data name="Main_NoComments" xml:space="preserve"><value>No comments on this review yet</value></data>
   <data name="Main_NoHistory" xml:space="preserve"><value>No matching commits</value></data>
+
+  <!-- Batch Close Tabs -->
+  <data name="Tab_TipActions" xml:space="preserve"><value>Tab actions</value></data>
+  <data name="Tab_CtxClose" xml:space="preserve"><value>Close</value></data>
+  <data name="Tab_ActionCloseCurrent" xml:space="preserve"><value>Close Current Tab</value></data>
+  <data name="Tab_CtxCloseOthers" xml:space="preserve"><value>Close Other Tabs</value></data>
+  <data name="Tab_CtxCloseLeft" xml:space="preserve"><value>Close Tabs to the Left</value></data>
+  <data name="Tab_CtxCloseRight" xml:space="preserve"><value>Close Tabs to the Right</value></data>
+  <data name="Tab_CtxCloseAll" xml:space="preserve"><value>Close All Tabs</value></data>
+  <data name="RepoTab_TipActions" xml:space="preserve"><value>Repository tab actions</value></data>
+  <data name="RepoTab_ActionCloseCurrent" xml:space="preserve"><value>Close Current Repository</value></data>
+  <data name="RepoTab_CtxCloseOthers" xml:space="preserve"><value>Close Other Repositories</value></data>
+  <data name="RepoTab_CtxCloseLeft" xml:space="preserve"><value>Close Repositories to the Left</value></data>
+  <data name="RepoTab_CtxCloseRight" xml:space="preserve"><value>Close Repositories to the Right</value></data>
+  <data name="RepoTab_CtxCloseAll" xml:space="preserve"><value>Close All Repositories</value></data>
+  <data name="Keybinding_CmdCloseOtherTabs" xml:space="preserve"><value>Close other code tabs</value></data>
+  <data name="Keybinding_CmdCloseTabsToLeft" xml:space="preserve"><value>Close code tabs to the left</value></data>
+  <data name="Keybinding_CmdCloseTabsToRight" xml:space="preserve"><value>Close code tabs to the right</value></data>
+  <data name="Keybinding_CmdCloseAllTabs" xml:space="preserve"><value>Close all code tabs</value></data>
 </root>
