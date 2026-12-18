@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using VonSense.Core.Helpers;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
@@ -167,6 +168,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _symbols = symbols;
 
         CompareFiles.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CompareFilesHeader));
+        OpenTabs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasOpenTabs));
         AppLocalization.LanguageChanged += OnLanguageChanged;
 
         _watcher.RepositoryChanged += async (_, _) =>
@@ -206,6 +208,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool CanGoBack => _navHistory.CanGoBack;
     public bool CanGoForward => _navHistory.CanGoForward;
     public bool HasActiveTab => ActiveTab is not null;
+    public bool HasOpenTabs => OpenTabs.Count > 0;
     public bool HasRecentRepos => RecentRepos.Count > 0;
     public bool HasRepoTabs => RepoTabs.Count > 0;
     public bool HasMultipleRepoTabs => RepoTabs.Count > 1;
@@ -785,39 +788,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task CloseTabAsync(CodeTabViewModel? tab)
-    {
-        var target = tab ?? ActiveTab;
-        if (target is null)
-        {
-            return;
-        }
-
-        var idx = OpenTabs.IndexOf(target);
-        OpenTabs.Remove(target);
-
-        if (ReferenceEquals(ActiveTab, target))
-        {
-            ActiveTab = OpenTabs.Count > 0 ? OpenTabs[Math.Clamp(idx - 1, 0, OpenTabs.Count - 1)] : null;
-            if (ActiveTab is not null)
-            {
-                CurrentViewMode = ActiveTab.ViewMode;
-                await LoadActiveTabContentAsync(ActiveTab.LineNumber);
-                RequestMemoryTrim?.Invoke();
-            }
-            else
-            {
-                ++_contentVersion;
-                ClearViewers?.Invoke(null);
-                OnPropertyChanged(nameof(HasActiveTab));
-                RequestMemoryTrim?.Invoke();
-            }
-        }
-        else
-        {
-            RequestMemoryTrim?.Invoke();
-        }
-    }
+    private Task CloseTabAsync(CodeTabViewModel? tab) =>
+        CloseTabsBatchAsync(tab, TabBatchCloseKind.Single);
 
     [RelayCommand]
     private async Task SwitchViewModeAsync(CodeViewMode mode)
@@ -1798,78 +1770,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public async Task CloseRepoTabAsync(RepoTabViewModel? tab)
-    {
-        var target = tab ?? ActiveRepoTab;
-        if (target is null)
-        {
-            return;
-        }
-
-        var idx = RepoTabs.IndexOf(target);
-        RepoTabs.Remove(target);
-        target.OpenTabs.Clear();
-        target.ActiveTab = null;
-        target.NavHistory.Clear();
-        target.BlameTrail.Clear();
-        if (!RepoTabs.Any(r => string.Equals(r.RepoPath, target.RepoPath, StringComparison.OrdinalIgnoreCase)))
-        {
-            _symbols.ReleaseRepository(target.RepoPath);
-        }
-
-        OnPropertyChanged(nameof(HasRepoTabs));
-        OnPropertyChanged(nameof(HasMultipleRepoTabs));
-
-        if (!ReferenceEquals(ActiveRepoTab, target))
-        {
-            RequestMemoryTrim?.Invoke();
-            return;
-        }
-
-        if (RepoTabs.Count > 0)
-        {
-            var next = RepoTabs[Math.Clamp(idx - 1, 0, RepoTabs.Count - 1)];
-            SetActiveRepoTabInternal(next);
-            await RestoreRepoTabAsync(next);
-            RequestMemoryTrim?.Invoke();
-            return;
-        }
-
-        SetActiveRepoTabInternal(null);
-        HasRepo = false;
-        RepoPath = string.Empty;
-        RepoDisplayName = "VonSense";
-        CurrentBranch = string.Empty;
-        BranchAheadBehind = string.Empty;
-        OpenTabs.Clear();
-        ActiveTab = null;
-        SelectedCommit = null;
-        SelectedStash = null;
-        ComparisonResult = null;
-        _commentsTarget = null;
-        _navHistory = new NavigationHistory();
-        UpdateNavFlags();
-        StagedFiles.Clear();
-        UnstagedFiles.Clear();
-        Commits.Clear();
-        CommitFiles.Clear();
-        CompareFiles.Clear();
-        Stashes.Clear();
-        StashFiles.Clear();
-        LocalBranches.Clear();
-        AllBranches.Clear();
-        TargetComments.Clear();
-        _activeCommitRangeTarget = null;
-        _commitRangeCount = 0;
-        RefreshCommitFilesHeader();
-        ResetBlameTrailState();
-        ClearViewers?.Invoke(null);
-        ClearQuickOpen?.Invoke();
-        ReleaseHighlightingCaches?.Invoke();
-        _watcher.Watch(string.Empty);
-        SetLocalizedStatus(() => AppLocalization.GetString("Status_Ready"));
-        RequestMemoryTrim?.Invoke();
-    }
+    public Task CloseRepoTabAsync(RepoTabViewModel? tab) =>
+        CloseRepoTabsBatchAsync(tab, TabBatchCloseKind.Single);
 
     private void SetActiveRepoTabInternal(RepoTabViewModel? tab)
     {
@@ -2516,5 +2418,164 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         foreach (var item in TargetComments) item.RefreshLocalization();
         foreach (var tab in OpenTabs) tab.RefreshLocalization();
         ActiveTab?.RefreshLocalization();
+    }
+
+    // ==================== 标签页批量关闭（代码标签页 & 仓库标签页） ====================
+
+    public bool CanCloseTabsBatch(CodeTabViewModel? tab, TabBatchCloseKind kind) =>
+        TabCloseHelper.CanBatchClose(OpenTabs, tab ?? ActiveTab, kind);
+
+    public async Task CloseTabsBatchAsync(CodeTabViewModel? tab, TabBatchCloseKind kind)
+    {
+        var anchor = tab ?? ActiveTab;
+        var plan = TabCloseHelper.BuildClosePlan(OpenTabs, ActiveTab, anchor, kind);
+        if (plan.TabsToClose.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var closing in plan.TabsToClose)
+        {
+            OpenTabs.Remove(closing);
+        }
+
+        if (plan.ActiveTabChanged)
+        {
+            ActiveTab = plan.NextActiveTab;
+            if (ActiveTab is not null)
+            {
+                CurrentViewMode = ActiveTab.ViewMode;
+                await LoadActiveTabContentAsync(ActiveTab.LineNumber);
+            }
+            else
+            {
+                ++_contentVersion;
+                ClearViewers?.Invoke(null);
+                OnPropertyChanged(nameof(HasActiveTab));
+            }
+        }
+
+        RequestMemoryTrim?.Invoke();
+    }
+
+    [RelayCommand]
+    private Task CloseOtherTabsAsync(CodeTabViewModel? tab) =>
+        CloseTabsBatchAsync(tab, TabBatchCloseKind.Others);
+
+    [RelayCommand]
+    private Task CloseTabsToLeftAsync(CodeTabViewModel? tab) =>
+        CloseTabsBatchAsync(tab, TabBatchCloseKind.ToLeft);
+
+    [RelayCommand]
+    private Task CloseTabsToRightAsync(CodeTabViewModel? tab) =>
+        CloseTabsBatchAsync(tab, TabBatchCloseKind.ToRight);
+
+    [RelayCommand]
+    private Task CloseAllTabsAsync() =>
+        CloseTabsBatchAsync(ActiveTab, TabBatchCloseKind.All);
+
+    public bool CanCloseRepoTabsBatch(RepoTabViewModel? tab, TabBatchCloseKind kind) =>
+        TabCloseHelper.CanBatchClose(RepoTabs, tab ?? ActiveRepoTab, kind);
+
+    public async Task CloseRepoTabsBatchAsync(RepoTabViewModel? tab, TabBatchCloseKind kind)
+    {
+        var anchor = tab ?? ActiveRepoTab;
+        var plan = TabCloseHelper.BuildClosePlan(RepoTabs, ActiveRepoTab, anchor, kind);
+        if (plan.TabsToClose.Count == 0)
+        {
+            return;
+        }
+
+        var closedRepoPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var closing in plan.TabsToClose)
+        {
+            RepoTabs.Remove(closing);
+            closing.OpenTabs.Clear();
+            closing.ActiveTab = null;
+            closing.NavHistory.Clear();
+            closing.BlameTrail.Clear();
+            closedRepoPaths.Add(closing.RepoPath);
+        }
+
+        foreach (var repoPath in closedRepoPaths)
+        {
+            if (!RepoTabs.Any(r => string.Equals(r.RepoPath, repoPath, StringComparison.OrdinalIgnoreCase)))
+            {
+                _symbols.ReleaseRepository(repoPath);
+            }
+        }
+
+        OnPropertyChanged(nameof(HasRepoTabs));
+        OnPropertyChanged(nameof(HasMultipleRepoTabs));
+
+        if (!plan.ActiveTabChanged)
+        {
+            RequestMemoryTrim?.Invoke();
+            return;
+        }
+
+        if (plan.NextActiveTab is not null)
+        {
+            SetActiveRepoTabInternal(plan.NextActiveTab);
+            await RestoreRepoTabAsync(plan.NextActiveTab);
+            RequestMemoryTrim?.Invoke();
+            return;
+        }
+
+        ResetToNoRepoState();
+    }
+
+    [RelayCommand]
+    public Task CloseOtherRepoTabsAsync(RepoTabViewModel? tab) =>
+        CloseRepoTabsBatchAsync(tab, TabBatchCloseKind.Others);
+
+    [RelayCommand]
+    public Task CloseRepoTabsToLeftAsync(RepoTabViewModel? tab) =>
+        CloseRepoTabsBatchAsync(tab, TabBatchCloseKind.ToLeft);
+
+    [RelayCommand]
+    public Task CloseRepoTabsToRightAsync(RepoTabViewModel? tab) =>
+        CloseRepoTabsBatchAsync(tab, TabBatchCloseKind.ToRight);
+
+    [RelayCommand]
+    public Task CloseAllRepoTabsAsync() =>
+        CloseRepoTabsBatchAsync(ActiveRepoTab, TabBatchCloseKind.All);
+
+    private void ResetToNoRepoState()
+    {
+        SetActiveRepoTabInternal(null);
+        HasRepo = false;
+        RepoPath = string.Empty;
+        RepoDisplayName = "VonSense";
+        CurrentBranch = string.Empty;
+        BranchAheadBehind = string.Empty;
+        OpenTabs.Clear();
+        ActiveTab = null;
+        SelectedCommit = null;
+        SelectedStash = null;
+        ComparisonResult = null;
+        _commentsTarget = null;
+        _navHistory = new NavigationHistory();
+        UpdateNavFlags();
+        StagedFiles.Clear();
+        UnstagedFiles.Clear();
+        Commits.Clear();
+        CommitFiles.Clear();
+        CompareFiles.Clear();
+        Stashes.Clear();
+        StashFiles.Clear();
+        LocalBranches.Clear();
+        AllBranches.Clear();
+        TargetComments.Clear();
+        _activeCommitRangeTarget = null;
+        _commitRangeCount = 0;
+        RefreshCommitFilesHeader();
+        ResetBlameTrailState();
+        ClearViewers?.Invoke(null);
+        ClearQuickOpen?.Invoke();
+        ReleaseHighlightingCaches?.Invoke();
+        _watcher.Watch(string.Empty);
+        SetLocalizedStatus(() => AppLocalization.GetString("Status_Ready"));
+        RequestMemoryTrim?.Invoke();
     }
 }
