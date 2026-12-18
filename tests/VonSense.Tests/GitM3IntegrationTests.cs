@@ -172,6 +172,12 @@ public sealed class GitM3IntegrationTests : IDisposable
             parentRepo,
             new WorkingTreeTarget(StagedOnly: false),
             subChange!);
+        var diff = await _git.GetFileDiffAsync(parentRepo, new WorkingTreeTarget(), subChange);
+        var fromHeaders = await _git.GetSubmoduleDiffSummaryAsync(parentRepo,
+            diff with { Status = FileChangeStatus.Modified });
+        Assert.Equal(subC2, fromHeaders?.NewSha);
+        Assert.Null(await _git.GetSubmoduleDiffSummaryAsync(parentRepo,
+            diff with { Status = FileChangeStatus.Modified, RawFileHeaders = [] }));
         Assert.NotNull(summary);
         Assert.Equal(subC1, summary!.OldSha);
         Assert.Equal(subC2, summary.NewSha);

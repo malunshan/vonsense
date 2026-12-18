@@ -165,7 +165,7 @@ public sealed class GitService : IGitService
             return GitDiffParser.CreateSyntheticAddedDiff(file.Path, Encoding.UTF8.GetBytes(content));
         }
 
-        var args = new List<string> { "diff", "--unified=3", "--no-ext-diff", "-M" };
+        var args = new List<string> { "diff", "--unified=3", "--no-ext-diff", "--submodule=short", "-M" };
         if (ignoreWhitespace)
         {
             args.Add("-w");
@@ -790,26 +790,17 @@ public sealed class GitService : IGitService
         FileChangeItem file,
         CancellationToken ct = default)
     {
-        var args = new List<string> { "diff", "--no-ext-diff" };
-        if (target is WorkingTreeTarget wt)
-        {
-            if (wt.StagedOnly || file.IsStaged)
-            {
-                args.Add("--cached");
-            }
-        }
-        else
-        {
-            var (leftRev, rightRev) = await TryResolveRevisionPairAsync(repoPath, target, ct).ConfigureAwait(false);
-            args.Add(leftRev);
-            args.Add(rightRev);
-        }
+        var diff = await GetFileDiffAsync(repoPath, target, file, ct: ct).ConfigureAwait(false);
+        return await GetSubmoduleDiffSummaryAsync(repoPath, diff, ct).ConfigureAwait(false);
+    }
 
-        args.Add("--");
-        args.Add(file.Path);
-
-        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
-        if (!res.IsSuccess || string.IsNullOrWhiteSpace(res.StdOut))
+    public async Task<SubmoduleDiffSummary?> GetSubmoduleDiffSummaryAsync(
+        string repoPath, FileDiff diff, CancellationToken ct = default)
+    {
+        // 历史提交的文件状态可能只是 Modified，需同时识别 gitlink 模式。
+        if (diff.Status != FileChangeStatus.Submodule &&
+            !diff.RawFileHeaders.Any(h => h.EndsWith(" 160000", StringComparison.Ordinal) &&
+                (h.StartsWith("index ", StringComparison.Ordinal) || h.Contains("mode ", StringComparison.Ordinal))))
         {
             return null;
         }
@@ -817,26 +808,19 @@ public sealed class GitService : IGitService
         string? oldSha = null;
         string? newSha = null;
         var isDirty = false;
-        const string oldPrefix = "-Subproject commit ";
-        const string newPrefix = "+Subproject commit ";
-
-        foreach (var raw in res.StdOut.Split('\n'))
+        const string prefix = "Subproject commit ";
+        foreach (var line in diff.Hunks.SelectMany(h => h.Lines))
         {
-            var line = raw.TrimEnd('\r');
-            if (line.StartsWith(oldPrefix, StringComparison.Ordinal))
+            if (!line.Text.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var value = line.Text[prefix.Length..].Trim();
+            if (line.Kind == DiffLineKind.Deleted)
             {
-                oldSha = line[oldPrefix.Length..].Trim();
+                oldSha = value;
             }
-            else if (line.StartsWith(newPrefix, StringComparison.Ordinal))
+            else if (line.Kind == DiffLineKind.Added)
             {
-                var val = line[newPrefix.Length..].Trim();
-                if (val.EndsWith("-dirty", StringComparison.Ordinal))
-                {
-                    isDirty = true;
-                    val = val[..^"-dirty".Length];
-                }
-
-                newSha = val;
+                isDirty = value.EndsWith("-dirty", StringComparison.Ordinal);
+                newSha = isDirty ? value[..^"-dirty".Length] : value;
             }
         }
 
@@ -846,7 +830,7 @@ public sealed class GitService : IGitService
         }
 
         IReadOnlyList<string> commits = [];
-        var submoduleDir = ToNativePath(repoPath, file.Path);
+        var submoduleDir = ToNativePath(repoPath, diff.FilePath);
         var gitMarker = Path.Combine(submoduleDir, ".git");
         var isInitialized = Directory.Exists(submoduleDir) && (Directory.Exists(gitMarker) || File.Exists(gitMarker));
         if (isInitialized && !string.IsNullOrEmpty(oldSha) && !string.IsNullOrEmpty(newSha) &&
@@ -866,7 +850,7 @@ public sealed class GitService : IGitService
         }
 
         var summaryText = AppLocalization.FormatSubmoduleSummary(oldSha, newSha, isDirty, isInitialized);
-        return new SubmoduleDiffSummary(file.Path, oldSha, newSha, isDirty, summaryText, commits, isInitialized);
+        return new SubmoduleDiffSummary(diff.FilePath, oldSha, newSha, isDirty, summaryText, commits, isInitialized);
     }
 
     private async Task<(string LeftRev, string RightRev)> TryResolveRevisionPairAsync(

@@ -1019,8 +1019,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     var oldTask = _git.GetFileContentAsync(RepoPath, tab.Target, oldPath, DiffSide.Left);
                     var newTask = _git.GetFileContentAsync(RepoPath, tab.Target, tab.File.Path, DiffSide.Right);
                     var commentsTask = _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(tab.Target), tab.File.Path);
-                    var submoduleTask = _git.GetSubmoduleDiffSummaryAsync(RepoPath, tab.Target, tab.File);
-                    await Task.WhenAll(diffTask, oldTask, newTask, commentsTask, submoduleTask);
+                    await Task.WhenAll(diffTask, oldTask, newTask, commentsTask);
+                    if (!IsCurrent()) return;
+                    var submodule = await _git.GetSubmoduleDiffSummaryAsync(RepoPath, diffTask.Result);
 
                     if (!IsCurrent()) return;
                     await ReloadTargetCommentsAsync(tab.Target);
@@ -1034,7 +1035,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                         tab.Target is WorkingTreeTarget,
                         line,
                         commentsTask.Result,
-                        submoduleTask.Result);
+                        submodule);
                     break;
                 }
 

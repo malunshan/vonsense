@@ -110,6 +110,9 @@ public interface IGitService
         CancellationToken ct = default);
 
     Task<SubmoduleDiffSummary?> GetSubmoduleDiffSummaryAsync(
+        string repoPath, FileDiff diff, CancellationToken ct = default);
+
+    Task<SubmoduleDiffSummary?> GetSubmoduleDiffSummaryAsync(
         string repoPath,
         ReviewTarget target,
         FileChangeItem file,
