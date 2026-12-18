@@ -20,7 +20,7 @@
 
 ## 2. 解决方案分层与依赖边界
 
-`VonSense.sln` 包含 6 个项目。`Git` 和 `Storage` 只引用 `Core` 项目，`Intelligence` 引用 `Core` 和 `Git`。`App` 与 `Tests` 分别引用这四个项目，彼此独立。
+`VonSense.sln` 包含 7 个项目。`Git` 和 `Storage` 只引用 `Core` 项目，`Intelligence` 引用 `Core` 和 `Git`。`App` 与 `Tests` 分别引用这四个项目，彼此独立。`MemoryProbe` 引用 `App`。
 
 | 项目 | 路径 | 职责说明 |
 | :--- | :--- | :--- |
@@ -30,6 +30,7 @@
 | **VonSense.Intelligence** | `src/VonSense.Intelligence/` | 代码智能与符号跳转：`TreeSitterSymbolExtractor`（C、C++ 含 C++20 模块、C#、Python、JavaScript、TypeScript、TSX）、`TreeSitterSymbolService`、`Lsp/LspJsonRpcClient`、`HybridSymbolService`（工作区启用 LSP 时优先使用本地服务器，超时 2.5 秒、不可用或查看历史时回退到 Tree-sitter）与 `NullSymbolService`。 |
 | **VonSense.App** | `src/VonSense.App/` | Avalonia 桌面 UI：`Program.cs`（多仓库启动、CJK 字体回退）、`App.axaml(.cs)`、`Views/`、`Controls/`（Diff、源码、注解、快搜与快捷键录制）、`ViewModels/`、`Services/`（`KeybindingRouter` / `SyntaxHighlightService` / `WindowSizingService`）、`Localization/TrExtension.cs` 与 `Styles/`。 |
 | **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit 单元测试与真实 Git / SQLite / LSP 管道集成测试。**不引用 `VonSense.App`**；任何需要单元测试覆盖的纯计算逻辑（如颜色对比度、Diff 选区裁剪、标识符提取）须沉淀在 `VonSense.Core/Helpers/` 中。 |
+| **VonSense.MemoryProbe** | `tools/VonSense.MemoryProbe/` | Git 分配量和桌面仓库切换内存基准。修改工作区或查看器控件名称时同步检查 `Program.cs`，并运行 `dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop` 验证运行时控件查找。 |
 
 ---
 

@@ -107,6 +107,19 @@ dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-
 dotnet test VonSense.sln --no-build --disable-build-servers -m:1 --verbosity normal
 ```
 
+### 内存基准
+
+在仓库根目录运行以下命令。工具使用临时 Git 仓库和独立设置目录，退出后自动清理。
+
+```powershell
+dotnet run --project tools/VonSense.MemoryProbe -c Release
+dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop
+```
+
+第一条命令预热后重复三次，测量 4 MiB 文本 Diff、32 MiB 未跟踪二进制文件和 10000 条匹配中取前 100 条的累计托管分配量。数值不代表峰值或常驻内存，也不包括 Git 子进程。
+
+第二条命令需要图形桌面。它创建透明的 Avalonia 主窗口，记录启动和三轮打开仓库、快速切换及逐一查看 12 个文件、关闭仓库后的托管堆、私有内存和工作集。每次采样前等待 800 毫秒，不额外强制 GC。请在相同系统、渲染后端和构建配置下比较。
+
 ---
 
 ## 设置与保存

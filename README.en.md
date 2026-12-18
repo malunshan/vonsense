@@ -112,6 +112,19 @@ The workflow stops before publishing if the tag moves or disappears during the b
 dotnet test VonSense.sln --no-build --disable-build-servers -m:1 --verbosity normal
 ```
 
+### Memory benchmarks
+
+Run these commands from the repository root. The probe uses a temporary repository and isolated settings and cleans them up on exit.
+
+```powershell
+dotnet run --project tools/VonSense.MemoryProbe -c Release
+dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop
+```
+
+After warm-up, the first command measures cumulative managed allocations over three runs of a 4 MiB text diff, a 32 MiB untracked binary preview and a search returning 100 of 10,000 matches. These figures exclude Git subprocesses and do not measure peak or resident memory.
+
+The second command requires a graphical desktop. It opens a transparent Avalonia window and samples the managed heap, private memory and working set at startup and over three cycles of opening a repository, rapidly switching and individually viewing 12 files, and closing the repository. It waits 800 ms before each sample without forcing extra collections. Compare runs on the same system, rendering backend and build configuration.
+
 ---
 
 ## Settings and saving changes
