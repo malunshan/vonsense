@@ -176,6 +176,102 @@ public sealed class LspClientTests : IDisposable
         Assert.Contains(hits, h => h.FilePath == "math.cppm" && h.LineNumber == 2);
     }
 
+    [Fact]
+    public async Task HybridSymbolService_ReleaseRepository_ShouldClearCachedIndices()
+    {
+        var repoDir = Path.Combine(_tempRoot, "release-repo");
+        Directory.CreateDirectory(repoDir);
+        RunGit(repoDir, "init");
+        RunGit(repoDir, "config", "user.name", "Tester");
+        RunGit(repoDir, "config", "user.email", "t@local");
+
+        File.WriteAllText(Path.Combine(repoDir, "util.py"), "def compute_total(x):\n    return x + 1\n");
+        RunGit(repoDir, "add", "-A");
+        RunGit(repoDir, "commit", "-m", "initial");
+
+        var git = new GitService();
+        var log = await git.GetLogAsync(repoDir);
+        using var hybrid = new HybridSymbolService(git);
+
+        await hybrid.EnsureIndexedAsync(repoDir, new WorkingTreeTarget(false));
+        await hybrid.EnsureIndexedAsync(repoDir, new SingleCommitTarget(log[0].Sha));
+        Assert.Equal(2, hybrid.CachedTreeSitterIndexCount);
+
+        hybrid.ReleaseRepository(repoDir);
+        Assert.Equal(0, hybrid.CachedTreeSitterIndexCount);
+        Assert.Equal(0, hybrid.ActiveLspClientCount);
+
+        // 释放后再次打开仍可正常重建索引
+        var hits = await hybrid.SearchSymbolsAsync(repoDir, new WorkingTreeTarget(false), "compute_total");
+        Assert.Contains(hits, h => h.SymbolName == "compute_total");
+        Assert.Equal(1, hybrid.CachedTreeSitterIndexCount);
+    }
+
+    [Fact]
+    public async Task ReleaseDuringStartup_DisposesLateClientWithoutRegisteringIt()
+    {
+        RunGit(_tempRoot, "init");
+        var startup = new TaskCompletionSource<LspJsonRpcClient>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken startupToken = default;
+        using var hybrid = new HybridSymbolService(new GitService(), (_, _, _, token) =>
+        {
+            startupToken = token;
+            return startup.Task;
+        });
+        hybrid.ConfigureLsp(LspSettings.Default with { Enabled = true });
+
+        var query = hybrid.FindDefinitionsAsync(_tempRoot, new WorkingTreeTarget(false), "app.py", 1, 1, "foo");
+        Assert.True(startupToken.CanBeCanceled);
+        hybrid.ReleaseRepository(_tempRoot);
+        Assert.True(startupToken.IsCancellationRequested);
+
+        // 模拟初始化刚完成、未能及时响应取消的服务器。
+        var disposed = false;
+        await using var lateClient = new LspJsonRpcClient(Stream.Null, new Pipe().Reader.AsStream(), () => disposed = true);
+        startup.SetResult(lateClient);
+        await query.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(disposed);
+        Assert.Equal(0, hybrid.CachedTreeSitterIndexCount);
+        Assert.Equal(0, hybrid.ActiveLspClientCount);
+    }
+
+    [Fact]
+    public async Task ReleaseDuringDefinition_StopsFallbackAndAllowsReopen()
+    {
+        RunGit(_tempRoot, "init");
+        File.WriteAllText(Path.Combine(_tempRoot, "app.py"), "def foo(): pass\nfoo()\n");
+        RunGit(_tempRoot, "add", "app.py");
+
+        var requests = new Pipe();
+        var responses = new Pipe();
+        await using var client = new LspJsonRpcClient(requests.Writer.AsStream(), responses.Reader.AsStream());
+        using var hybrid = new HybridSymbolService(new GitService(), (_, _, _, _) => Task.FromResult(client));
+        hybrid.ConfigureLsp(LspSettings.Default with { Enabled = true });
+        var target = new WorkingTreeTarget(false);
+        var query = hybrid.FindDefinitionsAsync(_tempRoot, target, "app.py", 2, 1, "foo");
+
+        // 等到服务器确实收到定义请求后再关闭仓库，不发送响应。
+        var stream = requests.Reader.AsStream();
+        foreach (var method in new[] { "textDocument/didOpen", "textDocument/definition" })
+        {
+            var message = await ReadFramedMessageAsync(stream).WaitAsync(TimeSpan.FromSeconds(5));
+            using var json = JsonDocument.Parse(Assert.IsType<string>(message));
+            Assert.Equal(method, json.RootElement.GetProperty("method").GetString());
+        }
+
+        Assert.Equal(1, hybrid.ActiveLspClientCount);
+        hybrid.ReleaseRepository(_tempRoot);
+        Assert.Empty(await query.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(client.IsClosed);
+        Assert.Equal(0, hybrid.ActiveLspClientCount);
+        Assert.Equal(0, hybrid.CachedTreeSitterIndexCount);
+
+        hybrid.ConfigureLsp(LspSettings.Default);
+        var hits = await hybrid.FindDefinitionsAsync(_tempRoot, target, "app.py", 2, 1, "foo");
+        Assert.Single(hits);
+        Assert.Equal(1, hybrid.CachedTreeSitterIndexCount);
+    }
+
     private static async Task WriteFramedMessageAsync(Stream stream, string json)
     {
         var body = Encoding.UTF8.GetBytes(json);

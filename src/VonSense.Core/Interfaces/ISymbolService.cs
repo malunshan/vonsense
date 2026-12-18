@@ -37,6 +37,8 @@ public interface ISymbolService
 
     void InvalidateWorkingTree(string repoPath);
 
+    void ReleaseRepository(string repoPath) { }
+
     string ActiveEngineLabel => "Tree-sitter";
 
     void ConfigureLsp(LspSettings settings) { }

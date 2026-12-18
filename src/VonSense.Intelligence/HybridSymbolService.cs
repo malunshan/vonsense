@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
@@ -13,8 +12,35 @@ namespace VonSense.Intelligence;
 public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisposable
 {
     private readonly TreeSitterSymbolService _treeSitter = new(git);
-    private readonly ConcurrentDictionary<string, LspJsonRpcClient> _clients = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _clientLock = new(1, 1);
+    private readonly object _sync = new();
+    private readonly Dictionary<string, RepositorySession> _sessions = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly Func<string, string, string, CancellationToken, Task<LspJsonRpcClient>> _startClient =
+        LspJsonRpcClient.StartProcessAsync;
+
+    private sealed class RepositorySession
+    {
+        public CancellationTokenSource Lifetime { get; } = new();
+        public SemaphoreSlim Startup { get; } = new(1, 1);
+        public Dictionary<LspServerConfig, LspJsonRpcClient> Clients { get; } = [];
+
+        public void Close()
+        {
+            Lifetime.Cancel();
+            Lifetime.Dispose();
+            foreach (var client in Clients.Values)
+            {
+                client.Dispose();
+            }
+        }
+    }
+
+    internal HybridSymbolService(IGitService git,
+        Func<string, string, string, CancellationToken, Task<LspJsonRpcClient>> startClient) : this(git)
+    {
+        _startClient = startClient;
+    }
+
     private LspSettings _settings = LspSettings.Default;
     private volatile string? _activeLspName;
 
@@ -28,7 +54,6 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
     public void ConfigureLsp(LspSettings settings)
     {
         _settings = settings;
-        _activeLspName = null;
         DisposeAllClients();
     }
 
@@ -44,30 +69,55 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
         string symbolName,
         CancellationToken ct = default)
     {
-        if (_settings.Enabled && target is WorkingTreeTarget && !string.IsNullOrWhiteSpace(repoPath))
+        var settings = _settings;
+        var server = settings.Enabled && target is WorkingTreeTarget && !string.IsNullOrWhiteSpace(repoPath)
+            ? settings.ResolveForExtension(Path.GetExtension(filePath))
+            : null;
+        if (server is null || string.IsNullOrWhiteSpace(server.Command))
         {
-            var ext = Path.GetExtension(filePath);
-            var serverCfg = _settings.ResolveForExtension(ext);
-            if (serverCfg is not null && !string.IsNullOrWhiteSpace(serverCfg.Command))
-            {
-                var lspHits = await TryQueryLspAsync(
-                    repoPath,
-                    filePath,
-                    lineNumber,
-                    column,
-                    symbolName,
-                    serverCfg,
-                    ct).ConfigureAwait(false);
-                if (lspHits.Count > 0)
-                {
-                    return lspHits;
-                }
-            }
+            return await _treeSitter.FindDefinitionsAsync(repoPath, target, filePath, lineNumber, column,
+                symbolName, ct).ConfigureAwait(false);
         }
 
-        return await _treeSitter
-            .FindDefinitionsAsync(repoPath, target, filePath, lineNumber, column, symbolName, ct)
-            .ConfigureAwait(false);
+        var normalizedRepo = Path.GetFullPath(repoPath);
+        using var query = BeginQuery(normalizedRepo, ct, out var session);
+        try
+        {
+            var hits = await TryQueryLspAsync(session, normalizedRepo, filePath, lineNumber, column,
+                symbolName, server, query.Token).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+
+            Task<IReadOnlyList<SymbolLocation>> fallback;
+            lock (_sync)
+            {
+                // 只有同一仓库会话能发起回退。索引登记后，ReleaseRepository 可使其失效。
+                if (_sessions.GetValueOrDefault(normalizedRepo) != session) return [];
+                if (hits.Count > 0) return hits;
+                fallback = _treeSitter.FindDefinitionsAsync(normalizedRepo, target, filePath, lineNumber,
+                    column, symbolName, query.Token);
+            }
+
+            var matches = await fallback.ConfigureAwait(false);
+            query.Token.ThrowIfCancellationRequested();
+            return matches;
+        }
+        catch (OperationCanceledException) when (query.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return [];
+        }
+    }
+
+    private CancellationTokenSource BeginQuery(string repoPath, CancellationToken ct, out RepositorySession session)
+    {
+        lock (_sync)
+        {
+            if (!_sessions.TryGetValue(repoPath, out session!))
+            {
+                _sessions[repoPath] = session = new RepositorySession();
+            }
+
+            return CancellationTokenSource.CreateLinkedTokenSource(ct, session.Lifetime.Token);
+        }
     }
 
     public Task<IReadOnlyList<SymbolLocation>> SearchSymbolsAsync(
@@ -82,7 +132,8 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
         => _treeSitter.InvalidateWorkingTree(repoPath);
 
     private async Task<IReadOnlyList<SymbolLocation>> TryQueryLspAsync(
-        string repoPath,
+        RepositorySession session,
+        string normalizedRepo,
         string filePath,
         int lineNumber,
         int column,
@@ -92,13 +143,9 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(2500));
-
-        var normalizedRepo = Path.GetFullPath(repoPath);
-        var key = $"{normalizedRepo}|{serverCfg.Command}|{serverCfg.Arguments}";
-
         try
         {
-            var client = await GetOrStartClientAsync(key, normalizedRepo, serverCfg, timeoutCts.Token)
+            var client = await GetOrStartClientAsync(session, normalizedRepo, serverCfg, timeoutCts.Token)
                 .ConfigureAwait(false);
             if (client is null)
             {
@@ -130,75 +177,123 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
 
             if (filtered.Count > 0)
             {
-                _activeLspName = Path.GetFileNameWithoutExtension(serverCfg.Command);
+                lock (_sync)
+                {
+                    if (_sessions.GetValueOrDefault(normalizedRepo) != session) return [];
+                    _activeLspName = Path.GetFileNameWithoutExtension(serverCfg.Command);
+                }
                 return filtered;
             }
         }
         catch
         {
             // 若通道异常或进程退出，清理失败实例并静默回落至 Tree-sitter
-            if (_clients.TryGetValue(key, out var broken) && broken.IsClosed &&
-                _clients.TryRemove(key, out _))
+            LspJsonRpcClient? broken = null;
+            lock (_sync)
             {
-                broken.Dispose();
+                if (_sessions.GetValueOrDefault(normalizedRepo) == session &&
+                    session.Clients.GetValueOrDefault(serverCfg) is { IsClosed: true })
+                {
+                    session.Clients.Remove(serverCfg, out broken);
+                }
             }
+
+            broken?.Dispose();
         }
 
         return [];
     }
 
     private async Task<LspJsonRpcClient?> GetOrStartClientAsync(
-        string key,
+        RepositorySession session,
         string repoPath,
         LspServerConfig cfg,
         CancellationToken ct)
     {
-        if (_clients.TryGetValue(key, out var existing) && !existing.IsClosed)
-        {
-            return existing;
-        }
-
-        await _clientLock.WaitAsync(ct).ConfigureAwait(false);
+        await session.Startup.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_clients.TryGetValue(key, out existing))
+            LspJsonRpcClient? existing;
+            lock (_sync)
             {
-                if (!existing.IsClosed)
+                if (_sessions.GetValueOrDefault(repoPath) != session) return null;
+                if (session.Clients.TryGetValue(cfg, out existing))
                 {
-                    return existing;
+                    if (!existing.IsClosed) return existing;
+                    session.Clients.Remove(cfg);
                 }
-
-                _clients.TryRemove(key, out _);
-                existing.Dispose();
             }
 
-            var started = await LspJsonRpcClient
-                .StartProcessAsync(cfg.Command, cfg.Arguments, repoPath, ct)
-                .ConfigureAwait(false);
-            _clients[key] = started;
-            _activeLspName = Path.GetFileNameWithoutExtension(cfg.Command);
-            return started;
+            existing?.Dispose();
+            var started = await _startClient(cfg.Command, cfg.Arguments, repoPath, ct).ConfigureAwait(false);
+            lock (_sync)
+            {
+                // 初始化期间仓库可能已经关闭，甚至以相同路径重新打开。
+                if (!ct.IsCancellationRequested && _sessions.GetValueOrDefault(repoPath) == session)
+                {
+                    session.Clients[cfg] = started;
+                    _activeLspName = Path.GetFileNameWithoutExtension(cfg.Command);
+                    return started;
+                }
+            }
+
+            started.Dispose();
+            return null;
         }
         finally
         {
-            _clientLock.Release();
+            session.Startup.Release();
         }
     }
 
     private void DisposeAllClients()
     {
-        foreach (var kv in _clients)
+        RepositorySession[] sessions;
+        lock (_sync)
         {
-            if (_clients.TryRemove(kv.Key, out var client))
+            sessions = [.. _sessions.Values];
+            _sessions.Clear();
+            _activeLspName = null;
+        }
+
+        foreach (var session in sessions)
+        {
+            session.Close();
+        }
+    }
+
+    public void Dispose() => DisposeAllClients();
+
+    internal int CachedTreeSitterIndexCount => _treeSitter.CachedIndexCount;
+    internal int ActiveLspClientCount
+    {
+        get
+        {
+            lock (_sync)
             {
-                client.Dispose();
+                return _sessions.Values.Sum(s => s.Clients.Count);
             }
         }
     }
 
-    public void Dispose()
+    public void ReleaseRepository(string repoPath)
     {
-        DisposeAllClients();
-        _clientLock.Dispose();
+        if (string.IsNullOrWhiteSpace(repoPath))
+        {
+            return;
+        }
+
+        RepositorySession? session;
+        lock (_sync)
+        {
+            _sessions.Remove(Path.GetFullPath(repoPath), out session);
+            _treeSitter.ReleaseRepository(repoPath);
+            if (_sessions.Values.All(s => s.Clients.Count == 0))
+            {
+                _activeLspName = null;
+            }
+        }
+
+        session?.Close();
     }
 }

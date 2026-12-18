@@ -6,4 +6,7 @@
   <ItemGroup>
     <PackageReference Include="TreeSitter.DotNet" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="VonSense.Tests" />
+  </ItemGroup>
 </Project>

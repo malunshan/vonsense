@@ -1,3 +1,5 @@
+using System.Reflection;
+using VonSense.Core.Interfaces;
 using VonSense.Core.Models;
 using VonSense.Git;
 using VonSense.Intelligence;
@@ -249,6 +251,82 @@ public sealed class TreeSitterSymbolTests : IDisposable
 
                 Directory.Delete(repoDir, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    public async Task SymbolService_ShouldEvictHistoricalCachesByLruAndClearOnReleaseRepository()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        (await _runner.RunAsync(_repoDir, ["config", "user.name", "Tester"])).EnsureSuccess();
+        (await _runner.RunAsync(_repoDir, ["config", "user.email", "t@vonsense.local"])).EnsureSuccess();
+
+        for (var i = 1; i <= 5; i++)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_repoDir, "sample.py"), $"def func_v{i}():\n    return {i}\n");
+            await _git.StageFileAsync(_repoDir, new FileChangeItem("sample.py", null, FileChangeStatus.Untracked, false));
+            await _git.CommitAsync(_repoDir, $"commit {i}");
+        }
+
+        var log = await _git.GetLogAsync(_repoDir);
+        Assert.Equal(5, log.Count);
+
+        var service = new TreeSitterSymbolService(_git, maxHistoricalRevisionCaches: 2);
+        await service.EnsureIndexedAsync(_repoDir, new WorkingTreeTarget(false));
+
+        foreach (var commit in log)
+        {
+            await service.EnsureIndexedAsync(_repoDir, new SingleCommitTarget(commit.Sha));
+        }
+
+        Assert.Equal(2, service.CachedHistoricalCount);
+        Assert.Equal(3, service.CachedIndexCount);
+        Assert.Equal(0, service.ActiveBuildLockCount);
+
+        service.ReleaseRepository(_repoDir);
+
+        Assert.Equal(0, service.CachedIndexCount);
+        Assert.Equal(0, service.CachedHistoricalCount);
+        Assert.Equal(0, service.ActiveBuildLockCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReleaseDuringBuild_DoesNotPublishOldIndexOrBlockReopen(bool historical)
+    {
+        var git = DispatchProxy.Create<IGitService, DelayedFileList>();
+        var pending = (DelayedFileList)git;
+        var service = new TreeSitterSymbolService(git);
+        ReviewTarget target = historical ? new SingleCommitTarget("abc123") : new WorkingTreeTarget(false);
+
+        var oldBuild = service.EnsureIndexedAsync(_repoDir, target);
+        Assert.False(oldBuild.IsCompleted);
+        service.ReleaseRepository(_repoDir);
+
+        await service.EnsureIndexedAsync(_repoDir, target).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, service.CachedIndexCount);
+        service.ReleaseRepository(_repoDir);
+        pending.FirstCall.SetResult([]);
+        await oldBuild;
+
+        Assert.Equal(0, service.CachedIndexCount);
+        Assert.Equal(0, service.CachedHistoricalCount);
+        Assert.Equal(0, service.ActiveBuildLockCount);
+    }
+
+    public class DelayedFileList : DispatchProxy
+    {
+        public TaskCompletionSource<IReadOnlyList<string>> FirstCall { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        protected override object Invoke(MethodInfo? method, object?[]? args)
+        {
+            Assert.Equal(nameof(IGitService.ListRepositoryFilesAsync), method?.Name);
+            return Interlocked.Increment(ref _calls) == 1
+                ? FirstCall.Task
+                : Task.FromResult<IReadOnlyList<string>>([]);
         }
     }
 

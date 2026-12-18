@@ -4,8 +4,13 @@ using VonSense.Core.Models;
 
 namespace VonSense.Intelligence;
 
-public sealed class TreeSitterSymbolService(IGitService git) : ISymbolService
+public sealed class TreeSitterSymbolService : ISymbolService
 {
+    public const int DefaultMaxHistoricalRevisionCaches = 4;
+
+    private static readonly StringComparison PathComparison =
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     private static readonly string[] IgnoredPrefixes =
     [
         "node_modules/", "bin/", "obj/", ".git/", "dist/", "build/", "out/", "__pycache__/", ".venv/", "venv/", ".vs/", ".idea/"
@@ -17,9 +22,30 @@ public sealed class TreeSitterSymbolService(IGitService git) : ISymbolService
         public List<SymbolLocation> All { get; } = [];
     }
 
-    private readonly IGitService _git = git;
-    private readonly ConcurrentDictionary<string, RepoSymbolIndex> _cache = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _buildLocks = new(StringComparer.Ordinal);
+    private sealed class RefCountedLock
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+        public int RefCount { get; set; }
+    }
+
+    private readonly IGitService _git;
+    private readonly int _maxHistoricalRevisionCaches;
+    private readonly Dictionary<string, RepoSymbolIndex> _cache = new(StringComparer.Ordinal);
+    private readonly object _cacheSync = new();
+    private readonly Dictionary<string, RefCountedLock> _buildLocks = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _historicalLru = new();
+    private readonly Dictionary<string, LinkedListNode<string>> _historicalLruNodes = new(StringComparer.Ordinal);
+
+    public TreeSitterSymbolService(IGitService git)
+        : this(git, DefaultMaxHistoricalRevisionCaches)
+    {
+    }
+
+    public TreeSitterSymbolService(IGitService git, int maxHistoricalRevisionCaches)
+    {
+        _git = git;
+        _maxHistoricalRevisionCaches = Math.Max(0, maxHistoricalRevisionCaches);
+    }
 
     public string ActiveEngineLabel => "Tree-sitter";
 
@@ -98,8 +124,11 @@ public sealed class TreeSitterSymbolService(IGitService git) : ISymbolService
         }
 
         var normalized = Path.GetFullPath(repoPath);
-        _cache.TryRemove(MakeCacheKey(normalized, "WORKING"), out _);
-        _cache.TryRemove(MakeCacheKey(normalized, "HEAD"), out _);
+        lock (_cacheSync)
+        {
+            _cache.Remove(MakeCacheKey(normalized, "WORKING"));
+            _cache.Remove(MakeCacheKey(normalized, "HEAD"));
+        }
     }
 
     private async Task<RepoSymbolIndex> GetOrBuildIndexAsync(
@@ -111,28 +140,59 @@ public sealed class TreeSitterSymbolService(IGitService git) : ISymbolService
         var rev = ResolveRevision(target);
         var revKey = rev ?? "WORKING";
         var cacheKey = MakeCacheKey(normalizedRepo, revKey);
+        var isHistorical = !IsWorkingTreeRevision(revKey);
 
-        if (_cache.TryGetValue(cacheKey, out var existing))
+        RefCountedLock lockEntry;
+        lock (_cacheSync)
         {
-            return existing;
+            ct.ThrowIfCancellationRequested();
+            if (TryGetIndex(cacheKey, out var cached))
+            {
+                return cached;
+            }
+
+            lockEntry = RentBuildLock(cacheKey);
         }
 
-        var gate = _buildLocks.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        var lockAcquired = false;
         try
         {
-            if (_cache.TryGetValue(cacheKey, out existing))
+            await lockEntry.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+            lockAcquired = true;
+
+            lock (_cacheSync)
             {
-                return existing;
+                if (TryGetIndex(cacheKey, out var cached))
+                {
+                    return cached;
+                }
             }
 
             var built = await BuildIndexAsync(normalizedRepo, target, rev, ct).ConfigureAwait(false);
-            _cache[cacheKey] = built;
+            lock (_cacheSync)
+            {
+                // 关闭仓库会移除构建锁。重新打开后，同一键也会使用新的锁。
+                if (_buildLocks.GetValueOrDefault(cacheKey) == lockEntry &&
+                    (!isHistorical || _maxHistoricalRevisionCaches > 0))
+                {
+                    _cache[cacheKey] = built;
+                    if (isHistorical)
+                    {
+                        TrackHistoricalKey(cacheKey);
+                    }
+                }
+            }
+
             return built;
         }
         finally
         {
-            gate.Release();
+            if (lockAcquired)
+            {
+                lockEntry.Semaphore.Release();
+            }
+
+            ReturnBuildLock(cacheKey, lockEntry);
         }
     }
 
@@ -260,4 +320,121 @@ public sealed class TreeSitterSymbolService(IGitService git) : ISymbolService
     }
 
     private static string MakeCacheKey(string repoPath, string revKey) => $"{repoPath}|{revKey}";
+
+    internal int CachedIndexCount { get { lock (_cacheSync) return _cache.Count; } }
+
+    internal int CachedHistoricalCount
+    {
+        get
+        {
+            lock (_cacheSync)
+            {
+                return _historicalLru.Count;
+            }
+        }
+    }
+
+    internal int ActiveBuildLockCount
+    {
+        get
+        {
+            lock (_cacheSync)
+            {
+                return _buildLocks.Count;
+            }
+        }
+    }
+
+    public void ReleaseRepository(string repoPath)
+    {
+        if (string.IsNullOrWhiteSpace(repoPath))
+        {
+            return;
+        }
+
+        var prefix = Path.GetFullPath(repoPath) + "|";
+        lock (_cacheSync)
+        {
+            foreach (var key in _buildLocks.Keys.Where(k => k.StartsWith(prefix, PathComparison)).ToArray())
+            {
+                // 持有者和等待者仍会通过 ReturnBuildLock 释放信号量。
+                _buildLocks.Remove(key);
+            }
+
+            foreach (var key in _cache.Keys.Where(k => k.StartsWith(prefix, PathComparison)).ToArray())
+            {
+                _cache.Remove(key);
+                if (_historicalLruNodes.Remove(key, out var node))
+                {
+                    _historicalLru.Remove(node);
+                }
+            }
+        }
+    }
+
+    private static bool IsWorkingTreeRevision(string revKey) =>
+        string.Equals(revKey, "WORKING", StringComparison.Ordinal) ||
+        string.Equals(revKey, "HEAD", StringComparison.Ordinal);
+
+    private RefCountedLock RentBuildLock(string cacheKey)
+    {
+        if (!_buildLocks.TryGetValue(cacheKey, out var entry))
+        {
+            entry = new RefCountedLock();
+            _buildLocks[cacheKey] = entry;
+        }
+
+        entry.RefCount++;
+        return entry;
+    }
+
+    private void ReturnBuildLock(string cacheKey, RefCountedLock entry)
+    {
+        var shouldDispose = false;
+        lock (_cacheSync)
+        {
+            entry.RefCount--;
+            if (entry.RefCount <= 0)
+            {
+                if (_buildLocks.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, entry))
+                {
+                    _buildLocks.Remove(cacheKey);
+                }
+
+                shouldDispose = true;
+            }
+        }
+
+        if (shouldDispose)
+        {
+            entry.Semaphore.Dispose();
+        }
+    }
+
+    private bool TryGetIndex(string key, out RepoSymbolIndex index)
+    {
+        if (!_cache.TryGetValue(key, out index!))
+        {
+            return false;
+        }
+
+        if (_historicalLruNodes.TryGetValue(key, out var node))
+        {
+            _historicalLru.Remove(node);
+            _historicalLru.AddFirst(node);
+        }
+
+        return true;
+    }
+
+    private void TrackHistoricalKey(string key)
+    {
+        _historicalLruNodes[key] = _historicalLru.AddFirst(key);
+        if (_historicalLru.Count > _maxHistoricalRevisionCaches && _historicalLru.Last is { } oldest)
+        {
+            _historicalLru.RemoveLast();
+            _historicalLruNodes.Remove(oldest.Value);
+            _cache.Remove(oldest.Value);
+        }
+    }
 }
