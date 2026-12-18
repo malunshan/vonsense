@@ -104,10 +104,10 @@ public sealed class GitM3IntegrationTests : IDisposable
         {
             var source = await _git.GetFilePreviewAsync(repo, target, file, sourceSide: textSide);
             Assert.True(source.Diff.IsBinary);
-            Assert.Equal(text, textSide == DiffSide.Left ? source.OldContent : source.NewContent);
+            Assert.Equal(text, source.SourceContent);
             var binarySide = textSide == DiffSide.Left ? DiffSide.Right : DiffSide.Left;
             var other = await _git.GetFilePreviewAsync(repo, target, file, sourceSide: binarySide);
-            Assert.Equal(AppLocalization.GetString("Git_BinaryPreviewUnavailable"), binarySide == DiffSide.Left ? other.OldContent : other.NewContent);
+            Assert.Equal(AppLocalization.GetString("Git_BinaryPreviewUnavailable"), other.SourceContent);
         }
     }
 
@@ -127,10 +127,10 @@ public sealed class GitM3IntegrationTests : IDisposable
             sourceSide: DiffSide.Right);
         Assert.True(binary.Diff.IsBinary);
         Assert.Empty(binary.Diff.Hunks);
-        Assert.Equal(AppLocalization.GetString("Git_BinaryPreviewUnavailable"), binary.NewContent);
+        Assert.Equal(AppLocalization.GetString("Git_BinaryPreviewUnavailable"), binary.SourceContent);
         var source = await _git.GetFilePreviewAsync(repo, target, files.Single(f => f.Path == "new.txt"),
             sourceSide: DiffSide.Right);
-        Assert.Equal(text, source.NewContent);
+        Assert.Equal(text, source.SourceContent);
     }
 
     [Fact]

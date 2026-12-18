@@ -19,14 +19,6 @@ public static partial class GitDiffParser
             return new FileDiff(file.Path, file.OldPath, file.Status, false, file.IsStaged, [], []);
         }
 
-        var rawLines = rawDiff.Split('\n');
-        // 去掉由末尾换行产生的最后一个空串
-        var lineCount = rawLines.Length;
-        if (lineCount > 0 && rawLines[lineCount - 1].Length == 0)
-        {
-            lineCount--;
-        }
-
         var headers = new List<string>();
         var hunks = new List<DiffHunk>();
         var isBinary = false;
@@ -61,11 +53,12 @@ public static partial class GitDiffParser
             currentLines = null;
         }
 
-        for (var i = 0; i < lineCount; i++)
+        foreach (var range in rawDiff.AsSpan().Split('\n'))
         {
             ct.ThrowIfCancellationRequested();
-            var rawLine = rawLines[i];
-            var hasCr = rawLine.EndsWith('\r');
+            var rawLine = rawDiff.AsSpan(range);
+            if (rawLine.IsEmpty && range.Start.Value == rawDiff.Length) break;
+            var hasCr = rawLine.EndsWith("\r");
             var line = hasCr ? rawLine[..^1] : rawLine;
 
             if (!inHunk)
@@ -77,7 +70,7 @@ public static partial class GitDiffParser
                     continue;
                 }
 
-                var match = HunkHeaderRegex().Match(line);
+                var match = HunkHeaderRegex().Match(line.ToString());
                 if (match.Success)
                 {
                     inHunk = true;
@@ -85,28 +78,27 @@ public static partial class GitDiffParser
                     currentOldCount = match.Groups[2].Success ? int.Parse(match.Groups[2].Value) : 1;
                     currentNewStart = int.Parse(match.Groups[3].Value);
                     currentNewCount = match.Groups[4].Success ? int.Parse(match.Groups[4].Value) : 1;
-                    currentHunkHeader = line;
+                    currentHunkHeader = match.Value;
                     oldCursor = currentOldStart;
                     newCursor = currentNewStart;
                     currentLines = [];
                 }
                 else
                 {
-                    headers.Add(line);
+                    headers.Add(line.ToString());
                 }
 
                 continue;
             }
 
-            var nextMatch = HunkHeaderRegex().Match(line);
-            if (nextMatch.Success)
+            if (line.StartsWith("@@ ") && HunkHeaderRegex().Match(line.ToString()) is { Success: true } nextMatch)
             {
                 FlushHunk();
                 currentOldStart = int.Parse(nextMatch.Groups[1].Value);
                 currentOldCount = nextMatch.Groups[2].Success ? int.Parse(nextMatch.Groups[2].Value) : 1;
                 currentNewStart = int.Parse(nextMatch.Groups[3].Value);
                 currentNewCount = nextMatch.Groups[4].Success ? int.Parse(nextMatch.Groups[4].Value) : 1;
-                currentHunkHeader = line;
+                currentHunkHeader = nextMatch.Value;
                 oldCursor = currentOldStart;
                 newCursor = currentNewStart;
                 currentLines = [];
@@ -130,7 +122,7 @@ public static partial class GitDiffParser
             }
 
             var prefix = line[0];
-            var content = line[1..];
+            var content = line[1..].ToString();
             switch (prefix)
             {
                 case ' ':
@@ -173,18 +165,18 @@ public static partial class GitDiffParser
         }
 
         var endsWithNewline = content.EndsWith('\n');
-        var rawLines = content.Split('\n');
-        var count = endsWithNewline ? rawLines.Length - 1 : rawLines.Length;
-
+        var count = content.AsSpan().Count('\n') + (endsWithNewline ? 0 : 1);
         var diffLines = new List<DiffLine>(count);
-        for (var i = 0; i < count; i++)
+        foreach (var range in content.AsSpan().Split('\n'))
         {
             ct.ThrowIfCancellationRequested();
-            var raw = rawLines[i];
-            var hasCr = raw.EndsWith('\r');
-            var lineText = hasCr ? raw[..^1] : raw;
-            var noNewline = !endsWithNewline && i == count - 1;
-            diffLines.Add(new DiffLine(DiffLineKind.Added, null, i + 1, lineText, noNewline, [], hasCr));
+            if (diffLines.Count == count) break;
+            var raw = content.AsSpan(range);
+            var hasCr = raw.EndsWith("\r");
+            var lineText = (hasCr ? raw[..^1] : raw).ToString();
+            var lineNumber = diffLines.Count + 1;
+            var noNewline = !endsWithNewline && lineNumber == count;
+            diffLines.Add(new DiffLine(DiffLineKind.Added, null, lineNumber, lineText, noNewline, [], hasCr));
         }
 
         var hunk = new DiffHunk(0, 0, 0, 1, diffLines.Count, $"@@ -0,0 +1,{diffLines.Count} @@", diffLines);

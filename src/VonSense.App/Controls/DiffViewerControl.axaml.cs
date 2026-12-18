@@ -106,9 +106,7 @@ public partial class DiffViewerControl : UserControl
     }
 
     public void LoadDiff(
-        FileDiff? diff,
-        string oldContent,
-        string newContent,
+        FilePreview preview,
         DiffLayoutMode layoutMode,
         bool isWorkingTree,
         int? scrollToLine = null,
@@ -116,23 +114,14 @@ public partial class DiffViewerControl : UserControl
         SubmoduleDiffSummary? submoduleSummary = null,
         DiffSide focusSide = DiffSide.Right)
     {
-        _fileDiff = diff;
+        var diff = _fileDiff = preview.Diff;
         _layoutMode = layoutMode;
         _isWorkingTree = isWorkingTree;
         _comments = comments ?? [];
         ClearCommentFocus();
-        if (diff is null || diff.IsBinary)
-        {
-            _oldLines = [];
-            _newLines = [];
-            ReleaseSyntax();
-        }
-        else
-        {
-            _oldLines = SplitLines(oldContent);
-            _newLines = SplitLines(newContent);
-            RefreshSyntax(diff);
-        }
+        _oldLines = preview.OldLines;
+        _newLines = preview.NewLines;
+        RefreshSyntax(diff);
 
         SetSubmoduleSummary(submoduleSummary);
         ResetGaps();
@@ -1273,25 +1262,6 @@ public partial class DiffViewerControl : UserControl
     private LineSyntax GetOldSyntax(int? line) => new(_oldSyntax, line.GetValueOrDefault() - 1);
 
     private LineSyntax GetNewSyntax(int? line) => new(_newSyntax, line.GetValueOrDefault() - 1);
-
-    private static IReadOnlyList<string> SplitLines(string content)
-    {
-        if (string.IsNullOrEmpty(content))
-        {
-            return [];
-        }
-
-        var lines = content.Split('\n');
-        for (var i = 0; i < lines.Length; i++)
-        {
-            if (lines[i].EndsWith('\r'))
-            {
-                lines[i] = lines[i][..^1];
-            }
-        }
-
-        return lines;
-    }
 
     private DiffPalette ResolvePalette()
     {

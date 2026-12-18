@@ -1,4 +1,5 @@
 using System.Text;
+using VonSense.Core.Helpers;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
@@ -149,26 +150,40 @@ public sealed class GitService : IGitService
     {
         if (file.Status == FileChangeStatus.Untracked && target is WorkingTreeTarget or StashTarget)
         {
-            return await ReadUntrackedPreviewAsync(repoPath, target, file, ct).ConfigureAwait(false);
+            return await ReadUntrackedPreviewAsync(repoPath, target, file, sourceSide, ct).ConfigureAwait(false);
         }
 
         var diff = await GetFileDiffAsync(repoPath, target, file, ignoreWhitespace, ct).ConfigureAwait(false);
+        var oldPath = file.OldPath ?? file.Path;
         // Git 只报告整份差异是否为二进制。源码视图单独探测请求侧，另一侧可能是文本。
-        if (diff.IsBinary && sourceSide is null) return new FilePreview(diff, string.Empty, string.Empty);
+        if (sourceSide is { } side)
+        {
+            var path = side == DiffSide.Left ? oldPath : file.Path;
+            var content = await GetFileContentAsync(repoPath, target, path, side, ct).ConfigureAwait(false);
+            return new FilePreview(diff, content, [], []);
+        }
 
-        var empty = Task.FromResult(string.Empty);
-        var left = sourceSide == DiffSide.Right || file.Status == FileChangeStatus.Added
-            ? empty
-            : GetFileContentAsync(repoPath, target, file.OldPath ?? file.Path, DiffSide.Left, ct);
-        var right = sourceSide == DiffSide.Left || file.Status == FileChangeStatus.Deleted
-            ? empty
-            : GetFileContentAsync(repoPath, target, file.Path, DiffSide.Right, ct);
+        if (diff.IsBinary) return new FilePreview(diff, string.Empty, [], []);
+
+        // 单侧为空时，完整的另一侧已在补丁中。复用行字符串，避免再次读取整个文件。
+        if (!ignoreWhitespace && diff.Hunks is [var hunk])
+        {
+            if (hunk.OldStart == 0 && hunk.OldCount == 0 && hunk.NewStart == 1 && hunk.NewCount == hunk.Lines.Count)
+                return new FilePreview(diff, string.Empty, [], HunkText(hunk));
+            if (hunk.NewStart == 0 && hunk.NewCount == 0 && hunk.OldStart == 1 && hunk.OldCount == hunk.Lines.Count)
+                return new FilePreview(diff, string.Empty, HunkText(hunk), []);
+        }
+
+        var left = GetDiffLinesAsync(repoPath, target, oldPath, DiffSide.Left, ct);
+        var right = GetDiffLinesAsync(repoPath, target, file.Path, DiffSide.Right, ct);
         await Task.WhenAll(left, right).ConfigureAwait(false);
-        return new FilePreview(diff, left.Result, right.Result);
+        return new FilePreview(diff, string.Empty, left.Result, right.Result);
     }
 
+    private static string[] HunkText(DiffHunk hunk) => hunk.Lines.Select(line => line.Text).ToArray();
+
     private async Task<FilePreview> ReadUntrackedPreviewAsync(
-        string repoPath, ReviewTarget target, FileChangeItem file, CancellationToken ct)
+        string repoPath, ReviewTarget target, FileChangeItem file, DiffSide? sourceSide, CancellationToken ct)
     {
         string? content;
         if (target is StashTarget stash)
@@ -183,7 +198,10 @@ public sealed class GitService : IGitService
         }
 
         var diff = GitDiffParser.CreateSyntheticAddedDiff(file.Path, content ?? string.Empty, content is null, ct);
-        return new FilePreview(diff, string.Empty, content ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable"));
+        var source = sourceSide == DiffSide.Right
+            ? content ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable") : string.Empty;
+        var lines = sourceSide is null && diff.Hunks is [var hunk] ? HunkText(hunk) : [];
+        return new FilePreview(diff, source, [], lines);
     }
 
     public async Task<FileDiff> GetFileDiffAsync(
@@ -195,7 +213,7 @@ public sealed class GitService : IGitService
     {
         if (file.Status == FileChangeStatus.Untracked && target is WorkingTreeTarget or StashTarget)
         {
-            return (await ReadUntrackedPreviewAsync(repoPath, target, file, ct).ConfigureAwait(false)).Diff;
+            return (await ReadUntrackedPreviewAsync(repoPath, target, file, DiffSide.Right, ct).ConfigureAwait(false)).Diff;
         }
 
         var args = new List<string> { "diff", "--unified=3", "--no-ext-diff", "--submodule=short", "-M" };
@@ -231,59 +249,81 @@ public sealed class GitService : IGitService
         return GitDiffParser.ParseSingleFile(res.StdOut, file, ct);
     }
 
-    public async Task<string> GetFileContentAsync(
+    public Task<string> GetFileContentAsync(
         string repoPath,
         ReviewTarget target,
         string filePath,
         DiffSide side = DiffSide.Right,
         CancellationToken ct = default)
     {
+        return ReadFileAsync(repoPath, target, filePath, side, ReadWorktreeAsync, ReadBlobAsync, string.Empty, ct);
+
+        async Task<string> ReadWorktreeAsync(string path) =>
+            await ReadWorktreeTextAsync(path, ct).ConfigureAwait(false)
+                ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
+
+        async Task<string?> ReadBlobAsync(string spec)
+        {
+            var blob = await ReadBlobTextAsync(repoPath, spec, ct).ConfigureAwait(false);
+            if (!blob.Found) return null;
+            return blob.Text ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
+        }
+    }
+
+    private Task<IReadOnlyList<string>> GetDiffLinesAsync(
+        string repoPath, ReviewTarget target, string filePath, DiffSide side, CancellationToken ct)
+    {
+        return ReadFileAsync<IReadOnlyList<string>>(repoPath, target, filePath, side,
+            ReadWorktreeAsync, ReadBlobAsync, [], ct);
+
+        async Task<IReadOnlyList<string>> ReadWorktreeAsync(string path)
+        {
+            if (!File.Exists(path)) return [];
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            return await DiffLineSource.ReadAsync(stream, ct).ConfigureAwait(false);
+        }
+
+        async Task<IReadOnlyList<string>?> ReadBlobAsync(string spec)
+        {
+            DiffLineSource? lines = null;
+            var result = await _runner.RunStreamingAsync(repoPath, ["show", spec], async (reader, token) =>
+            {
+                lines = await DiffLineSource.ReadAsync(reader.BaseStream, token).ConfigureAwait(false);
+                return false;
+            }, ct).ConfigureAwait(false);
+            return result.IsSuccess ? lines : null;
+        }
+    }
+
+    private async Task<T> ReadFileAsync<T>(
+        string repoPath, ReviewTarget target, string filePath, DiffSide side,
+        Func<string, Task<T>> readWorktree, Func<string, Task<T?>> readBlob, T missing,
+        CancellationToken ct) where T : class
+    {
+        ct.ThrowIfCancellationRequested();
         if (target is WorkingTreeTarget wt)
         {
             if (side == DiffSide.Right && !wt.StagedOnly)
-            {
-                var content = await ReadWorktreeTextAsync(ToNativePath(repoPath, filePath), ct).ConfigureAwait(false);
-                return content ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
-            }
+                return await readWorktree(ToNativePath(repoPath, filePath)).ConfigureAwait(false);
 
-            var spec = (side, wt.StagedOnly) switch
-            {
-                (DiffSide.Right, true) => $":{filePath}",
-                (DiffSide.Left, true) => $"HEAD:{filePath}",
-                (DiffSide.Left, false) => $":{filePath}",
-                _ => $":{filePath}"
-            };
-            return await GitShowOptionalAsync(repoPath, spec, ct).ConfigureAwait(false);
+            var spec = side == DiffSide.Left && wt.StagedOnly ? $"HEAD:{filePath}" : $":{filePath}";
+            return await readBlob(spec).ConfigureAwait(false) ?? missing;
         }
 
         if (target is StashTarget stash)
         {
             if (side == DiffSide.Left)
-            {
-                return await GitShowOptionalAsync(repoPath, $"{stash.StashRef}^1:{filePath}", ct).ConfigureAwait(false);
-            }
+                return await readBlob($"{stash.StashRef}^1:{filePath}").ConfigureAwait(false) ?? missing;
 
-            var tracked = await ReadBlobTextAsync(repoPath, $"{stash.StashRef}:{filePath}", ct).ConfigureAwait(false);
-            if (tracked.Found)
-            {
-                return tracked.Text ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
-            }
-
-            return await GitShowOptionalAsync(repoPath, $"{stash.StashRef}^3:{filePath}", ct).ConfigureAwait(false);
+            return await readBlob($"{stash.StashRef}:{filePath}").ConfigureAwait(false)
+                ?? await readBlob($"{stash.StashRef}^3:{filePath}").ConfigureAwait(false) ?? missing;
         }
 
         var (leftRev, rightRev) = await TryResolveRevisionPairAsync(repoPath, target, ct).ConfigureAwait(false);
-        if (side == DiffSide.Right)
-        {
-            return await GitShowOptionalAsync(repoPath, $"{rightRev}:{filePath}", ct).ConfigureAwait(false);
-        }
-
-        if (string.Equals(leftRev, EmptyTreeHash, StringComparison.Ordinal))
-        {
-            return string.Empty;
-        }
-
-        return await GitShowOptionalAsync(repoPath, $"{leftRev}:{filePath}", ct).ConfigureAwait(false);
+        if (side == DiffSide.Left && leftRev == EmptyTreeHash) return missing;
+        var revision = side == DiffSide.Right ? rightRev : leftRev;
+        return await readBlob($"{revision}:{filePath}").ConfigureAwait(false) ?? missing;
     }
 
     public async Task<BlameDocument> GetBlameAsync(
@@ -524,13 +564,6 @@ public sealed class GitService : IGitService
         var res = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", $"{sha}^1"], ct: ct)
             .ConfigureAwait(false);
         return res.IsSuccess && !string.IsNullOrWhiteSpace(res.StdOut);
-    }
-
-    private async Task<string> GitShowOptionalAsync(string repoPath, string objectSpec, CancellationToken ct)
-    {
-        var blob = await ReadBlobTextAsync(repoPath, objectSpec, ct).ConfigureAwait(false);
-        if (!blob.Found) return string.Empty;
-        return blob.Text ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
     }
 
     private async Task<(bool Found, string? Text)> ReadBlobTextAsync(string repoPath, string objectSpec, CancellationToken ct)

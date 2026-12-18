@@ -230,7 +230,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Func<string, string, Task<bool>>? ConfirmActionAsync { get; set; }
     public Action? OpenSettingsRequested { get; set; }
     public Func<int>? GetCurrentEditorLine { get; set; }
-    public Action<FileDiff?, string, string, DiffLayoutMode, bool, int?, IReadOnlyList<ReviewComment>, SubmoduleDiffSummary?>? RenderDiff { get; set; }
+    public Action<FilePreview, DiffLayoutMode, bool, int?, IReadOnlyList<ReviewComment>, SubmoduleDiffSummary?>? RenderDiff { get; set; }
     public Action<string, string, FileDiff?, int?>? RenderSource { get; set; }
     public Action<BlameDocument, int?>? RenderBlame { get; set; }
     public Action<IReadOnlyList<BlameTrailEntry>, string?, string?>? UpdateBlameTrailUI { get; set; }
@@ -1031,9 +1031,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Diff);
                     RenderDiff?.Invoke(
-                        preview.Diff,
-                        preview.OldContent,
-                        preview.NewContent,
+                        preview,
                         DiffLayout,
                         tab.Target is WorkingTreeTarget,
                         line,
@@ -1048,10 +1046,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                         ? tab.File.OldPath
                         : tab.File.Path;
                     var preview = await _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace, tab.Side, ct);
-                    var content = tab.Side == DiffSide.Left ? preview.OldContent : preview.NewContent;
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Source);
-                    RenderSource?.Invoke(pathToLoad, content, preview.Diff, line);
+                    RenderSource?.Invoke(pathToLoad, preview.SourceContent, preview.Diff, line);
                     break;
                 }
 

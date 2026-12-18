@@ -85,7 +85,8 @@ public sealed record FileDiff(
     IReadOnlyList<DiffHunk> Hunks,
     IReadOnlyList<string> RawFileHeaders);
 
-public sealed record FilePreview(FileDiff Diff, string OldContent, string NewContent);
+public sealed record FilePreview(
+    FileDiff Diff, string SourceContent, IReadOnlyList<string> OldLines, IReadOnlyList<string> NewLines);
 
 public sealed record TextSearchMatch(
     string FilePath,

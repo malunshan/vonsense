@@ -153,8 +153,8 @@ public partial class MainWindow : Window
             _ => 1
         };
 
-        _vm.RenderDiff = (diff, oldContent, newContent, layout, isWt, line, comments, submoduleSummary) =>
-            DiffViewer.LoadDiff(diff, oldContent, newContent, layout, isWt, line, comments, submoduleSummary,
+        _vm.RenderDiff = (preview, layout, isWt, line, comments, submoduleSummary) =>
+            DiffViewer.LoadDiff(preview, layout, isWt, line, comments, submoduleSummary,
                 _vm.ActiveTab?.Side ?? DiffSide.Right);
 
         _vm.RenderSource = (filePath, content, diff, line) =>

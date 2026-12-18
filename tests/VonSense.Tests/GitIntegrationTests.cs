@@ -139,14 +139,18 @@ public sealed class GitIntegrationTests : IDisposable
         var binary = await _git.GetFilePreviewAsync(_repoDir, target, file);
         Assert.True(binary.Diff.IsBinary);
         Assert.Empty(binary.Diff.Hunks);
-        Assert.Equal(await _git.GetFileContentAsync(_repoDir, target, file.Path), binary.NewContent);
+        var binarySource = await _git.GetFilePreviewAsync(_repoDir, target, file, sourceSide: DiffSide.Right);
+        Assert.Equal(await _git.GetFileContentAsync(_repoDir, target, file.Path), binarySource.SourceContent);
+        Assert.Empty(binary.NewLines);
 
         var text = new string('x', 8191) + "中文\r\nend";
         await File.WriteAllTextAsync(path, text);
         var preview = await _git.GetFilePreviewAsync(_repoDir, target, file);
         Assert.False(preview.Diff.IsBinary);
-        Assert.Equal(text, preview.NewContent);
-        Assert.Empty(preview.OldContent);
+        var source = await _git.GetFilePreviewAsync(_repoDir, target, file, sourceSide: DiffSide.Right);
+        Assert.Equal(text, source.SourceContent);
+        Assert.Same(preview.Diff.Hunks[0].Lines[0].Text, preview.NewLines[0]);
+        Assert.Empty(preview.OldLines);
         var lines = Assert.Single(preview.Diff.Hunks).Lines;
         Assert.EndsWith("中文", lines[0].Text);
         Assert.True(lines[0].HasCarriageReturn);
@@ -164,8 +168,8 @@ public sealed class GitIntegrationTests : IDisposable
         await File.WriteAllBytesAsync(path, [0, 2]);
         var preview = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file);
         Assert.True(preview.Diff.IsBinary);
-        Assert.Empty(preview.OldContent);
-        Assert.Empty(preview.NewContent);
+        Assert.Empty(preview.OldLines);
+        Assert.Empty(preview.NewLines);
     }
 
     [Fact]
@@ -198,6 +202,49 @@ public sealed class GitIntegrationTests : IDisposable
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             _git.SearchTextAsync(_repoDir, "needle", ct: cancelled.Token));
+    }
+
+    [Fact]
+    public async Task Preview_FoldedContentKeepsSnapshotAndBothSidesOfWhitespaceOnlyEdits()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        var file = new FileChangeItem("目录 名.txt", null, FileChangeStatus.Modified, false);
+        var path = Path.Combine(_repoDir, file.Path);
+        var text = Enumerable.Range(1, 14000).Select(i => $"line {i}").ToArray();
+        await File.WriteAllLinesAsync(path, text);
+        await _git.StageFileAsync(_repoDir, file);
+        text[5000] = "  line 5001";
+        text[8999] = "新内容";
+        await File.WriteAllLinesAsync(path, text);
+
+        var preview = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file, ignoreWhitespace: true);
+        await File.WriteAllTextAsync(path, "changed again");
+        Assert.Single(preview.Diff.Hunks);
+        Assert.Equal("line 5001", preview.OldLines[5000]);
+        Assert.Equal("  line 5001", preview.NewLines[5000]);
+        Assert.Equal("新内容", preview.NewLines[8999]);
+        Assert.Equal("line 14000", preview.NewLines[13999]);
+    }
+
+    [Fact]
+    public async Task Preview_ReusesWholeAdditionAndDeletionWithoutKeepingSource()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        var path = Path.Combine(_repoDir, "empty.txt");
+        var file = new FileChangeItem("empty.txt", null, FileChangeStatus.Modified, false);
+        await File.WriteAllTextAsync(path, "");
+        await _git.StageFileAsync(_repoDir, file);
+        await File.WriteAllTextAsync(path, "one\ntwo\n");
+        var added = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file);
+        Assert.Empty(added.SourceContent);
+        Assert.Empty(added.OldLines);
+        Assert.Same(added.Diff.Hunks[0].Lines[1].Text, added.NewLines[1]);
+
+        await _git.StageFileAsync(_repoDir, file);
+        await File.WriteAllTextAsync(path, "");
+        var deleted = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file);
+        Assert.Empty(deleted.NewLines);
+        Assert.Same(deleted.Diff.Hunks[0].Lines[1].Text, deleted.OldLines[1]);
     }
 
     public void Dispose()
