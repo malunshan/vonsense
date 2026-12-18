@@ -96,13 +96,24 @@ public partial class QuickOpenOverlay : UserControl
 
     public void Dismiss()
     {
-        if (!IsVisible)
+        var wasVisible = IsVisible;
+        Clear();
+        if (wasVisible)
         {
-            return;
+            Closed?.Invoke(this, EventArgs.Empty);
         }
+    }
 
+    public void Clear()
+    {
+        ++_searchGeneration;
         IsVisible = false;
-        Closed?.Invoke(this, EventArgs.Empty);
+        _candidatePickerMode = false;
+        _files = [];
+        _symbolSearchAsync = null;
+        _textSearchAsync = null;
+        ResultList.SelectedItem = null;
+        ResultList.ItemsSource = Array.Empty<QuickOpenEntry>();
     }
 
     private async void OnQueryBoxTextChanged(object? sender, TextChangedEventArgs e)

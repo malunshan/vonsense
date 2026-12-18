@@ -36,8 +36,8 @@ public sealed class SymbolClickedEventArgs(
 /// </summary>
 public sealed class SyntaxCodeBlock : SelectableTextBlock
 {
-    private Cursor? _ibeamCursor;
-    private Cursor? _handCursor;
+    private static readonly Cursor IbeamCursor = new(StandardCursorType.Ibeam);
+    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
 
     protected override Type StyleKeyOverride => typeof(SelectableTextBlock);
 
@@ -200,8 +200,8 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
         }
     }
 
-    private Cursor EnsureIbeamCursor() => _ibeamCursor ??= new Cursor(StandardCursorType.Ibeam);
-    private Cursor EnsureHandCursor() => _handCursor ??= new Cursor(StandardCursorType.Hand);
+    private static Cursor EnsureIbeamCursor() => IbeamCursor;
+    private static Cursor EnsureHandCursor() => HandCursor;
 
     private bool TryHitIdentifier(Point point, out IdentifierSpan span)
     {

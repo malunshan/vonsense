@@ -42,6 +42,7 @@ public partial class DiffViewerControl : UserControl
     private ReviewComment? _focusedComment;
     private Dictionary<(DiffSide Side, int Line), (int Start, int End)>? _commentHighlights;
     private bool _isDraggingSelection;
+    private bool _selectionSyncPending;
     private (int RowIndex, int CharOffset, DiffSide Side)? _lastCaretLocation;
     private SubmoduleDiffSummary? _submoduleSummary;
 
@@ -120,10 +121,20 @@ public partial class DiffViewerControl : UserControl
         _isWorkingTree = isWorkingTree;
         _comments = comments ?? [];
         ClearCommentFocus();
-        _oldLines = SplitLines(oldContent);
-        _newLines = SplitLines(newContent);
-        _oldSyntax = _syntaxService?.TokenizeLines(diff?.OldFilePath ?? diff?.FilePath, _oldLines) ?? [];
-        _newSyntax = _syntaxService?.TokenizeLines(diff?.FilePath, _newLines) ?? [];
+        if (diff is null || diff.IsBinary)
+        {
+            _oldLines = [];
+            _newLines = [];
+            _oldSyntax = [];
+            _newSyntax = [];
+        }
+        else
+        {
+            _oldLines = SplitLines(oldContent);
+            _newLines = SplitLines(newContent);
+            _oldSyntax = _syntaxService?.TokenizeLines(diff.OldFilePath ?? diff.FilePath, _oldLines) ?? [];
+            _newSyntax = _syntaxService?.TokenizeLines(diff.FilePath, _newLines) ?? [];
+        }
 
         SetSubmoduleSummary(submoduleSummary);
         ResetGaps();
@@ -394,8 +405,10 @@ public partial class DiffViewerControl : UserControl
         {
             InfoOverlayText.Text = AppLocalization.GetString("Diff_InfoSelectFile");
             InfoOverlay.IsVisible = true;
+            DiffList.SelectedItem = null;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
+            _rowIndexMap.TrimExcess();
             return;
         }
 
@@ -403,8 +416,10 @@ public partial class DiffViewerControl : UserControl
         {
             InfoOverlayText.Text = AppLocalization.Format("Diff_InfoBinaryFile", _fileDiff.FilePath);
             InfoOverlay.IsVisible = true;
+            DiffList.SelectedItem = null;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
+            _rowIndexMap.TrimExcess();
             return;
         }
 
@@ -412,8 +427,10 @@ public partial class DiffViewerControl : UserControl
         {
             InfoOverlayText.Text = AppLocalization.GetString("Diff_InfoNoTextChanges");
             InfoOverlay.IsVisible = true;
+            DiffList.SelectedItem = null;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
+            _rowIndexMap.TrimExcess();
             return;
         }
 
@@ -898,9 +915,17 @@ public partial class DiffViewerControl : UserControl
 
     private void OnDiffContainerPrepared(object? sender, ContainerPreparedEventArgs e)
     {
-        Avalonia.Threading.Dispatcher.UIThread.Post(
-            ApplySelectionToRealizedContainers,
-            Avalonia.Threading.DispatcherPriority.Render);
+        if (_selectionSyncPending)
+        {
+            return;
+        }
+
+        _selectionSyncPending = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _selectionSyncPending = false;
+            ApplySelectionToRealizedContainers();
+        }, Avalonia.Threading.DispatcherPriority.Render);
     }
 
     private void OnDiffContainerClearing(object? sender, ContainerClearingEventArgs e)
@@ -1358,5 +1383,39 @@ public partial class DiffViewerControl : UserControl
         }
 
         RebuildAtReadingPosition();
+    }
+
+    public void Clear()
+    {
+        _fileDiff = null;
+        _oldLines = [];
+        _newLines = [];
+        _oldSyntax = [];
+        _newSyntax = [];
+        _comments = [];
+        _gaps.Clear();
+        _gaps.TrimExcess();
+        _rows = [];
+        _rowIndexMap.Clear();
+        _rowIndexMap.TrimExcess();
+        _selection = null;
+        _isDraggingSelection = false;
+        _lastCaretLocation = null;
+        ClearCommentFocus();
+        SetSubmoduleSummary(null);
+        foreach (var container in DiffList.GetRealizedContainers().OfType<ListBoxItem>())
+        {
+            foreach (var scb in container.GetVisualDescendants().OfType<SyntaxCodeBlock>())
+            {
+                scb.Inlines?.Clear();
+                scb.SetVisualSelection(0, 0);
+            }
+        }
+
+        DiffList.SelectedItem = null;
+        DiffList.ItemsSource = null;
+
+        InfoOverlayText.Text = AppLocalization.GetString("Diff_InfoSelectFile");
+        InfoOverlay.IsVisible = true;
     }
 }

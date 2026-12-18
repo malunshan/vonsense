@@ -16,6 +16,8 @@ namespace VonSense.App.Controls;
 
 public partial class BlameViewerControl : UserControl
 {
+    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+
     private readonly BlameGutterMargin _blameMargin;
     private readonly Dictionary<int, BlameLine> _linesByNumber = [];
     private SyntaxHighlightService? _syntaxService;
@@ -28,6 +30,7 @@ public partial class BlameViewerControl : UserControl
     public BlameViewerControl()
     {
         InitializeComponent();
+        Editor.Document.UndoStack.SizeLimit = 0;
         _blameMargin = new BlameGutterMargin(this);
         Editor.TextArea.LeftMargins.Insert(0, _blameMargin);
         Editor.Options.HighlightCurrentLine = true;
@@ -68,6 +71,7 @@ public partial class BlameViewerControl : UserControl
         {
             EmptyOverlay.IsVisible = true;
             Editor.Text = string.Empty;
+            Editor.Document.UndoStack.ClearAll();
             _blameMargin.SetLines([]);
             return;
         }
@@ -79,6 +83,7 @@ public partial class BlameViewerControl : UserControl
 
         EmptyOverlay.IsVisible = false;
         Editor.Text = string.Join('\n', document.Lines.Select(l => l.Content));
+        Editor.Document.UndoStack.ClearAll();
         _blameMargin.SetLines(document.Lines);
 
         if (_syntaxService is not null)
@@ -214,6 +219,11 @@ public partial class BlameViewerControl : UserControl
         public void SetLines(IReadOnlyList<BlameLine> lines)
         {
             _linesByNumber.Clear();
+            if (lines.Count == 0)
+            {
+                _linesByNumber.TrimExcess();
+            }
+
             foreach (var line in lines)
             {
                 _linesByNumber[line.LineNumber] = line;
@@ -252,7 +262,7 @@ public partial class BlameViewerControl : UserControl
             if (!string.Equals(_hoveredSha, newSha, StringComparison.Ordinal))
             {
                 _hoveredSha = newSha;
-                Cursor = newSha is not null ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+                Cursor = newSha is not null ? HandCursor : Cursor.Default;
                 InvalidateVisual();
             }
 
@@ -452,5 +462,32 @@ public partial class BlameViewerControl : UserControl
         }
 
         _blameMargin.InvalidateVisual();
+    }
+
+    public void Clear()
+    {
+        _currentFilePath = null;
+        _linesByNumber.Clear();
+        _linesByNumber.TrimExcess();
+        _blameMargin.SetLines([]);
+        _lastTrail = [];
+        _lastRevision = null;
+        _lastTrailFilePath = null;
+        ReblameBar.IsVisible = false;
+        ReblameBreadcrumbText.Text = string.Empty;
+        EmptyOverlay.IsVisible = true;
+        if (!string.IsNullOrEmpty(Editor.Text))
+        {
+            Editor.Text = string.Empty;
+        }
+
+        Editor.Document.UndoStack.ClearAll();
+    }
+
+    public void DisposeResources()
+    {
+        Clear();
+        _textMateInstallation?.Dispose();
+        _textMateInstallation = null;
     }
 }

@@ -23,8 +23,14 @@ public sealed class SyntaxHighlightService
     private const int MaxTokenizedLines = 5000;
     private const int MaxLineLength = 1500;
 
+    private sealed class EditorHighlightState
+    {
+        public ThemeName Theme;
+        public string? ScopeName;
+    }
+
     private readonly Dictionary<string, IBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConditionalWeakTable<TextMate.Installation, StrongBox<ThemeName>> _appliedEditorThemes = new();
+    private readonly ConditionalWeakTable<TextMate.Installation, EditorHighlightState> _appliedEditorStates = new();
     private readonly object _sync = new();
     private ThemeName _themeName = ThemeName.DarkPlus;
     private RegistryOptions _registryOptions;
@@ -52,6 +58,17 @@ public sealed class SyntaxHighlightService
         }
     }
 
+    public void ResetCaches()
+    {
+        lock (_sync)
+        {
+            _registryOptions = new CodeRegistryOptions(_themeName);
+            _registry = new Registry(_registryOptions);
+            _brushCache.Clear();
+            _brushCache.TrimExcess();
+        }
+    }
+
     public TextMate.Installation? InstallOnEditor(TextEditor editor, string? filePath)
     {
         SyncTheme(Application.Current?.ActualThemeVariant);
@@ -65,8 +82,17 @@ public sealed class SyntaxHighlightService
         }
 
         var installation = editor.InstallTextMate(options);
-        _appliedEditorThemes.AddOrUpdate(installation, new StrongBox<ThemeName>(currentTheme));
-        ApplyLanguageGrammar(installation, options, filePath);
+        var scope = ResolveScopeName(options, filePath);
+        _appliedEditorStates.AddOrUpdate(installation, new EditorHighlightState
+        {
+            Theme = currentTheme,
+            ScopeName = scope
+        });
+        if (!string.IsNullOrEmpty(scope))
+        {
+            installation.SetGrammar(scope);
+        }
+
         return installation;
     }
 
@@ -86,13 +112,25 @@ public sealed class SyntaxHighlightService
             currentTheme = _themeName;
         }
 
-        if (!_appliedEditorThemes.TryGetValue(installation, out var applied) || applied.Value != currentTheme)
+        var state = _appliedEditorStates.GetOrCreateValue(installation);
+        var themeChanged = state.Theme != currentTheme;
+        if (themeChanged)
         {
             installation.SetTheme(options.LoadTheme(currentTheme));
-            _appliedEditorThemes.AddOrUpdate(installation, new StrongBox<ThemeName>(currentTheme));
+            state.Theme = currentTheme;
         }
 
-        ApplyLanguageGrammar(installation, options, filePath);
+        var scope = ResolveScopeName(options, filePath);
+        if (!string.IsNullOrEmpty(scope) &&
+            (themeChanged || !string.Equals(state.ScopeName, scope, StringComparison.Ordinal)))
+        {
+            installation.SetGrammar(scope);
+            state.ScopeName = scope;
+        }
+        else if (string.IsNullOrEmpty(scope))
+        {
+            state.ScopeName = null;
+        }
     }
 
     public IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>> TokenizeLines(
@@ -198,18 +236,6 @@ public sealed class SyntaxHighlightService
         }
 
         return output;
-    }
-
-    private static void ApplyLanguageGrammar(
-        TextMate.Installation installation,
-        RegistryOptions options,
-        string? filePath)
-    {
-        var scope = ResolveScopeName(options, filePath);
-        if (!string.IsNullOrEmpty(scope))
-        {
-            installation.SetGrammar(scope);
-        }
     }
 
     private static string? ResolveScopeName(RegistryOptions options, string? filePath)

@@ -23,6 +23,8 @@ public enum SourceLineChangeKind
 
 public partial class SourceViewerControl : UserControl
 {
+    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+
     private readonly ChangeMarkerMargin _changeMargin;
     private readonly FlashLineRenderer _flashRenderer;
     private readonly DispatcherTimer _flashTimer;
@@ -36,6 +38,7 @@ public partial class SourceViewerControl : UserControl
     public SourceViewerControl()
     {
         InitializeComponent();
+        Editor.Document.UndoStack.SizeLimit = 0;
 
         _changeMargin = new ChangeMarkerMargin(this);
         Editor.TextArea.LeftMargins.Insert(0, _changeMargin);
@@ -95,6 +98,7 @@ public partial class SourceViewerControl : UserControl
         _currentFilePath = filePath;
         EmptyOverlay.IsVisible = string.IsNullOrEmpty(content);
         Editor.Text = content;
+        Editor.Document.UndoStack.ClearAll();
 
         if (_syntaxService is not null)
         {
@@ -197,7 +201,11 @@ public partial class SourceViewerControl : UserControl
             var pos = Editor.GetPositionFromPoint(e.GetPosition(Editor));
             if (pos is { } tvp && ExtractSymbolAtLocation(tvp.Line, tvp.Column) is not null)
             {
-                Editor.TextArea.TextView.Cursor = new Cursor(StandardCursorType.Hand);
+                if (!ReferenceEquals(Editor.TextArea.TextView.Cursor, HandCursor))
+                {
+                    Editor.TextArea.TextView.Cursor = HandCursor;
+                }
+
                 return;
             }
         }
@@ -516,5 +524,32 @@ public partial class SourceViewerControl : UserControl
                 }
             }
         }
+    }
+
+    public void Clear()
+    {
+        _flashTimer.Stop();
+        _flashRenderer.FlashLine = 0;
+        _currentFilePath = null;
+        _findMatches.Clear();
+        _findMatches.TrimExcess();
+        _findIndex = -1;
+        FindBar.IsVisible = false;
+        FindCountText.Text = "0 / 0";
+        _changeMargin.UpdateMarkers([]);
+        EmptyOverlay.IsVisible = true;
+        if (!string.IsNullOrEmpty(Editor.Text))
+        {
+            Editor.Text = string.Empty;
+        }
+
+        Editor.Document.UndoStack.ClearAll();
+    }
+
+    public void DisposeResources()
+    {
+        Clear();
+        _textMateInstallation?.Dispose();
+        _textMateInstallation = null;
     }
 }
