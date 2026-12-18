@@ -22,7 +22,7 @@ public static partial class GitBlameParser
         public string? PreviousFilePath { get; set; }
     }
 
-    public static BlameDocument Parse(string repoPath, string revision, string filePath, string porcelainOutput)
+    public static BlameDocument Parse(string repoPath, string revision, string filePath, string porcelainOutput, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(porcelainOutput))
         {
@@ -40,6 +40,7 @@ public static partial class GitBlameParser
 
         foreach (var raw in rawLines)
         {
+            ct.ThrowIfCancellationRequested();
             var line = raw.EndsWith('\r') ? raw[..^1] : raw;
             if (line.Length == 0 && currentSha is null)
             {

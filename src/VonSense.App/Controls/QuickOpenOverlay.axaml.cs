@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using VonSense.Core.Helpers;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
@@ -18,11 +19,11 @@ public sealed record QuickOpenEntry(
 public partial class QuickOpenOverlay : UserControl
 {
     private IReadOnlyList<string> _files = [];
-    private Func<string, Task<IReadOnlyList<SymbolLocation>>>? _symbolSearchAsync;
-    private Func<string, Task<IReadOnlyList<TextSearchMatch>>>? _textSearchAsync;
+    private Func<string, CancellationToken, Task<IReadOnlyList<SymbolLocation>>>? _symbolSearchAsync;
+    private Func<string, CancellationToken, Task<IReadOnlyList<TextSearchMatch>>>? _textSearchAsync;
     private bool _candidatePickerMode;
     private bool _suppressTextChanged;
-    private int _searchGeneration;
+    private readonly LatestOperation _search = new();
 
     public QuickOpenOverlay()
     {
@@ -34,8 +35,8 @@ public partial class QuickOpenOverlay : UserControl
 
     public void OpenQuickSearch(
         IReadOnlyList<string> repoFiles,
-        Func<string, Task<IReadOnlyList<SymbolLocation>>> symbolSearchAsync,
-        Func<string, Task<IReadOnlyList<TextSearchMatch>>> textSearchAsync,
+        Func<string, CancellationToken, Task<IReadOnlyList<SymbolLocation>>> symbolSearchAsync,
+        Func<string, CancellationToken, Task<IReadOnlyList<TextSearchMatch>>> textSearchAsync,
         string initialQuery = "")
     {
         _candidatePickerMode = false;
@@ -72,6 +73,7 @@ public partial class QuickOpenOverlay : UserControl
 
     public void OpenSymbolCandidates(string symbolName, IReadOnlyList<SymbolLocation> candidates)
     {
+        Clear();
         _candidatePickerMode = true;
         QueryBox.IsVisible = false;
         HintLabel.Text = AppLocalization.Format("QuickOpen_HintCandidates", candidates.Count, symbolName);
@@ -106,7 +108,7 @@ public partial class QuickOpenOverlay : UserControl
 
     public void Clear()
     {
-        ++_searchGeneration;
+        _search.Cancel();
         IsVisible = false;
         _candidatePickerMode = false;
         _files = [];
@@ -126,9 +128,23 @@ public partial class QuickOpenOverlay : UserControl
         await UpdateResultsAsync(QueryBox.Text ?? string.Empty, immediate: false);
     }
 
-    private async Task UpdateResultsAsync(string rawQuery, bool immediate = false)
+    private Task UpdateResultsAsync(string rawQuery, bool immediate = false) =>
+        _search.RunAsync(async ct =>
+        {
+            try
+            {
+                await UpdateResultsCoreAsync(rawQuery, immediate, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (ct.IsCancellationRequested) return;
+                HintLabel.Text = AppLocalization.Format("Status_OperationFailed", ex.Message);
+                ResultList.ItemsSource = Array.Empty<QuickOpenEntry>();
+            }
+        });
+
+    private async Task UpdateResultsCoreAsync(string rawQuery, bool immediate, CancellationToken ct)
     {
-        var gen = ++_searchGeneration;
         var q = rawQuery.Trim();
 
         if (q.StartsWith('#'))
@@ -143,16 +159,16 @@ public partial class QuickOpenOverlay : UserControl
 
             if (!immediate)
             {
-                await Task.Delay(120);
-                if (gen != _searchGeneration)
+                await Task.Delay(120, ct);
+                if (ct.IsCancellationRequested)
                 {
                     return;
                 }
             }
 
             HintLabel.Text = AppLocalization.Format("QuickOpen_HintTextSearching", textQuery);
-            var matches = await _textSearchAsync(textQuery);
-            if (gen != _searchGeneration)
+            var matches = await _textSearchAsync(textQuery, ct);
+            if (ct.IsCancellationRequested)
             {
                 return;
             }
@@ -189,8 +205,8 @@ public partial class QuickOpenOverlay : UserControl
                 return;
             }
 
-            var symbols = await _symbolSearchAsync(symQuery);
-            if (gen != _searchGeneration)
+            var symbols = await _symbolSearchAsync(symQuery, ct);
+            if (ct.IsCancellationRequested)
             {
                 return;
             }

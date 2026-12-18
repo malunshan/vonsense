@@ -182,7 +182,7 @@ public sealed class GitService : IGitService
             content = await ReadWorktreeTextAsync(ToNativePath(repoPath, file.Path), ct).ConfigureAwait(false);
         }
 
-        var diff = GitDiffParser.CreateSyntheticAddedDiff(file.Path, content ?? string.Empty, content is null);
+        var diff = GitDiffParser.CreateSyntheticAddedDiff(file.Path, content ?? string.Empty, content is null, ct);
         return new FilePreview(diff, string.Empty, content ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable"));
     }
 
@@ -228,7 +228,7 @@ public sealed class GitService : IGitService
 
         var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
         res.EnsureSuccess(AppLocalization.Format("Git_FileDiffFailed", file.Path));
-        return GitDiffParser.ParseSingleFile(res.StdOut, file);
+        return GitDiffParser.ParseSingleFile(res.StdOut, file, ct);
     }
 
     public async Task<string> GetFileContentAsync(
@@ -314,7 +314,7 @@ public sealed class GitService : IGitService
             res.EnsureSuccess(AppLocalization.Format("Git_BlameFailed", filePath));
         }
 
-        return GitBlameParser.Parse(repoPath, revision ?? "WORKING", filePath, res.StdOut);
+        return GitBlameParser.Parse(repoPath, revision ?? "WORKING", filePath, res.StdOut, ct);
     }
 
     public async Task StageFileAsync(string repoPath, FileChangeItem file, CancellationToken ct = default)

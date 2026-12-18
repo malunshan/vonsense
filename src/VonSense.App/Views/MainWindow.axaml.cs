@@ -196,7 +196,7 @@ public partial class MainWindow : Window
             QuickOpenOverlay.OpenSymbolCandidates(symName, candidates);
         };
         _vm.ClearViewers = ClearViewerControls;
-        _vm.ClearQuickOpen = () => QuickOpenOverlay.Clear();
+        _vm.ClearQuickOpen = QuickOpenOverlay.Dismiss;
         _vm.ReleaseHighlightingCaches = ReleaseHighlightingCaches;
         _vm.RequestMemoryTrim = ScheduleMemoryTrim;
 

@@ -12,7 +12,7 @@ public static partial class GitDiffParser
     [GeneratedRegex(@"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")]
     private static partial Regex HunkHeaderRegex();
 
-    public static FileDiff ParseSingleFile(string rawDiff, FileChangeItem file)
+    public static FileDiff ParseSingleFile(string rawDiff, FileChangeItem file, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(rawDiff))
         {
@@ -49,7 +49,7 @@ public static partial class GitDiffParser
                 return;
             }
 
-            ApplyInlineWordHighlights(currentLines);
+            ApplyInlineWordHighlights(currentLines, ct);
             hunks.Add(new DiffHunk(
                 currentHunkIndex++,
                 currentOldStart,
@@ -63,6 +63,7 @@ public static partial class GitDiffParser
 
         for (var i = 0; i < lineCount; i++)
         {
+            ct.ThrowIfCancellationRequested();
             var rawLine = rawLines[i];
             var hasCr = rawLine.EndsWith('\r');
             var line = hasCr ? rawLine[..^1] : rawLine;
@@ -159,7 +160,7 @@ public static partial class GitDiffParser
         return CreateSyntheticAddedDiff(filePath, text, isBinary: false);
     }
 
-    public static FileDiff CreateSyntheticAddedDiff(string filePath, string content, bool isBinary = false)
+    public static FileDiff CreateSyntheticAddedDiff(string filePath, string content, bool isBinary = false, CancellationToken ct = default)
     {
         if (isBinary)
         {
@@ -178,6 +179,7 @@ public static partial class GitDiffParser
         var diffLines = new List<DiffLine>(count);
         for (var i = 0; i < count; i++)
         {
+            ct.ThrowIfCancellationRequested();
             var raw = rawLines[i];
             var hasCr = raw.EndsWith('\r');
             var lineText = hasCr ? raw[..^1] : raw;
@@ -238,7 +240,7 @@ public static partial class GitDiffParser
         return sb.ToString();
     }
 
-    private static void ApplyInlineWordHighlights(List<DiffLine> lines)
+    private static void ApplyInlineWordHighlights(List<DiffLine> lines, CancellationToken ct)
     {
         var i = 0;
         while (i < lines.Count)
@@ -266,6 +268,7 @@ public static partial class GitDiffParser
             var pairCount = Math.Min(delEnd - delStart, addEnd - addStart);
             for (var p = 0; p < pairCount; p++)
             {
+                ct.ThrowIfCancellationRequested();
                 var delLine = lines[delStart + p];
                 var addLine = lines[addStart + p];
                 if (delLine.Text.Length > 1000 || addLine.Text.Length > 1000)

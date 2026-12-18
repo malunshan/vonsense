@@ -34,7 +34,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private Func<string> _statusFactory = () => AppLocalization.GetString("Status_Ready");
     private int _commitRangeCount;
     private int _comparisonVersion;
-    private int _contentVersion;
+    private readonly LatestOperation _contentLoad = new();
+    private readonly LatestOperation _quickOpenLoad = new();
+    private readonly LatestOperation _definitionLookup = new();
     private int _historyLoadVersion;
     private bool _blameReady;
     private int _commentsVersion;
@@ -238,7 +240,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Action? OpenFindInSourceAction { get; set; }
     public Action<AppSettings>? ApplyAppSettings { get; set; }
     public Func<string, ReviewCommentRange, ReviewSeverity, string, Task<Views.ReviewCommentDraft?>>? OpenCommentDialogAsync { get; set; }
-    public Action<IReadOnlyList<string>, Func<string, Task<IReadOnlyList<SymbolLocation>>>, Func<string, Task<IReadOnlyList<TextSearchMatch>>>, string>? ShowQuickOpenAction { get; set; }
+    public Action<IReadOnlyList<string>, Func<string, CancellationToken, Task<IReadOnlyList<SymbolLocation>>>, Func<string, CancellationToken, Task<IReadOnlyList<TextSearchMatch>>>, string>? ShowQuickOpenAction { get; set; }
     public Action<string, IReadOnlyList<SymbolLocation>>? ShowSymbolCandidatesAction { get; set; }
     public Func<(int Line, int Column, string SymbolName)?>? GetSourceCaretSymbolAction { get; set; }
     public Func<(int Line, DiffSide Side, int Column, string SymbolName)?>? GetDiffFocusedSymbolAction { get; set; }
@@ -359,7 +361,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             OpenTabs.Clear();
             ActiveTab = null;
             ClearViewers?.Invoke(null);
-            ClearQuickOpen?.Invoke();
             _navHistory = repoTab.NavHistory;
             _navHistory.Clear();
             UpdateNavFlags();
@@ -987,7 +988,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task LoadActiveTabContentAsync(int? focusLine = null)
+    public Task LoadActiveTabContentAsync(int? focusLine = null) =>
+        _contentLoad.RunAsync(ct => LoadActiveTabContentCoreAsync(focusLine, ct));
+
+    private async Task LoadActiveTabContentCoreAsync(int? focusLine, CancellationToken ct)
     {
         _blameReady = false;
         OnPropertyChanged(nameof(CanCommentOnVersion));
@@ -999,30 +1003,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(HasActiveTab));
         var tab = ActiveTab;
-        var version = ++_contentVersion;
-        bool IsCurrent() => version == _contentVersion && tab == ActiveTab;
+        bool IsCurrent() => !ct.IsCancellationRequested && tab == ActiveTab;
         var line = focusLine ?? tab.LineNumber;
 
         try
         {
             if (tab.ViewMode != CodeViewMode.Diff && _commentsTarget != tab.Target)
             {
-                await ReloadTargetCommentsAsync(tab.Target);
+                await ReloadTargetCommentsAsync(tab.Target, ct);
                 if (!IsCurrent()) return;
             }
             switch (tab.ViewMode)
             {
                 case CodeViewMode.Diff:
                 {
-                    var previewTask = _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace);
-                    var commentsTask = _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(tab.Target), tab.File.Path);
+                    var previewTask = _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace, ct: ct);
+                    var commentsTask = _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(tab.Target), tab.File.Path, ct);
                     await Task.WhenAll(previewTask, commentsTask);
                     if (!IsCurrent()) return;
                     var preview = previewTask.Result;
-                    var submodule = await _git.GetSubmoduleDiffSummaryAsync(RepoPath, preview.Diff);
+                    var submodule = await _git.GetSubmoduleDiffSummaryAsync(RepoPath, preview.Diff, ct);
 
                     if (!IsCurrent()) return;
-                    await ReloadTargetCommentsAsync(tab.Target);
+                    await ReloadTargetCommentsAsync(tab.Target, ct);
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Diff);
                     RenderDiff?.Invoke(
@@ -1042,7 +1045,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     var pathToLoad = tab.Side == DiffSide.Left && !string.IsNullOrEmpty(tab.File.OldPath)
                         ? tab.File.OldPath
                         : tab.File.Path;
-                    var preview = await _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace, tab.Side);
+                    var preview = await _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace, tab.Side, ct);
                     var content = tab.Side == DiffSide.Left ? preview.OldContent : preview.NewContent;
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Source);
@@ -1054,7 +1057,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 {
                     var revision = _overrideBlameRevision ?? ResolveDefaultBlameRevision(tab.Target);
                     var blamePath = _overrideBlameFilePath ?? tab.File.Path;
-                    var blame = await _git.GetBlameAsync(RepoPath, revision, blamePath);
+                    var blame = await _git.GetBlameAsync(RepoPath, revision, blamePath, ct);
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Blame);
                     RenderBlame?.Invoke(blame, line);
@@ -1248,6 +1251,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnActiveTabChanged(CodeTabViewModel? oldValue, CodeTabViewModel? newValue)
     {
+        CancelViewOperations();
         if (oldValue is not null)
         {
             oldValue.IsActive = false;
@@ -1290,7 +1294,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task OpenQuickOpenAsync() => OpenQuickOpenWithQueryAsync(string.Empty);
 
-    public async Task OpenQuickOpenWithQueryAsync(string initialQuery)
+    public Task OpenQuickOpenWithQueryAsync(string initialQuery) =>
+        _quickOpenLoad.RunAsync(ct => OpenQuickOpenCoreAsync(initialQuery, ct));
+
+    private async Task OpenQuickOpenCoreAsync(string initialQuery, CancellationToken ct)
     {
         if (!HasRepo || ShowQuickOpenAction is null)
         {
@@ -1299,11 +1306,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var target = GetCurrentReviewTarget();
         var rev = ResolveDefaultBlameRevision(target);
-        var files = await _git.ListRepositoryFilesAsync(RepoPath, rev);
+        var repo = RepoPath;
+        var files = await _git.ListRepositoryFilesAsync(repo, rev, ct);
+        if (ct.IsCancellationRequested) return;
         ShowQuickOpenAction(
             files,
-            q => _symbols.SearchSymbolsAsync(RepoPath, target, q),
-            q => _git.SearchTextAsync(RepoPath, q, rev),
+            (q, token) => _symbols.SearchSymbolsAsync(repo, target, q, ct: token),
+            (q, token) => _git.SearchTextAsync(repo, q, rev, ct: token),
             initialQuery);
     }
 
@@ -1329,21 +1338,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task NavigateToDefinitionAsync(int lineNumber, int column, string symbolName, ReviewTarget target)
+    public Task NavigateToDefinitionAsync(int lineNumber, int column, string symbolName, ReviewTarget target) =>
+        _definitionLookup.RunAsync(ct => NavigateToDefinitionCoreAsync(lineNumber, column, symbolName, target, ct));
+
+    private async Task NavigateToDefinitionCoreAsync(int lineNumber, int column, string symbolName,
+        ReviewTarget target, CancellationToken ct)
     {
         if (!HasRepo || ActiveTab is null || string.IsNullOrWhiteSpace(symbolName))
         {
             return;
         }
 
-        SetLocalizedStatus(() => AppLocalization.Format("Status_ResolvingSymbol", symbolName));
+        var repo = ActiveRepoTab;
+        Func<string> resolving = () => AppLocalization.Format("Status_ResolvingSymbol", symbolName);
+        SetLocalizedStatus(resolving);
         var matches = await _symbols.FindDefinitionsAsync(
             RepoPath,
             target,
             ActiveTab.File.Path,
             lineNumber,
             column,
-            symbolName);
+            symbolName,
+            ct);
+        if (ct.IsCancellationRequested) return;
         OnPropertyChanged(nameof(SymbolEngineLabel));
 
         if (matches.Count == 0)
@@ -1354,8 +1371,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (matches.Count == 1)
         {
-            await JumpToSymbolLocationAsync(matches[0]);
             var match = matches[0];
+            await JumpToSymbolLocationAsync(match);
+            // 跳转本身会取消原查询，预览标签也可能被复用。保留加载错误和后续操作的状态。
+            if (!ReferenceEquals(_statusFactory, resolving)) return;
+            if (ActiveRepoTab != repo ||
+                ActiveTab is not { ViewMode: CodeViewMode.Source, Side: DiffSide.Right } tab ||
+                tab.Target.TargetKey != target.TargetKey || tab.File.Path != match.FilePath ||
+                tab.LineNumber != match.LineNumber)
+            {
+                SetLocalizedStatus(() => AppLocalization.GetString("Status_Ready"));
+                return;
+            }
             SetLocalizedStatus(() => AppLocalization.Format("Status_JumpedToSymbol", match.FilePath, match.LineNumber));
             return;
         }
@@ -1665,7 +1692,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private static string GetReviewTargetKey(ReviewTarget target) =>
         target is WorkingTreeTarget ? "working-tree" : target.TargetKey;
 
-    private async Task ReloadTargetCommentsAsync(ReviewTarget target)
+    private async Task ReloadTargetCommentsAsync(ReviewTarget target, CancellationToken ct = default)
     {
         if (!HasRepo)
         {
@@ -1673,8 +1700,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         var version = ++_commentsVersion;
-        var items = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target));
-        if (version != _commentsVersion) return;
+        var items = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target), ct: ct);
+        if (ct.IsCancellationRequested || version != _commentsVersion) return;
         _commentsTarget = target;
         TargetComments.Clear();
         foreach (var item in items)
@@ -1745,8 +1772,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CommitProgressText = AppLocalization.Format("Main_ReviewedProgress", CommitFiles.Count(f => f.IsReviewed), CommitFiles.Count);
     }
 
+    private void CancelViewOperations()
+    {
+        _contentLoad.Cancel();
+        _quickOpenLoad.Cancel();
+        _definitionLookup.Cancel();
+    }
+
     public void Dispose()
     {
+        CancelViewOperations();
         AppLocalization.LanguageChanged -= OnLanguageChanged;
         _watcher.Dispose();
     }
@@ -1979,7 +2014,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnRepoPathChanged(string value)
     {
-        ++_contentVersion;
+        CancelViewOperations();
+        ClearQuickOpen?.Invoke();
         ++_historyLoadVersion;
         ++_commentsVersion;
         _commentsTarget = null;
@@ -2446,7 +2482,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
             else
             {
-                ++_contentVersion;
                 ClearViewers?.Invoke(null);
                 OnPropertyChanged(nameof(HasActiveTab));
             }
@@ -2569,7 +2604,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         RefreshCommitFilesHeader();
         ResetBlameTrailState();
         ClearViewers?.Invoke(null);
-        ClearQuickOpen?.Invoke();
         ReleaseHighlightingCaches?.Invoke();
         _watcher.Watch(string.Empty);
         SetLocalizedStatus(() => AppLocalization.GetString("Status_Ready"));
