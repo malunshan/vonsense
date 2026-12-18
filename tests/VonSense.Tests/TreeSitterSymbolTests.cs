@@ -315,18 +315,100 @@ public sealed class TreeSitterSymbolTests : IDisposable
         Assert.Equal(0, service.ActiveBuildLockCount);
     }
 
+    [Fact]
+    public async Task WorkingTreeChange_RetriesDefinitionAndWaitingSearchOnFreshIndex()
+    {
+        var git = DispatchProxy.Create<IGitService, DelayedFileList>();
+        var pending = (DelayedFileList)git;
+        pending.NextFiles = ["fresh.py"];
+        await File.WriteAllTextAsync(Path.Combine(_repoDir, "fresh.py"), "def fresh():\n    pass\n");
+        var service = new TreeSitterSymbolService(git);
+        var target = new WorkingTreeTarget();
+        var definition = service.FindDefinitionsAsync(_repoDir, target, "other.py", 1, 1, "fresh");
+        var search = service.SearchSymbolsAsync(_repoDir, target, "fresh");
+        service.InvalidateWorkingTree(_repoDir);
+        pending.FirstCall.SetResult([]);
+
+        Assert.Equal("fresh.py", Assert.Single(await definition.WaitAsync(TimeSpan.FromSeconds(5))).FilePath);
+        Assert.Equal("fresh", Assert.Single(await search.WaitAsync(TimeSpan.FromSeconds(5))).SymbolName);
+        Assert.Equal(2, pending.Calls);
+        Assert.Equal(0, service.ActiveBuildLockCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WorkingTreeChange_DoesNotRestartBackgroundBuildOrReleasedQuery(bool background)
+    {
+        var git = DispatchProxy.Create<IGitService, DelayedFileList>();
+        var pending = (DelayedFileList)git;
+        var service = new TreeSitterSymbolService(git);
+        Task build = background
+            ? service.EnsureIndexedAsync(_repoDir, new WorkingTreeTarget())
+            : service.SearchSymbolsAsync(_repoDir, new WorkingTreeTarget(), "fresh");
+        service.InvalidateWorkingTree(_repoDir);
+        if (!background) service.ReleaseRepository(_repoDir);
+        pending.FirstCall.SetResult([]);
+        await build.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, pending.Calls);
+        Assert.Equal(0, service.CachedIndexCount);
+        Assert.Equal(0, service.ActiveBuildLockCount);
+    }
+
+    [Fact]
+    public async Task ReleaseCancelsInFlightBuildAndWaiters()
+    {
+        var git = DispatchProxy.Create<IGitService, DelayedFileList>();
+        var pending = (DelayedFileList)git;
+        var service = new TreeSitterSymbolService(git);
+        var first = service.EnsureIndexedAsync(_repoDir, new WorkingTreeTarget());
+        var second = service.EnsureIndexedAsync(_repoDir, new WorkingTreeTarget());
+        service.ReleaseRepository(_repoDir);
+        Assert.True(pending.Token.IsCancellationRequested);
+        await second.WaitAsync(TimeSpan.FromSeconds(5));
+        pending.FirstCall.SetResult([]);
+        await first;
+        Assert.Equal(0, service.CachedIndexCount);
+        Assert.Equal(0, service.ActiveBuildLockCount);
+    }
+
+    [Fact]
+    public async Task CacheBudget_CoversWorkingAndHistoricalIndexesAndSkipsOversizedEntries()
+    {
+        var git = DispatchProxy.Create<IGitService, DelayedFileList>();
+        ((DelayedFileList)git).FirstCall.SetResult([]);
+        var service = new TreeSitterSymbolService(git, 4, maxCacheBytes: 1024);
+        var working = new WorkingTreeTarget();
+        await service.EnsureIndexedAsync(_repoDir, working);
+        await service.EnsureIndexedAsync(_repoDir, new SingleCommitTarget("a"));
+        await service.EnsureIndexedAsync(_repoDir, working);
+        await service.EnsureIndexedAsync(_repoDir, new SingleCommitTarget("b"));
+        Assert.Equal(2, service.CachedIndexCount);
+        Assert.Equal(1, service.CachedHistoricalCount);
+        service.InvalidateWorkingTree(_repoDir);
+        Assert.Equal(1, service.CachedIndexCount);
+
+        var tiny = new TreeSitterSymbolService(git, 4, maxCacheBytes: 1);
+        await tiny.EnsureIndexedAsync(_repoDir, working);
+        Assert.Equal(0, tiny.CachedIndexCount);
+    }
+
     public class DelayedFileList : DispatchProxy
     {
         public TaskCompletionSource<IReadOnlyList<string>> FirstCall { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _calls;
+        public int Calls => _calls;
+        public IReadOnlyList<string> NextFiles { get; set; } = [];
+        public CancellationToken Token { get; private set; }
 
         protected override object Invoke(MethodInfo? method, object?[]? args)
         {
             Assert.Equal(nameof(IGitService.ListRepositoryFilesAsync), method?.Name);
+            Token = (CancellationToken)args![2]!;
             return Interlocked.Increment(ref _calls) == 1
                 ? FirstCall.Task
-                : Task.FromResult<IReadOnlyList<string>>([]);
+                : Task.FromResult(NextFiles);
         }
     }
 
