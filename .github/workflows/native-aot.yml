@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要构建并发布的已有 Git 标签（例如 v0.0.1）'
+        description: '与项目版本一致的已有 Git 标签（例如 v0.1.0 或 v0.1.0-beta.1）'
         required: true
         type: string
 
@@ -22,6 +22,7 @@ jobs:
     outputs:
       commit: ${{ steps.tag.outputs.commit }}
       object: ${{ steps.tag.outputs.object }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
       - name: Resolve existing tag to a commit
         id: tag
@@ -31,7 +32,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._+/-]*$ ]] || ! git check-ref-format "refs/tags/$TAG"; then
+          number='(0|[1-9][0-9]*)'
+          if [[ ! "$TAG" =~ ^v?$number\.$number\.$number(-(alpha|beta|rc)(\.$number)?)?$ ]]; then
             echo "::error::Invalid version tag"
             exit 1
           fi
@@ -47,6 +49,22 @@ jobs:
           done
           [[ "$type" == commit && -n "$sha" ]]
           echo "commit=$sha" >> "$GITHUB_OUTPUT"
+
+          # Read the tagged revision even when the workflow runs from another branch.
+          gh api "repos/$GITHUB_REPOSITORY/contents/Directory.Build.props?ref=$sha" \
+            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/Directory.Build.props"
+          version=$(python3 -c 'import sys, xml.etree.ElementTree as ET
+          version, = ET.parse(sys.argv[1]).findall("./PropertyGroup/Version")
+          print(version.text.strip())' "$RUNNER_TEMP/Directory.Build.props")
+          if [[ "${TAG#v}" != "$version" ]]; then
+            echo "::error::Tag $TAG does not match Directory.Build.props version $version at $sha"
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
 
   publish:
     needs: resolve
@@ -127,6 +145,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           EXPECTED_OBJECT: ${{ needs.resolve.outputs.object }}
+          PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
         shell: bash
         run: |
           set -euo pipefail
@@ -143,4 +162,4 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "$TAG" --generate-notes
+            --verify-tag --title "$TAG" --generate-notes --prerelease="$PRERELEASE"
