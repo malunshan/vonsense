@@ -77,6 +77,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     [ObservableProperty]
     private DiffPresetOption _selectedDiffPresetOption = null!;
 
+    [ObservableProperty] private bool _preindexSymbols;
     [ObservableProperty] private bool _lspEnabled;
     [ObservableProperty] private bool _onlyCustomized;
     [ObservableProperty] private bool _isSaving;
@@ -127,6 +128,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         Light = new(palette.Light, OnColorEdited);
         _isLightPreview = currentSettings.Theme == AppThemeMode.Light;
         var lsp = currentSettings.EffectiveLsp;
+        _preindexSymbols = currentSettings.PreindexSymbols;
         _lspEnabled = lsp.Enabled;
         Servers =
         [
@@ -315,6 +317,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         RefreshChanges();
     }
     partial void OnCodeFontSizeChanged(double value) => RefreshChanges();
+    partial void OnPreindexSymbolsChanged(bool value) => RefreshChanges();
     partial void OnLspEnabledChanged(bool value) => RefreshChanges();
 
     private void RefreshChanges()
@@ -326,7 +329,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
             || draft.CustomGitPath != saved.CustomGitPath;
         HasEditorChanges = draft.CodeFontFamily != saved.CodeFontFamily || draft.CodeFontSize != saved.CodeFontSize
             || draft.EffectiveDiffColors != saved.EffectiveDiffColors;
-        HasLspChanges = draft.EffectiveLsp != saved.EffectiveLsp;
+        HasLspChanges = draft.EffectiveLsp != saved.EffectiveLsp || draft.PreindexSymbols != saved.PreindexSymbols;
         HasChanges = HasGeneralChanges || HasEditorChanges || HasLspChanges;
         SetLocalizedStatus(() => HasChanges ? AppLocalization.GetString("Settings_Unsaved") : string.Empty);
     }
@@ -407,7 +410,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
             SettingsHelper.NormalizeExecutablePath(CustomGitPath),
             new DiffColorPaletteConfig(SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft, Dark.Colors, Light.Colors),
             new LspSettings(LspEnabled, Servers[0].Config, Servers[1].Config, Servers[2].Config, Servers[3].Config),
-            _lastSavedSettings.Language);
+            _lastSavedSettings.Language, PreindexSymbols);
     }
 
     private async Task PersistLanguageAsync(AppSettings updated)

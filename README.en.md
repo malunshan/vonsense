@@ -32,6 +32,7 @@ VonSense uses **.NET 9** and **Avalonia UI 11.3** to deliver a lightweight, resp
 ### 4. Code navigation and repository search
 
 - **Built-in symbol navigation.** VonSense uses `TreeSitter.DotNet` to parse C, C++, C#, Python, TypeScript, and JavaScript across platforms. C++20 module support includes `.cppm`, `.ixx`, `.ccm`, `.cxxm`, and `.mpp` files.
+- **Symbol indexing.** By default, the first symbol search or Tree-sitter definition lookup builds the index. Enable background indexing in **Code intelligence (LSP)** to start on repository open. The least recently used indexes are evicted to keep up to four historical revisions and an estimated 64 MiB cache budget across repositories.
 - **Optional local language servers.** Under **Code intelligence (LSP)** in Settings, configure a server such as `clangd`, `csharp-ls`, `pyright-langserver`, or `typescript-language-server`. In the working tree, `F12` or `Ctrl+Click` tries the language server first. VonSense falls back to Tree-sitter if the server is unavailable or takes longer than 2.5 seconds. History and comparison views use Tree-sitter directly.
 - **Quick search.** Press `Ctrl+P` to search by filename, enter `@symbol` to jump to a definition, or enter `#text` to search for literal text across the repository. Search covers untracked files in the working tree and supports historical snapshots. You can also right-click selected text in any of the three views to search for it. Use `Alt+←` and `Alt+→` to navigate back and forward.
 

@@ -211,7 +211,8 @@ public sealed class SqliteStorage : IAppStorage
             ? parsedLang
             : defaults.Language;
 
-        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings, language);
+        var preindex = bool.TryParse(map.GetValueOrDefault("preindex_symbols"), out var enabled) && enabled;
+        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings, language, preindex);
     }
 
     public async Task SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
@@ -230,6 +231,7 @@ public sealed class SqliteStorage : IAppStorage
             ("default_diff_layout", settings.DefaultDiffLayout.ToString()),
             ("custom_git_path", settings.CustomGitPath),
             ("diff_color_palette", paletteJson),
+            ("preindex_symbols", settings.PreindexSymbols.ToString()),
             ("lsp_settings", lspJson),
             ("language", settings.Language.ToString())
         };

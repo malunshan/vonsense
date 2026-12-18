@@ -261,6 +261,9 @@
               <TextBlock Classes="heading" Text="{loc:Tr Settings_LspTitle}" />
               <Border Classes="group">
                 <StackPanel Spacing="6">
+                  <CheckBox IsChecked="{Binding PreindexSymbols}" MinWidth="0">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Tr Settings_PreindexSymbols}" />
+                  </CheckBox>
                   <CheckBox IsChecked="{Binding LspEnabled}" MinWidth="0" FontWeight="SemiBold" Content="{loc:Tr Settings_EnableLsp}" />
                   <TextBlock Classes="hint" Text="{loc:Tr Settings_LspDescription}" />
                   <TextBlock Classes="hint" Text="{Binding EngineLabel}" />

@@ -29,6 +29,7 @@
 ### 4. 代码智能跳转与全仓库快搜
 - **Tree-sitter + 可选本地 LSP 混合引擎**：
   - 内置 `TreeSitter.DotNet` 跨平台解析器，原生支持 **C / C++（含 C++20 `.cppm`/`.ixx`/`.ccm`/`.cxxm`/`.mpp` 模块）**、**C#**、**Python**、**TypeScript / JavaScript**。
+  - 默认在首次搜索符号或需要 Tree-sitter 跳转时建立索引。可在「代码智能 (LSP)」中启用「打开仓库时在后台建立符号索引」。索引缓存按最近使用顺序淘汰，最多保留 4 个历史版本，所有仓库共享约 64 MiB 的估算缓存预算。
   - 可在设置窗口的「代码智能 (LSP)」中按需配置本地语言服务器（如 `clangd`、`csharp-ls`、`pyright-langserver`、`typescript-language-server`）；工作区下 `F12` / `Ctrl+Click` 优先走 2.5s 超时 LSP，不可用或处于历史/对比视图时无缝降级至内置 Tree-sitter。
 - **全局快搜（`Ctrl+P` / 右键全局快搜）**：支持搜文件名、`@符号名` 跳符号定义、`#关键字` 执行全仓库字面量快搜（覆盖工作区未跟踪文件与历史快照）；支持在 Diff / 源码 / Blame 三视图中选中文本右键一键全局快搜，配合 `Alt+←` / `Alt+→` 导航历史自由穿梭。
 

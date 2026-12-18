@@ -34,6 +34,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private Func<string> _statusFactory = () => AppLocalization.GetString("Status_Ready");
     private int _commitRangeCount;
     private int _comparisonVersion;
+    private readonly LatestOperation _preindex = new();
     private readonly LatestOperation _contentLoad = new();
     private readonly LatestOperation _quickOpenLoad = new();
     private readonly LatestOperation _definitionLookup = new();
@@ -280,10 +281,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         if (Settings.EffectiveLsp != updated.EffectiveLsp)
             _symbols.ConfigureLsp(updated.EffectiveLsp);
+        var preindexChanged = Settings.PreindexSymbols != updated.PreindexSymbols;
         Settings = updated;
         _git.SetCustomGitPath(updated.CustomGitPath);
         AppLocalization.SetLanguage(updated.Language);
         OnPropertyChanged(nameof(SymbolEngineLabel));
+        if (preindexChanged) UpdatePreindex();
         ApplyAppSettings?.Invoke(updated);
     }
 
@@ -378,9 +381,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             repoTab.CurrentBranch = CurrentBranch;
             repoTab.BranchAheadBehind = BranchAheadBehind;
 
-            var repo = RepoPath;
-            _symbols.InvalidateWorkingTree(repo);
-            _ = Task.Run(() => _symbols.EnsureIndexedAsync(repo, new WorkingTreeTarget(false)));
+            _symbols.InvalidateWorkingTree(RepoPath);
+            UpdatePreindex();
 
             if (StagedFiles.Count > 0)
             {
@@ -1172,9 +1174,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             await LoadLogAsync();
             await ReloadTargetCommentsAsync(new WorkingTreeTarget(false));
 
-            var repo = RepoPath;
-            _symbols.InvalidateWorkingTree(repo);
-            _ = Task.Run(() => _symbols.EnsureIndexedAsync(repo, new WorkingTreeTarget(false)));
+            _symbols.InvalidateWorkingTree(RepoPath);
+            UpdatePreindex();
             if (ActiveTab is { Target: WorkingTreeTarget })
             {
                 await LoadActiveTabContentAsync();
@@ -1772,6 +1773,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CommitProgressText = AppLocalization.Format("Main_ReviewedProgress", CommitFiles.Count(f => f.IsReviewed), CommitFiles.Count);
     }
 
+    private void UpdatePreindex()
+    {
+        _preindex.Cancel();
+        if (!HasRepo || !Settings.PreindexSymbols) return;
+        var repo = RepoPath;
+        _ = _preindex.RunAsync(async ct =>
+        {
+            try
+            {
+                await _symbols.EnsureIndexedAsync(repo, new WorkingTreeTarget(), ct);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                // 后台预建失败时，首次显式查询会重新尝试。
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+        });
+    }
+
     private void CancelViewOperations()
     {
         _contentLoad.Cancel();
@@ -1781,6 +1801,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _preindex.Cancel();
         CancelViewOperations();
         AppLocalization.LanguageChanged -= OnLanguageChanged;
         _watcher.Dispose();
@@ -1880,6 +1901,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Mode = tab.Mode;
 
             _watcher.Watch(tab.RepoPath);
+            UpdatePreindex();
             await RefreshWorkingTreeAsync();
             await LoadBranchesAsync(tab.CompareBaseRef, tab.CompareTargetRef);
             await LoadLogAsync();
@@ -1984,6 +2006,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsBusy = true;
             await _git.SwitchBranchAsync(RepoPath, branch.Name);
             _symbols.InvalidateWorkingTree(RepoPath);
+            UpdatePreindex();
             await RefreshWorkingTreeAsync();
             await LoadBranchesAsync();
             await LoadLogAsync();
@@ -2014,6 +2037,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnRepoPathChanged(string value)
     {
+        _preindex.Cancel();
         CancelViewOperations();
         ClearQuickOpen?.Invoke();
         ++_historyLoadVersion;

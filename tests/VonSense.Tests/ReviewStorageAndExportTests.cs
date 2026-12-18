@@ -185,6 +185,18 @@ public sealed class ReviewStorageAndExportTests : IDisposable
         Assert.Equal("vtsls", loaded.EffectiveLsp.TypeScript.Command);
     }
 
+    [Fact]
+    public async Task PreindexSymbols_IsOptInAndPersistsIndependentlyOfLsp()
+    {
+        var storage = new SqliteStorage(new AppPaths(_tempDir));
+        var settings = await storage.GetSettingsAsync();
+        Assert.False(settings.PreindexSymbols);
+        await storage.SaveSettingsAsync(settings with { PreindexSymbols = true });
+        var updated = await storage.GetSettingsAsync();
+        Assert.True(updated.PreindexSymbols);
+        Assert.False(updated.EffectiveLsp.Enabled);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

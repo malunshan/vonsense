@@ -232,6 +232,7 @@
   <data name="Settings_PreviewLight" xml:space="preserve"><value>亮色主题预览</value></data>
   <data name="Settings_TabLsp" xml:space="preserve"><value>代码智能</value></data>
   <data name="Settings_EnableLsp" xml:space="preserve"><value>启用本地语言服务器</value></data>
+  <data name="Settings_PreindexSymbols" xml:space="preserve"><value>打开仓库时在后台建立符号索引</value></data>
   <data name="Settings_LspDescription" xml:space="preserve"><value>工作区优先使用 LSP 跳转定义，历史版本或服务不可用时使用 Tree-sitter。检查路径不会启动服务器。</value></data>
   <data name="Settings_LspHeaderCmd" xml:space="preserve"><value>命令或路径</value></data>
   <data name="Settings_LspHeaderArgs" xml:space="preserve"><value>启动参数</value></data>

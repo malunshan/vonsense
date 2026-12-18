@@ -58,7 +58,8 @@ public sealed record AppSettings(
     string CustomGitPath,
     DiffColorPaletteConfig? DiffColors = null,
     LspSettings? Lsp = null,
-    AppLanguageMode Language = AppLanguageMode.System)
+    AppLanguageMode Language = AppLanguageMode.System,
+    bool PreindexSymbols = false)
 {
     public DiffColorPaletteConfig EffectiveDiffColors => DiffColors ?? DiffColorPaletteConfig.DefaultSoft;
 
