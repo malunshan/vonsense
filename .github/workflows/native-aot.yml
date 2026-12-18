@@ -107,6 +107,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/VonSense-${{ matrix.rid }}.*
           archive: false
+          retention-days: 7
           if-no-files-found: error
 
   release:
