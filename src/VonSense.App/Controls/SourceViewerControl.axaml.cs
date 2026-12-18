@@ -80,13 +80,13 @@ public partial class SourceViewerControl : UserControl
         Editor.FontFamily = CodeFontService.Parse(fontFamily);
         Editor.FontSize = fontSize;
 
-        if (_textMateInstallation is null)
-        {
-            _textMateInstallation = syntaxService.InstallOnEditor(Editor, _currentFilePath);
-        }
-        else
+        if (_textMateInstallation is not null)
         {
             syntaxService.UpdateEditorLanguage(_textMateInstallation, _currentFilePath);
+        }
+        else if (!string.IsNullOrEmpty(_currentFilePath))
+        {
+            _textMateInstallation = syntaxService.InstallOnEditor(Editor, _currentFilePath);
         }
     }
 

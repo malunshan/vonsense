@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -23,6 +24,7 @@ public sealed class SyntaxHighlightService
     private const int MaxLineLength = 1500;
 
     private readonly Dictionary<string, IBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConditionalWeakTable<TextMate.Installation, StrongBox<ThemeName>> _appliedEditorThemes = new();
     private readonly object _sync = new();
     private ThemeName _themeName = ThemeName.DarkPlus;
     private RegistryOptions _registryOptions;
@@ -55,12 +57,15 @@ public sealed class SyntaxHighlightService
         SyncTheme(Application.Current?.ActualThemeVariant);
 
         RegistryOptions options;
+        ThemeName currentTheme;
         lock (_sync)
         {
             options = _registryOptions;
+            currentTheme = _themeName;
         }
 
         var installation = editor.InstallTextMate(options);
+        _appliedEditorThemes.AddOrUpdate(installation, new StrongBox<ThemeName>(currentTheme));
         ApplyLanguageGrammar(installation, options, filePath);
         return installation;
     }
@@ -74,12 +79,19 @@ public sealed class SyntaxHighlightService
 
         SyncTheme(Application.Current?.ActualThemeVariant);
         RegistryOptions options;
+        ThemeName currentTheme;
         lock (_sync)
         {
             options = _registryOptions;
+            currentTheme = _themeName;
         }
 
-        installation.SetTheme(options.LoadTheme(_themeName));
+        if (!_appliedEditorThemes.TryGetValue(installation, out var applied) || applied.Value != currentTheme)
+        {
+            installation.SetTheme(options.LoadTheme(currentTheme));
+            _appliedEditorThemes.AddOrUpdate(installation, new StrongBox<ThemeName>(currentTheme));
+        }
+
         ApplyLanguageGrammar(installation, options, filePath);
     }
 
