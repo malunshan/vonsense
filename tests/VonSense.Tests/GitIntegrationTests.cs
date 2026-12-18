@@ -17,6 +17,27 @@ public sealed class GitIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Streaming_CancellationAndReaderFailurePreserveOriginalException()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        await File.WriteAllTextAsync(Path.Combine(_repoDir, "large.txt"), new string('x', 1024 * 1024));
+        (await _runner.RunAsync(_repoDir, ["add", "--", "large.txt"])).EnsureSuccess();
+        string[] args = ["show", ":large.txt"];
+        using var source = new CancellationTokenSource();
+        var cancelled = _runner.RunStreamingAsync(_repoDir, args, async (reader, token) =>
+        {
+            await reader.BaseStream.ReadExactlyAsync(new byte[1], token);
+            source.Cancel();
+            return true;
+        }, source.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        var failure = new InvalidDataException("reader failed");
+        var failed = _runner.RunStreamingAsync(_repoDir, args, (_, _) => throw failure, CancellationToken.None);
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidDataException>(() => failed.WaitAsync(TimeSpan.FromSeconds(10))));
+    }
+
+    [Fact]
     public async Task EndToEnd_LogRootCommitDiffHunkStageAndBlameShouldWork()
     {
         (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
@@ -145,6 +166,38 @@ public sealed class GitIntegrationTests : IDisposable
         Assert.True(preview.Diff.IsBinary);
         Assert.Empty(preview.OldContent);
         Assert.Empty(preview.NewContent);
+    }
+
+    [Fact]
+    public async Task ReadMatches_PreservesFinalLineWithoutNewlineAndIgnoresIncompleteHeaders()
+    {
+        var matches = new List<TextSearchMatch>();
+        using var input = new StringReader("HEAD:a\0" + "1\0first\nHEAD:b\0" + "2\0末行");
+        Assert.False(await GitService.ReadMatchesAsync(input, "HEAD:", 3, matches, CancellationToken.None));
+        Assert.Equal(2, matches.Count);
+        Assert.Equal(new TextSearchMatch("b", 2, "末行"), matches[1]);
+        using var incomplete = new StringReader("HEAD:c\0" + "3");
+        Assert.False(await GitService.ReadMatchesAsync(incomplete, "HEAD:", 3, matches, CancellationToken.None));
+        Assert.Equal(2, matches.Count);
+    }
+
+    [Fact]
+    public async Task SearchTextAsync_StopsAtLimitAndHandlesLongLinesAndSpacedPaths()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        var path = OperatingSystem.IsWindows() ? "中文 a (1).txt" : "中文 a\n(1).txt";
+        var line = "needle " + new string('文', 10000);
+        await File.WriteAllLinesAsync(Path.Combine(_repoDir, path), Enumerable.Repeat(line, 50));
+        var result = await _git.SearchTextAsync(_repoDir, "needle", maxResults: 2);
+        Assert.Equal(2, result.Count);
+        Assert.Equal(path, result[0].FilePath);
+        Assert.Equal(2, result[1].LineNumber);
+        Assert.Equal(line, result[1].LineText);
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _git.SearchTextAsync(_repoDir, "needle", ct: cancelled.Token));
     }
 
     public void Dispose()

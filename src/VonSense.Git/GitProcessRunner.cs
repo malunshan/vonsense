@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using VonSense.Core.Helpers;
@@ -90,20 +91,26 @@ public sealed class GitProcessRunner
 
         using var registration = ct.Register(static state => Stop((Process)state!), process);
         // 两条管道必须同时排空，包括写入较长 stdin 的情况。
-        var errorTask = process.StandardError.ReadToEndAsync();
+        using var output = process.StandardOutput;
+        using var errorReader = process.StandardError;
+        var errorTask = errorReader.ReadToEndAsync();
+        Task<string>? outputTask = null;
         try
         {
-            var output = process.StandardOutput;
-            var outputTask = readOutput is null ? output.ReadToEndAsync(ct) : null;
+            if (readOutput is null) outputTask = output.ReadToEndAsync(ct);
             if (stdinContent is not null)
             {
                 var bytes = Utf8NoBom.GetBytes(stdinContent);
-                await process.StandardInput.BaseStream.WriteAsync(bytes, ct).ConfigureAwait(false);
-                process.StandardInput.Close();
+                using var input = process.StandardInput;
+                await input.BaseStream.WriteAsync(bytes, ct).ConfigureAwait(false);
             }
 
             var stoppedEarly = readOutput is not null && await readOutput(output, ct).ConfigureAwait(false);
-            if (stoppedEarly) Stop(process);
+            if (stoppedEarly && !Stop(process))
+            {
+                // 无权终止时仍需排空管道，否则 Git 可能阻塞在写入上。
+                await output.BaseStream.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
+            }
             var text = outputTask is null ? string.Empty : await outputTask.ConfigureAwait(false);
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
             var error = await errorTask.ConfigureAwait(false);
@@ -112,23 +119,48 @@ public sealed class GitProcessRunner
         }
         catch
         {
-            Stop(process);
-            await process.WaitForExitAsync().ConfigureAwait(false);
-            await errorTask.ConfigureAwait(false);
+            var stopped = Stop(process);
+            // 写入 stdin 失败时 stdout 仍可能在读取。观察两条管道的异常，保留原始失败。
+            var cleanup = Task.WhenAll(errorTask, outputTask ?? Task.CompletedTask);
+            if (stopped)
+            {
+                await process.WaitForExitAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await cleanup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+            else
+            {
+                // 进程仍在运行时关闭本端管道，不无限等待。
+                _ = cleanup.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            }
             ct.ThrowIfCancellationRequested();
             throw;
         }
     }
 
-    private static void Stop(Process process)
+    private static bool Stop(Process process)
     {
         try
         {
             if (!process.HasExited) process.Kill(entireProcessTree: true);
+            return true;
         }
         catch (InvalidOperationException)
         {
             // 进程在检查和终止之间已退出。
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or NotSupportedException or AggregateException)
+        {
+            // 枚举或终止子进程失败时，仍尝试终止 Git 本身。取消回调不能抛出清理异常。
+            try
+            {
+                process.Kill();
+                return true;
+            }
+            catch (Exception fallback) when (fallback is InvalidOperationException or Win32Exception or NotSupportedException)
+            {
+                return false;
+            }
         }
     }
 }

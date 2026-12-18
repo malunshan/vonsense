@@ -451,56 +451,65 @@ public sealed class GitService : IGitService
             args.Add(revision);
         }
 
-        var res = await _runner.RunAsync(repoPath, args, ct: ct).ConfigureAwait(false);
-        // git grep 在无匹配时返回退出码 1，属于正常情况
-        if (res.ExitCode == 1 || string.IsNullOrEmpty(res.StdOut))
-        {
-            return [];
-        }
-
-        res.EnsureSuccess(AppLocalization.GetString("Git_SearchTextFailed"));
-
         var results = new List<TextSearchMatch>();
         var revPrefix = !string.IsNullOrWhiteSpace(revision) ? $"{revision}:" : null;
-        var lines = res.StdOut.Split('\n');
+        var res = await _runner.RunStreamingAsync(repoPath, args,
+            (output, token) => ReadMatchesAsync(output, revPrefix, maxResults, results, token), ct).ConfigureAwait(false);
+        // git grep 没有匹配项时返回 1。
+        if (res.ExitCode != 1) res.EnsureSuccess(AppLocalization.GetString("Git_SearchTextFailed"));
+        return results;
+    }
 
-        foreach (var raw in lines)
+    internal static async Task<bool> ReadMatchesAsync(TextReader output, string? revPrefix,
+        int maxResults, List<TextSearchMatch> results, CancellationToken token)
+    {
+        // -z 输出为 path\0line\0text\n。路径本身可含换行，必须先读到 NUL。
+        var buffer = new char[8192];
+        var field = new StringBuilder();
+        string? path = null;
+        int? number = null;
+        int count;
+        while ((count = await output.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) > 0)
         {
-            if (results.Count >= maxResults)
+            token.ThrowIfCancellationRequested();
+            var start = 0;
+            while (start < count)
             {
-                break;
-            }
+                var delimiter = number.HasValue ? '\n' : '\0';
+                var end = Array.IndexOf(buffer, delimiter, start, count - start);
+                if (end < 0)
+                {
+                    field.Append(buffer, start, count - start);
+                    break;
+                }
 
-            var line = raw.EndsWith('\r') ? raw[..^1] : raw;
-            if (string.IsNullOrEmpty(line))
-            {
-                continue;
+                field.Append(buffer, start, end - start);
+                var value = field.ToString();
+                field.Clear();
+                start = end + 1;
+                if (path is null)
+                {
+                    path = revPrefix is not null && value.StartsWith(revPrefix, StringComparison.Ordinal)
+                        ? value[revPrefix.Length..] : value;
+                }
+                else if (!number.HasValue)
+                {
+                    number = int.TryParse(value, out var lineNumber) ? lineNumber : 0;
+                }
+                else
+                {
+                    if (number.Value > 0) results.Add(new TextSearchMatch(path, number.Value, value.Trim()));
+                    if (results.Count >= maxResults) return true;
+                    path = null;
+                    number = null;
+                }
             }
-
-            var nulIdx = line.IndexOf('\0');
-            if (nulIdx <= 0)
-            {
-                continue;
-            }
-
-            var filePath = line[..nulIdx];
-            if (revPrefix is not null && filePath.StartsWith(revPrefix, StringComparison.Ordinal))
-            {
-                filePath = filePath[revPrefix.Length..];
-            }
-
-            var rest = line[(nulIdx + 1)..];
-            var sepIdx = rest.IndexOfAny(['\0', ':']);
-            if (sepIdx <= 0 || !int.TryParse(rest[..sepIdx], out var lineNumber))
-            {
-                continue;
-            }
-
-            var text = rest[(sepIdx + 1)..].Trim();
-            results.Add(new TextSearchMatch(filePath, lineNumber, text));
         }
 
-        return results;
+        // 最后一条记录可能没有换行。只有路径和行号都已完整读入时才接收。
+        if (path is not null && number is > 0)
+            results.Add(new TextSearchMatch(path, number.Value, field.ToString().Trim()));
+        return false;
     }
 
     private async Task<string> ResolveFirstParentOrEmptyTreeAsync(string repoPath, string sha, CancellationToken ct)
