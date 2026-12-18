@@ -34,6 +34,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private int _commitRangeCount;
     private int _comparisonVersion;
     private int _contentVersion;
+    private int _historyLoadVersion;
     private bool _blameReady;
     private int _commentsVersion;
     private ReviewTarget? _commentsTarget;
@@ -243,6 +244,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Action<string>? FocusDiffCommentAction { get; set; }
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
     public Func<string, string, Task<bool>>? SaveMarkdownFileAsync { get; set; }
+    public Action<CodeViewMode?>? ClearViewers { get; set; }
+    public Action? ClearQuickOpen { get; set; }
+    public Action? ReleaseHighlightingCaches { get; set; }
+    public Action? RequestMemoryTrim { get; set; }
 
     public async Task InitializeAsync(IReadOnlyList<string> initialRepoPaths)
     {
@@ -350,6 +355,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             OpenTabs.Clear();
             ActiveTab = null;
+            ClearViewers?.Invoke(null);
+            ClearQuickOpen?.Invoke();
             _navHistory = repoTab.NavHistory;
             _navHistory.Clear();
             UpdateNavFlags();
@@ -544,14 +551,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnCommitMessageChanged(string value) => OnPropertyChanged(nameof(CanCommit));
     partial void OnIsAmendChanged(bool value) => OnPropertyChanged(nameof(CanCommit));
 
-    partial void OnSelectedCommitChanged(CommitItemViewModel? value)
-    {
-        if (value is not null && _activeCommitRangeTarget is null)
-        {
-            _ = LoadSelectedCommitFilesAsync(value.Model);
-        }
-    }
-
     public async Task HandleCommitSelectionChangedAsync(IReadOnlyList<CommitItemViewModel> selected)
     {
         if (!HasRepo)
@@ -561,24 +560,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (selected.Count == 0)
         {
+            ++_historyLoadVersion;
             _activeCommitRangeTarget = null;
             _commitRangeCount = 0;
             RefreshCommitFilesHeader();
             SelectedCommit = null;
             CommitFiles.Clear();
-            _commitRangeCount = 0;
-            RefreshCommitFilesHeader();
             CommitProgressText = string.Empty;
             return;
         }
 
         if (selected.Count == 1)
         {
+            var version = ++_historyLoadVersion;
             _activeCommitRangeTarget = null;
             SelectedCommit = selected[0];
             _commitRangeCount = 0;
             RefreshCommitFilesHeader();
-            await LoadSelectedCommitFilesAsync(selected[0].Model);
+            await LoadSelectedCommitFilesAsync(selected[0].Model, version);
             return;
         }
 
@@ -595,6 +594,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var rangeVersion = ++_historyLoadVersion;
         var newest = ordered[0];
         var oldest = ordered[^1];
         var baseSha = oldest.Model.Parents.Count > 0 ? oldest.Model.Parents[0] : GitService.EmptyTreeHash;
@@ -606,20 +606,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _commitRangeNewestShortSha = newest.ShortSha;
         RefreshCommitFilesHeader();
 
-        await LoadCommitRangeFilesAsync(rangeTarget);
+        await LoadCommitRangeFilesAsync(rangeTarget, rangeVersion);
     }
 
     public ReviewTarget? GetCurrentHistoryTarget() =>
         (ReviewTarget?)_activeCommitRangeTarget ??
         (SelectedCommit is not null ? new SingleCommitTarget(SelectedCommit.Sha, SelectedCommit.Subject) : null);
 
-    private async Task LoadCommitRangeFilesAsync(CommitRangeTarget target)
+    private async Task LoadCommitRangeFilesAsync(CommitRangeTarget target, int version)
     {
         try
         {
-            var filesTask = _git.GetTargetFilesAsync(RepoPath, target);
-            var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, GetReviewTargetKey(target));
+            var repo = RepoPath;
+            var filesTask = _git.GetTargetFilesAsync(repo, target);
+            var statesTask = _storage.GetFileReviewStatesAsync(repo, GetReviewTargetKey(target));
             await Task.WhenAll(filesTask, statesTask);
+            if (version != _historyLoadVersion || repo != RepoPath)
+            {
+                return;
+            }
 
             var files = filesTask.Result;
             var states = statesTask.Result;
@@ -632,6 +637,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             UpdateCommitProgress();
             await ReloadTargetCommentsAsync(target);
+            if (version != _historyLoadVersion || repo != RepoPath)
+            {
+                return;
+            }
 
             if (CommitFiles.Count > 0)
             {
@@ -640,19 +649,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            if (version != _historyLoadVersion)
+            {
+                return;
+            }
+
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_LoadCommitRangeFailed", errMsg));
         }
     }
 
-    private async Task LoadSelectedCommitFilesAsync(GitCommit commit)
+    private async Task LoadSelectedCommitFilesAsync(GitCommit commit, int version)
     {
         try
         {
+            var repo = RepoPath;
             var target = new SingleCommitTarget(commit.Sha, commit.Subject);
-            var filesTask = _git.GetCommitFilesAsync(RepoPath, commit.Sha);
-            var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, GetReviewTargetKey(target));
+            var filesTask = _git.GetCommitFilesAsync(repo, commit.Sha);
+            var statesTask = _storage.GetFileReviewStatesAsync(repo, GetReviewTargetKey(target));
             await Task.WhenAll(filesTask, statesTask);
+            if (version != _historyLoadVersion || repo != RepoPath)
+            {
+                return;
+            }
 
             var files = filesTask.Result;
             var states = statesTask.Result;
@@ -665,6 +684,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             UpdateCommitProgress();
             await ReloadTargetCommentsAsync(target);
+            if (version != _historyLoadVersion || repo != RepoPath)
+            {
+                return;
+            }
 
             if (CommitFiles.Count > 0)
             {
@@ -673,6 +696,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            if (version != _historyLoadVersion)
+            {
+                return;
+            }
+
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_LoadCommitFilesFailed", errMsg));
         }
@@ -775,11 +803,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 CurrentViewMode = ActiveTab.ViewMode;
                 await LoadActiveTabContentAsync(ActiveTab.LineNumber);
+                RequestMemoryTrim?.Invoke();
             }
             else
             {
+                ++_contentVersion;
+                ClearViewers?.Invoke(null);
                 OnPropertyChanged(nameof(HasActiveTab));
+                RequestMemoryTrim?.Invoke();
             }
+        }
+        else
+        {
+            RequestMemoryTrim?.Invoke();
         }
     }
 
@@ -1017,6 +1053,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     if (!IsCurrent()) return;
                     await ReloadTargetCommentsAsync(tab.Target);
                     if (!IsCurrent()) return;
+                    ClearViewers?.Invoke(CodeViewMode.Diff);
                     RenderDiff?.Invoke(
                         diffTask.Result,
                         oldTask.Result,
@@ -1039,6 +1076,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     await Task.WhenAll(contentTask, diffTask);
 
                     if (!IsCurrent()) return;
+                    ClearViewers?.Invoke(CodeViewMode.Source);
                     RenderSource?.Invoke(pathToLoad, contentTask.Result, diffTask.Result, line);
                     break;
                 }
@@ -1049,6 +1087,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     var blamePath = _overrideBlameFilePath ?? tab.File.Path;
                     var blame = await _git.GetBlameAsync(RepoPath, revision, blamePath);
                     if (!IsCurrent()) return;
+                    ClearViewers?.Invoke(CodeViewMode.Blame);
                     RenderBlame?.Invoke(blame, line);
                     _blameReady = blame.Lines.Count > 0;
                     OnPropertyChanged(nameof(CanCommentOnVersion));
@@ -1769,11 +1808,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var idx = RepoTabs.IndexOf(target);
         RepoTabs.Remove(target);
+        target.OpenTabs.Clear();
+        target.ActiveTab = null;
+        target.NavHistory.Clear();
+        target.BlameTrail.Clear();
+        if (!RepoTabs.Any(r => string.Equals(r.RepoPath, target.RepoPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            _symbols.ReleaseRepository(target.RepoPath);
+        }
+
         OnPropertyChanged(nameof(HasRepoTabs));
         OnPropertyChanged(nameof(HasMultipleRepoTabs));
 
         if (!ReferenceEquals(ActiveRepoTab, target))
         {
+            RequestMemoryTrim?.Invoke();
             return;
         }
 
@@ -1782,6 +1831,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var next = RepoTabs[Math.Clamp(idx - 1, 0, RepoTabs.Count - 1)];
             SetActiveRepoTabInternal(next);
             await RestoreRepoTabAsync(next);
+            RequestMemoryTrim?.Invoke();
             return;
         }
 
@@ -1793,6 +1843,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         BranchAheadBehind = string.Empty;
         OpenTabs.Clear();
         ActiveTab = null;
+        SelectedCommit = null;
+        SelectedStash = null;
+        ComparisonResult = null;
+        _commentsTarget = null;
+        _navHistory = new NavigationHistory();
+        UpdateNavFlags();
         StagedFiles.Clear();
         UnstagedFiles.Clear();
         Commits.Clear();
@@ -1807,8 +1863,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _commitRangeCount = 0;
         RefreshCommitFilesHeader();
         ResetBlameTrailState();
+        ClearViewers?.Invoke(null);
+        ClearQuickOpen?.Invoke();
+        ReleaseHighlightingCaches?.Invoke();
         _watcher.Watch(string.Empty);
         SetLocalizedStatus(() => AppLocalization.GetString("Status_Ready"));
+        RequestMemoryTrim?.Invoke();
     }
 
     private void SetActiveRepoTabInternal(RepoTabViewModel? tab)
@@ -1874,6 +1934,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _overrideBlameFilePath = tab.OverrideBlameFilePath;
             _activeCommitRangeTarget = null;
             _commitRangeCount = 0;
+            SelectedCommit = null;
+            SelectedStash = null;
+            CommitFiles.Clear();
+            CompareFiles.Clear();
+            StashFiles.Clear();
+            CommitProgressText = string.Empty;
+            CompareProgressText = string.Empty;
+            StashProgressText = string.Empty;
             RefreshCommitFilesHeader();
             Mode = tab.Mode;
 
@@ -1889,7 +1957,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
             else
             {
-                RenderDiff?.Invoke(null, string.Empty, string.Empty, DiffLayout, true, null, [], null);
+                ClearViewers?.Invoke(null);
             }
 
             var repoDisplay = RepoDisplayName;
@@ -2013,6 +2081,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnRepoPathChanged(string value)
     {
         ++_contentVersion;
+        ++_historyLoadVersion;
         ++_commentsVersion;
         _commentsTarget = null;
         TargetComments.Clear();

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -7,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VonSense.App.Services;
 using VonSense.App.ViewModels;
@@ -32,6 +34,7 @@ public partial class MainWindow : Window
     private WindowBoundsState? _lastNormalBounds;
     private int _lastSettingsSection;
     private double _savedSidebarWidth = 256;
+    private int _memoryTrimVersion;
 
     public MainWindow()
     {
@@ -107,6 +110,10 @@ public partial class MainWindow : Window
             _keybindings.BindingsChanged -= OnBindingsOrLanguageChanged;
             AppLocalization.LanguageChanged -= OnBindingsOrLanguageChanged;
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
+            DiffViewer.Clear();
+            SourceViewer.DisposeResources();
+            BlameViewer.DisposeResources();
+            QuickOpenOverlay.Clear();
             _router.Dispose();
             _vm.Dispose();
         };
@@ -186,6 +193,10 @@ public partial class MainWindow : Window
             _router.IsSuspended = true;
             QuickOpenOverlay.OpenSymbolCandidates(symName, candidates);
         };
+        _vm.ClearViewers = ClearViewerControls;
+        _vm.ClearQuickOpen = () => QuickOpenOverlay.Clear();
+        _vm.ReleaseHighlightingCaches = ReleaseHighlightingCaches;
+        _vm.RequestMemoryTrim = ScheduleMemoryTrim;
 
         DiffViewer.JumpToSourceRequested += async (_, args) =>
             await _vm.JumpFromDiffToSourceAsync(args.LineNumber, args.Side);
@@ -920,5 +931,78 @@ public partial class MainWindow : Window
             CommentsDrawer.BoxShadow = default;
             CommentsOverlayBackdrop.IsVisible = false;
         }
+    }
+
+    private void ClearViewerControls(CodeViewMode? keepMode)
+    {
+        if (keepMode != CodeViewMode.Diff)
+        {
+            DiffViewer.Clear();
+        }
+
+        if (keepMode != CodeViewMode.Source)
+        {
+            SourceViewer.Clear();
+        }
+
+        if (keepMode != CodeViewMode.Blame)
+        {
+            BlameViewer.Clear();
+        }
+    }
+
+    private void ReleaseHighlightingCaches()
+    {
+        SourceViewer.DisposeResources();
+        BlameViewer.DisposeResources();
+        _syntaxService.ResetCaches();
+    }
+
+    private void ScheduleMemoryTrim()
+    {
+        var version = Interlocked.Increment(ref _memoryTrimVersion);
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version != Volatile.Read(ref _memoryTrimVersion))
+            {
+                return;
+            }
+
+            try
+            {
+                SkiaSharp.SKGraphics.PurgeAllCaches();
+            }
+            catch
+            {
+                // 忽略不同平台后端缓存清理异常
+            }
+
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(180).ConfigureAwait(false);
+                if (version != Volatile.Read(ref _memoryTrimVersion))
+                {
+                    return;
+                }
+
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    try
+                    {
+                        SkiaSharp.SKGraphics.PurgeAllCaches();
+                    }
+                    catch
+                    {
+                    }
+                }, DispatcherPriority.Background);
+            });
+        }, DispatcherPriority.Background);
     }
 }
