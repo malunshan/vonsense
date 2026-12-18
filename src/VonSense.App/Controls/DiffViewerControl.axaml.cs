@@ -125,15 +125,13 @@ public partial class DiffViewerControl : UserControl
         {
             _oldLines = [];
             _newLines = [];
-            _oldSyntax = [];
-            _newSyntax = [];
+            ReleaseSyntax();
         }
         else
         {
             _oldLines = SplitLines(oldContent);
             _newLines = SplitLines(newContent);
-            _oldSyntax = _syntaxService?.TokenizeLines(diff.OldFilePath ?? diff.FilePath, _oldLines) ?? [];
-            _newSyntax = _syntaxService?.TokenizeLines(diff.FilePath, _newLines) ?? [];
+            RefreshSyntax(diff);
         }
 
         SetSubmoduleSummary(submoduleSummary);
@@ -203,9 +201,23 @@ public partial class DiffViewerControl : UserControl
             return;
         }
 
-        _oldSyntax = _syntaxService?.TokenizeLines(_fileDiff.OldFilePath ?? _fileDiff.FilePath, _oldLines) ?? [];
-        _newSyntax = _syntaxService?.TokenizeLines(_fileDiff.FilePath, _newLines) ?? [];
+        RefreshSyntax(_fileDiff);
         RebuildAtReadingPosition();
+    }
+
+    private void RefreshSyntax(FileDiff diff)
+    {
+        ReleaseSyntax();
+        _oldSyntax = _syntaxService?.TokenizeLines(diff.OldFilePath ?? diff.FilePath, _oldLines) ?? [];
+        _newSyntax = _syntaxService?.TokenizeLines(diff.FilePath, _newLines) ?? [];
+    }
+
+    private void ReleaseSyntax()
+    {
+        (_oldSyntax as IDisposable)?.Dispose();
+        (_newSyntax as IDisposable)?.Dispose();
+        _oldSyntax = [];
+        _newSyntax = [];
     }
 
     private void RebuildAtReadingPosition()
@@ -1258,19 +1270,9 @@ public partial class DiffViewerControl : UserControl
         return idx >= 0 && idx < _newLines.Count ? _newLines[idx] : string.Empty;
     }
 
-    private IReadOnlyList<SyntaxTokenSpan>? GetOldSyntax(int? oneBasedLine)
-    {
-        if (oneBasedLine is null) return null;
-        var idx = oneBasedLine.Value - 1;
-        return idx >= 0 && idx < _oldSyntax.Count ? _oldSyntax[idx] : null;
-    }
+    private LineSyntax GetOldSyntax(int? line) => new(_oldSyntax, line.GetValueOrDefault() - 1);
 
-    private IReadOnlyList<SyntaxTokenSpan>? GetNewSyntax(int? oneBasedLine)
-    {
-        if (oneBasedLine is null) return null;
-        var idx = oneBasedLine.Value - 1;
-        return idx >= 0 && idx < _newSyntax.Count ? _newSyntax[idx] : null;
-    }
+    private LineSyntax GetNewSyntax(int? line) => new(_newSyntax, line.GetValueOrDefault() - 1);
 
     private static IReadOnlyList<string> SplitLines(string content)
     {
@@ -1390,8 +1392,7 @@ public partial class DiffViewerControl : UserControl
         _fileDiff = null;
         _oldLines = [];
         _newLines = [];
-        _oldSyntax = [];
-        _newSyntax = [];
+        ReleaseSyntax();
         _comments = [];
         _gaps.Clear();
         _gaps.TrimExcess();

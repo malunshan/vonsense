@@ -11,8 +11,10 @@ public static partial class GitBlameParser
     [GeneratedRegex(@"^([0-9a-f]{40})\s+(\d+)\s+(\d+)(?:\s+(\d+))?$")]
     private static partial Regex BlameHeaderRegex();
 
-    private sealed class CommitMeta
+    private sealed class CommitMeta(string sha)
     {
+        public string Sha { get; } = sha;
+        public string ShortSha { get; } = sha[..7];
         public string Author { get; set; } = string.Empty;
         public long AuthorTimeUnix { get; set; }
         public int TzOffsetMinutes { get; set; }
@@ -29,7 +31,6 @@ public static partial class GitBlameParser
             return new BlameDocument(repoPath, revision, filePath, []);
         }
 
-        var rawLines = porcelainOutput.Split('\n');
         var metaCache = new Dictionary<string, CommitMeta>(StringComparer.Ordinal);
         var entries = new List<(string Sha, int OrigLine, int FinalLine, CommitMeta Meta, string Content)>();
 
@@ -38,10 +39,11 @@ public static partial class GitBlameParser
         var currentFinalLine = 0;
         CommitMeta? currentMeta = null;
 
-        foreach (var raw in rawLines)
+        foreach (var range in porcelainOutput.AsSpan().Split('\n'))
         {
             ct.ThrowIfCancellationRequested();
-            var line = raw.EndsWith('\r') ? raw[..^1] : raw;
+            var raw = porcelainOutput.AsSpan(range);
+            var line = (raw.EndsWith("\r") ? raw[..^1] : raw).ToString();
             if (line.Length == 0 && currentSha is null)
             {
                 continue;
@@ -61,7 +63,7 @@ public static partial class GitBlameParser
 
                 if (!metaCache.TryGetValue(currentSha, out currentMeta))
                 {
-                    currentMeta = new CommitMeta { Filename = filePath };
+                    currentMeta = new CommitMeta(currentSha) { Filename = filePath };
                     metaCache[currentSha] = currentMeta;
                 }
 
@@ -71,7 +73,7 @@ public static partial class GitBlameParser
             if (line.StartsWith('\t'))
             {
                 var codeContent = line[1..];
-                entries.Add((currentSha, currentOrigLine, currentFinalLine, currentMeta!, codeContent));
+                entries.Add((currentMeta!.Sha, currentOrigLine, currentFinalLine, currentMeta!, codeContent));
                 currentSha = null;
                 currentMeta = null;
                 continue;
@@ -116,9 +118,9 @@ public static partial class GitBlameParser
         }
 
         // 计算提交年代热力区间（0=最久远，4=最新）
-        var committedTimes = entries
-            .Where(e => !string.Equals(e.Sha, UncommittedSha, StringComparison.Ordinal) && e.Meta.AuthorTimeUnix > 0)
-            .Select(e => e.Meta.AuthorTimeUnix)
+        var committedTimes = metaCache.Values
+            .Where(m => m.Sha != UncommittedSha && m.AuthorTimeUnix > 0)
+            .Select(m => m.AuthorTimeUnix)
             .ToList();
 
         var minUnix = committedTimes.Count > 0 ? committedTimes.Min() : 0L;
@@ -128,8 +130,9 @@ public static partial class GitBlameParser
         var resultLines = new List<BlameLine>(entries.Count);
         foreach (var entry in entries)
         {
+            ct.ThrowIfCancellationRequested();
             var isUncommitted = string.Equals(entry.Sha, UncommittedSha, StringComparison.Ordinal);
-            var shortSha = isUncommitted ? AppLocalization.GetString("Blame_WorkingTreeShort") : (entry.Sha.Length > 7 ? entry.Sha[..7] : entry.Sha);
+            var shortSha = isUncommitted ? AppLocalization.GetString("Blame_WorkingTreeShort") : entry.Meta.ShortSha;
             var author = isUncommitted ? AppLocalization.GetString("Blame_UncommittedAuthor") : entry.Meta.Author;
             var offset = TimeSpan.FromMinutes(entry.Meta.TzOffsetMinutes);
             var authorTime = entry.Meta.AuthorTimeUnix > 0

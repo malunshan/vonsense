@@ -11,7 +11,7 @@ using TmFontStyle = TextMateSharp.Themes.FontStyle;
 
 namespace VonSense.App.Services;
 
-public sealed record SyntaxTokenSpan(
+public readonly record struct SyntaxTokenSpan(
     int Start,
     int Length,
     IBrush? Foreground,
@@ -137,7 +137,7 @@ public sealed class SyntaxHighlightService
         string? filePath,
         IReadOnlyList<string> lines)
     {
-        if (lines.Count == 0)
+        if (lines.Count == 0 || lines.Count > MaxTokenizedLines)
         {
             return [];
         }
@@ -157,26 +157,72 @@ public sealed class SyntaxHighlightService
             theme = _registry.GetTheme();
         }
 
-        var output = new List<IReadOnlyList<SyntaxTokenSpan>>(lines.Count);
-        if (grammar is null || lines.Count > MaxTokenizedLines)
-        {
-            for (var i = 0; i < lines.Count; i++)
-            {
-                output.Add([]);
-            }
+        return grammar is null ? [] : new DeferredSyntax(lines.Count, Tokenize(lines, grammar, theme).GetEnumerator());
+    }
 
-            return output;
+    // Avalonia 在可视行首次需要颜色时取值，顺序推进 TextMate 状态以保留多行语法。
+    private sealed class DeferredSyntax(int count, IEnumerator<IReadOnlyList<SyntaxTokenSpan>> source)
+        : IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>>, IDisposable
+    {
+        private IEnumerator<IReadOnlyList<SyntaxTokenSpan>>? _source = source;
+        private readonly List<IReadOnlyList<SyntaxTokenSpan>> _computed = [];
+        public int Count => _source is null ? _computed.Count : count;
+        public IReadOnlyList<SyntaxTokenSpan> this[int index]
+        {
+            get
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(index);
+                ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
+                while (_computed.Count <= index)
+                {
+                    if (_source is null || !_source.MoveNext())
+                    {
+                        ReleaseSource();
+                        throw new ArgumentOutOfRangeException(nameof(index));
+                    }
+
+                    _computed.Add(_source.Current);
+                    if (_computed.Count == count) ReleaseSource();
+                }
+                return _computed[index];
+            }
         }
 
+        public IEnumerator<IReadOnlyList<SyntaxTokenSpan>> GetEnumerator()
+        {
+            for (var i = 0; i < Count; i++) yield return this[i];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private void ReleaseSource()
+        {
+            // 最后一行已缓存时即可释放原文、语法和主题。
+            _source?.Dispose();
+            _source = null;
+        }
+
+        public void Dispose()
+        {
+            ReleaseSource();
+            _computed.Clear();
+            _computed.TrimExcess();
+        }
+    }
+
+    private IEnumerable<IReadOnlyList<SyntaxTokenSpan>> Tokenize(
+        IReadOnlyList<string> lines, IGrammar grammar, Theme theme)
+    {
         IStateStack? ruleStack = null;
         foreach (var line in lines)
         {
             if (string.IsNullOrEmpty(line) || line.Length > MaxLineLength)
             {
-                output.Add([]);
+                yield return [];
                 continue;
             }
 
+            IReadOnlyList<SyntaxTokenSpan> tokens;
             try
             {
                 var result = grammar.TokenizeLine(line, ruleStack, TimeSpan.FromMilliseconds(50));
@@ -227,15 +273,15 @@ public sealed class SyntaxHighlightService
                     }
                 }
 
-                output.Add(spans);
+                tokens = spans;
             }
             catch
             {
-                output.Add([]);
+                tokens = [];
             }
-        }
 
-        return output;
+            yield return tokens;
+        }
     }
 
     private static string? ResolveScopeName(RegistryOptions options, string? filePath)
@@ -278,19 +324,15 @@ public sealed class SyntaxHighlightService
 
     private IBrush? GetOrCreateBrush(string hex)
     {
-        if (_brushCache.TryGetValue(hex, out var cached))
+        lock (_sync)
         {
-            return cached;
-        }
+            if (_brushCache.TryGetValue(hex, out var cached)) return cached;
+            if (!Color.TryParse(hex, out var color)) return null;
 
-        if (Color.TryParse(hex, out var color))
-        {
             var brush = new SolidColorBrush(color);
             _brushCache[hex] = brush;
             return brush;
         }
-
-        return null;
     }
 
     private sealed class CodeRegistryOptions(ThemeName themeName) : RegistryOptions(themeName), IRegistryOptions

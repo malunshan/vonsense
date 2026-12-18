@@ -39,6 +39,8 @@ public class GitBlameParserTests
             var doc = GitBlameParser.Parse("/repo", "HEAD", "src/Foo.cs", porcelain);
 
             Assert.Equal(3, doc.Lines.Count);
+            Assert.Same(doc.Lines[0].CommitSha, doc.Lines[1].CommitSha);
+            Assert.Same(doc.Lines[0].ShortSha, doc.Lines[1].ShortSha);
             Assert.Equal("Alice", doc.Lines[0].Author);
             Assert.Equal("Alice", doc.Lines[1].Author);
             Assert.Equal("Initial implementation", doc.Lines[1].Summary);

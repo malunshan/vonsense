@@ -10,9 +10,15 @@ using VonSense.Core.Models;
 
 namespace VonSense.App.Controls;
 
+public readonly record struct LineSyntax(IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>>? Lines, int Index)
+{
+    public IReadOnlyList<SyntaxTokenSpan>? Spans =>
+        Lines is not null && Index >= 0 && Index < Lines.Count ? Lines[Index] : null;
+}
+
 public sealed record FormattedCodePayload(
     string Text,
-    IReadOnlyList<SyntaxTokenSpan>? SyntaxSpans,
+    LineSyntax Syntax,
     IReadOnlyList<InlineWordSpan> WordSpans,
     IBrush? WordHighlightBrush,
     IBrush? EffectiveBackgroundBrush = null,
@@ -239,7 +245,7 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
         }
 
         var text = payload.Text;
-        var syntax = payload.SyntaxSpans;
+        var syntax = payload.Syntax.Spans;
         var words = payload.WordSpans;
 
         if ((syntax is null || syntax.Count == 0) && words.Count == 0)

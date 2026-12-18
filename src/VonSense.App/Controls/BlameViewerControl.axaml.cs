@@ -72,7 +72,7 @@ public partial class BlameViewerControl : UserControl
             EmptyOverlay.IsVisible = true;
             Editor.Text = string.Empty;
             Editor.Document.UndoStack.ClearAll();
-            _blameMargin.SetLines([]);
+            _blameMargin.ResetHover();
             return;
         }
 
@@ -84,7 +84,7 @@ public partial class BlameViewerControl : UserControl
         EmptyOverlay.IsVisible = false;
         Editor.Text = string.Join('\n', document.Lines.Select(l => l.Content));
         Editor.Document.UndoStack.ClearAll();
-        _blameMargin.SetLines(document.Lines);
+        _blameMargin.ResetHover();
 
         if (_syntaxService is not null)
         {
@@ -213,22 +213,10 @@ public partial class BlameViewerControl : UserControl
     private sealed class BlameGutterMargin(BlameViewerControl owner) : AbstractMargin
     {
         private readonly BlameViewerControl _owner = owner;
-        private readonly Dictionary<int, BlameLine> _linesByNumber = [];
         private string? _hoveredSha;
 
-        public void SetLines(IReadOnlyList<BlameLine> lines)
+        public void ResetHover()
         {
-            _linesByNumber.Clear();
-            if (lines.Count == 0)
-            {
-                _linesByNumber.TrimExcess();
-            }
-
-            foreach (var line in lines)
-            {
-                _linesByNumber[line.LineNumber] = line;
-            }
-
             _hoveredSha = null;
             InvalidateVisual();
         }
@@ -326,7 +314,7 @@ public partial class BlameViewerControl : UserControl
             {
                 if (yDoc >= vl.VisualTop && yDoc <= vl.VisualTop + vl.Height)
                 {
-                    return _linesByNumber.GetValueOrDefault(vl.FirstDocumentLine.LineNumber);
+                    return _owner._linesByNumber.GetValueOrDefault(vl.FirstDocumentLine.LineNumber);
                 }
             }
 
@@ -357,7 +345,7 @@ public partial class BlameViewerControl : UserControl
             foreach (var vl in tv.VisualLines)
             {
                 var lineNum = vl.FirstDocumentLine.LineNumber;
-                if (!_linesByNumber.TryGetValue(lineNum, out var info))
+                if (!_owner._linesByNumber.TryGetValue(lineNum, out var info))
                 {
                     continue;
                 }
@@ -374,7 +362,7 @@ public partial class BlameViewerControl : UserControl
                 context.FillRectangle(heatBrush, new Rect(Bounds.Width - 4, y, 3, h));
 
                 var sameAsPrev = lineNum > 1 &&
-                                 _linesByNumber.TryGetValue(lineNum - 1, out var prev) &&
+                                 _owner._linesByNumber.TryGetValue(lineNum - 1, out var prev) &&
                                  string.Equals(prev.CommitSha, info.CommitSha, StringComparison.Ordinal);
 
                 if (sameAsPrev)
@@ -469,7 +457,7 @@ public partial class BlameViewerControl : UserControl
         _currentFilePath = null;
         _linesByNumber.Clear();
         _linesByNumber.TrimExcess();
-        _blameMargin.SetLines([]);
+        _blameMargin.ResetHover();
         _lastTrail = [];
         _lastRevision = null;
         _lastTrailFilePath = null;
