@@ -33,8 +33,7 @@ internal static class NativeDependencies
 
         if (!OperatingSystem.IsWindows())
         {
-            // Unix 的 dlopen 不保证能通过短名称找到已加载的库。把同一组库放在同一目录，
-            // 让 Native AOT 的 P/Invoke 和 TreeSitter 自己的加载器都能按绝对路径查找。
+            // TreeSitter.DotNet 自行从 AppContext.BaseDirectory 加载各语言的语法库。
             var bundleId = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', resources)));
             var directory = Path.Combine(cache, Convert.ToHexString(bundleId));
             Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -105,9 +104,33 @@ internal static class NativeDependencies
             return false;
         }
 
-        // TreeSitter 也会按文件名动态加载语法库。预加载绝对路径，无需修改 PATH。
-        NativeLibrary.Load(path);
+        var handle = NativeLibrary.Load(path);
+        if (!OperatingSystem.IsWindows())
+        {
+            RegisterUnixImport(Path.GetFileNameWithoutExtension(path), handle);
+        }
+
         return true;
+    }
+
+    private static void RegisterUnixImport(string library, nint handle)
+    {
+        // 按绝对路径 dlopen 后，短名称不一定能命中同一库。直接将声明 P/Invoke 的
+        // 程序集绑定到已校验的句柄，其他导入（如 libc、libdl）仍交给运行时处理。
+        var (assembly, importName) = library switch
+        {
+            "libe_sqlite3" => (typeof(SQLitePCL.SQLite3Provider_e_sqlite3).Assembly, "e_sqlite3"),
+            "libtree-sitter" => (typeof(TreeSitter.Language).Assembly, "tree-sitter"),
+            "libonigwrap" => (typeof(Onigwrap.OnigScanner).Assembly, library),
+            "libSkiaSharp" => (typeof(SkiaSharp.SKBitmap).Assembly, library),
+            "libHarfBuzzSharp" => (typeof(HarfBuzzSharp.Buffer).Assembly, library),
+            "libAvaloniaNative" => (typeof(Avalonia.AvaloniaNativePlatformOptions).Assembly, library),
+            _ => (null, null)
+        };
+        if (assembly is not null)
+        {
+            NativeLibrary.SetDllImportResolver(assembly, (name, _, _) => name == importName ? handle : 0);
+        }
     }
 
     private static void Extract(Stream source, string path)
@@ -134,6 +157,14 @@ internal static class NativeDependencies
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
+
+        using var bitmap = new SkiaSharp.SKBitmap(1, 1);
+        using var buffer = new HarfBuzzSharp.Buffer();
+        buffer.AddUtf16("A");
+        if (bitmap.Width != 1 || buffer.Length != 1)
+        {
+            throw new InvalidOperationException("Skia or HarfBuzz initialization failed.");
+        }
 
         var syntax = new SyntaxHighlightService();
         if (syntax.TokenizeLines("Probe.cs", ["public class Probe {}"])[0].Count == 0)

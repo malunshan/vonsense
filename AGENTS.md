@@ -71,7 +71,7 @@ $process = Start-Process -FilePath .\bin\publish\win-x64\VonSense.exe -ArgumentL
 if ($process.ExitCode -ne 0) { throw "原生依赖检查失败，退出码 $($process.ExitCode)" }
 ```
 
-- 仅发布配置定义 `VONSENSE_BUNDLED_NATIVE`。`--verify-native` 必须作为发布程序的唯一参数传入，才会在无窗口模式下检查 SQLite、TextMate 和七种 Tree-sitter 语法。普通 `dotnet run` 会把它当作仓库路径。
+- 仅发布配置定义 `VONSENSE_BUNDLED_NATIVE`。`--verify-native` 必须作为发布程序的唯一参数传入，才会在无窗口模式下检查 SQLite、Skia、HarfBuzz、TextMate 和七种 Tree-sitter 语法。普通 `dotnet run` 会把它当作仓库路径。
 - 各平台工具链、配置名与输出路径见 [README 发布说明](README.md#发布-native-aot-单文件版)。手动触发 [Native AOT 工作流](.github/workflows/native-aot.yml) 时填写已有标签，Windows、Linux 和 macOS 的 x64 与 ARM64 全部构建、验证和打包成功后自动发布 GitHub Release。仅发布作业拥有写权限。
 
 ---
