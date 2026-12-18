@@ -8,7 +8,6 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VonSense.App.Services;
 using VonSense.App.ViewModels;
@@ -34,7 +33,7 @@ public partial class MainWindow : Window
     private WindowBoundsState? _lastNormalBounds;
     private int _lastSettingsSection;
     private double _savedSidebarWidth = 256;
-    private int _memoryTrimVersion;
+    private readonly LatestOperation _memoryTrim = new();
     private CodeTabViewModel? _contextMenuCodeTab;
     private RepoTabViewModel? _contextMenuRepoTab;
 
@@ -111,6 +110,8 @@ public partial class MainWindow : Window
             SaveCurrentWindowBounds();
             _keybindings.BindingsChanged -= OnBindingsOrLanguageChanged;
             AppLocalization.LanguageChanged -= OnBindingsOrLanguageChanged;
+            _vm.RequestMemoryTrim = null;
+            _memoryTrim.Cancel();
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
             DiffViewer.Clear();
             SourceViewer.DisposeResources();
@@ -966,50 +967,51 @@ public partial class MainWindow : Window
 
     private void ScheduleMemoryTrim()
     {
-        var version = Interlocked.Increment(ref _memoryTrimVersion);
-
-        Dispatcher.UIThread.Post(() =>
+        // 合并连续关页请求，延迟结束时重新检查用户是否已打开文件。
+        _ = _memoryTrim.RunAsync(async ct =>
         {
-            if (version != Volatile.Read(ref _memoryTrimVersion))
-            {
-                return;
-            }
+            await Task.Delay(MemoryTrimPolicy.DelayMilliseconds(_vm.HasActiveTab), ct);
+            if (ct.IsCancellationRequested) return;
+            var hasActiveTab = _vm.HasActiveTab;
+            var info = GC.GetGCMemoryInfo();
+            var policy = MemoryTrimPolicy.Select(hasActiveTab, GC.GetTotalMemory(false),
+                info.MemoryLoadBytes, info.HighMemoryLoadThresholdBytes);
 
-            try
-            {
-                SkiaSharp.SKGraphics.PurgeAllCaches();
-            }
-            catch
-            {
-                // 忽略不同平台后端缓存清理异常
-            }
+            if (!hasActiveTab) PurgeGraphicsCaches();
 
-            _ = Task.Run(async () =>
+            await Task.Run(() =>
             {
-                await Task.Delay(180).ConfigureAwait(false);
-                if (version != Volatile.Read(ref _memoryTrimVersion))
-                {
-                    return;
-                }
+                if (ct.IsCancellationRequested) return;
+                CollectMemory(policy.Mode);
+                if (!policy.DrainFinalizers || ct.IsCancellationRequested) return;
 
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                // 首轮回收只会将带终结器的对象入队。空闲后可能长期没有下一轮 GC。
                 GC.WaitForPendingFinalizers();
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                if (!ct.IsCancellationRequested) CollectMemory(policy.Mode);
+            }, ct);
 
-                Dispatcher.UIThread.Post(() =>
-                {
-                    try
-                    {
-                        SkiaSharp.SKGraphics.PurgeAllCaches();
-                    }
-                    catch
-                    {
-                    }
-                }, DispatcherPriority.Background);
-            });
-        }, DispatcherPriority.Background);
+            if (!ct.IsCancellationRequested && !hasActiveTab && !_vm.HasActiveTab) PurgeGraphicsCaches();
+        });
+    }
+
+    private static void CollectMemory(GCCollectionMode mode)
+    {
+        var compact = mode == GCCollectionMode.Aggressive;
+        if (compact)
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, mode, blocking: compact, compacting: compact);
+    }
+
+    private static void PurgeGraphicsCaches()
+    {
+        try
+        {
+            SkiaSharp.SKGraphics.PurgeAllCaches();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
     }
 
     private void OnCodeTabContextMenuOpening(object? sender, CancelEventArgs e)
