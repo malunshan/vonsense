@@ -54,6 +54,7 @@
     <Move SourceFiles="$(PublishDir)$(TargetName)" DestinationFiles="$(_Bundle)/Contents/MacOS/VonSense"
           Condition="'$([MSBuild]::NormalizeDirectory($(PublishDir)))' != '$([MSBuild]::NormalizeDirectory($(_Bundle)/Contents/MacOS))'" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)Info.plist" DestinationFolder="$(_Bundle)/Contents" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/Assets/Icons/VonSense.icns" DestinationFolder="$(_Bundle)/Contents/Resources" />
     <Exec Command="/usr/bin/codesign --force --sign - &quot;$(_Bundle)&quot;" />
     <Exec Command="/usr/bin/codesign --verify --strict &quot;$(_Bundle)&quot;" />
   </Target>

@@ -289,7 +289,7 @@ public partial class MainWindow : Window
     private void UpdateTitleBar()
     {
         if (TitleGrid.Bounds.Width <= 0 || _keybindings is null) return;
-        var available = TitleGrid.Bounds.Width - CaptionButtonsLeftSpacer.Width - CaptionButtonsRightSpacer.Width;
+        var available = TitleGrid.Bounds.Width - CaptionButtonsLeftSpacer.Width - CaptionButtonsRightSpacer.Width - TitleMark.Width;
         var width = WindowBoundsHelper.QuickOpenWidth(available);
         bool compact = width == 32;
         TitleGrid.ColumnDefinitions[3].Width = compact ? GridLength.Auto : GridLength.Star;

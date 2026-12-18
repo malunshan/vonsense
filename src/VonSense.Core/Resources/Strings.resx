@@ -78,7 +78,7 @@
   <data name="Main_SettingsBtn" xml:space="preserve"><value>⚙ Settings / Shortcuts</value></data>
   <data name="Main_NewRepoTabTip" xml:space="preserve"><value>Open repository in a new tab</value></data>
   <data name="Main_AddRepoTab" xml:space="preserve"><value>+ Repo</value></data>
-  <data name="Main_WelcomeSubtitle" xml:space="preserve"><value>Cross-platform native Git code review tool — Working Tree Diff · Log Trace · Source / Diff / Blame</value></data>
+  <data name="Main_WelcomeSubtitle" xml:space="preserve"><value>Cross-platform native Git code review tool&#10;Working Tree Diff · Log Trace · Source / Diff / Blame</value></data>
   <data name="Main_OpenLocalGitRepo" xml:space="preserve"><value>Open Local Git Repository...</value></data>
   <data name="Main_RecentRepositories" xml:space="preserve"><value>Recent Repositories</value></data>
   <data name="Main_MarkReviewedTip" xml:space="preserve"><value>Mark as reviewed</value></data>

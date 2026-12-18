@@ -7,7 +7,7 @@
         xmlns:loc="clr-namespace:VonSense.App.Localization"
         x:Class="VonSense.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="{Binding RepoDisplayName, StringFormat='VonSense — {0}'}"
+        Title="{Binding RepoDisplayName}"
         Width="1360"
         Height="860"
         MinWidth="760"
@@ -47,8 +47,12 @@
               Padding="8,4"
               PointerPressed="OnTitleBarPointerPressed">
         <Grid x:Name="TitleGrid" ColumnDefinitions="Auto,*,Auto,*,Auto" ColumnSpacing="8">
-          <!-- macOS 原生红绿灯占位区 -->
-          <Panel x:Name="CaptionButtonsLeftSpacer" Grid.Column="0" Width="0" IsHitTestVisible="False" />
+          <!-- 标志避开 macOS 原生红绿灯，保留标题栏拖动区域。 -->
+          <StackPanel Grid.Column="0" Orientation="Horizontal" IsHitTestVisible="False">
+            <Panel x:Name="CaptionButtonsLeftSpacer" Width="0" />
+            <PathIcon x:Name="TitleMark" Width="24" Height="17" VerticalAlignment="Center"
+                      Data="{StaticResource VonSenseMark}" Foreground="{DynamicResource FgPrimary}" />
+          </StackPanel>
 
           <!-- 左侧：侧边栏开关、仓库切换胶囊、分支切换胶囊 -->
           <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="4" VerticalAlignment="Center">
@@ -60,18 +64,12 @@
               <PathIcon Width="14" Height="14" Data="{StaticResource IconSidebar}" />
             </Button>
 
-            <!-- 未打开仓库时的欢迎品牌与打开/最近按钮 -->
+            <!-- 未打开仓库时的打开/最近按钮 -->
             <StackPanel Grid.Column="1"
                         Orientation="Horizontal"
                         Spacing="6"
                         VerticalAlignment="Center"
                         IsVisible="{Binding !HasRepo}">
-              <TextBlock VerticalAlignment="Center"
-                         FontWeight="SemiBold"
-                         FontSize="13.5"
-                         Margin="4,0,6,0"
-                         IsHitTestVisible="False"
-                         Text="VonSense" />
               <Button x:Name="OpenRepoBtn"
                       Classes="pill compact"
                       Command="{Binding BrowseAndOpenRepositoryCommand}">
@@ -428,9 +426,11 @@
                 BorderBrush="{DynamicResource BorderSubtle}"
                 BorderThickness="1">
           <StackPanel Spacing="18">
-            <StackPanel Spacing="6">
-              <TextBlock FontSize="22" FontWeight="SemiBold" Text="VonSense" />
+            <StackPanel Spacing="12">
+              <PathIcon Width="38" Height="27" HorizontalAlignment="Center"
+                        Data="{StaticResource VonSenseMark}" Foreground="{DynamicResource FgPrimary}" />
               <TextBlock FontSize="13"
+                         TextAlignment="Center"
                          TextWrapping="Wrap"
                          Foreground="{DynamicResource FgSecondary}"
                          Text="{loc:Tr Main_WelcomeSubtitle}" />

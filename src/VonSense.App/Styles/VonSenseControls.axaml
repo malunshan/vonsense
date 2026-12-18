@@ -2,6 +2,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:editing="clr-namespace:AvaloniaEdit.Editing;assembly=AvaloniaEdit">
 
+  <Style Selector="Window">
+    <Setter Property="Icon" Value="avares://VonSense/Assets/Icons/VonSense.ico" />
+  </Style>
+
   <!-- 源码和注解共用 Diff 选区背景，保留各语法标记的前景色。 -->
   <Style Selector="editing|TextArea">
     <Setter Property="SelectionBrush" Value="{DynamicResource DiffSelectionBg}" />

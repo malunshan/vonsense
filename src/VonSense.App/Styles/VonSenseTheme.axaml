@@ -263,6 +263,14 @@
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
+  <!-- 眼睛镂空，眼罩与 V 形喙之间留白，避免单色显示时连成实心。 -->
+  <StreamGeometry x:Key="VonSenseMark">
+    F0 M29,44 Q48,44 64,61 Q80,44 99,44 Q102,73 77,74 Q70,74 64,79 Q58,74 51,74 Q26,73 29,44 Z
+    M40,61 A7,7 0 1 0 54,61 A7,7 0 1 0 40,61 Z
+    M74,61 A7,7 0 1 0 88,61 A7,7 0 1 0 74,61 Z
+    M54,77 L64,84 L74,77 L64,93 Z
+  </StreamGeometry>
+
   <!-- 矢量填充图标几何体 (24x24 坐标系，供 PathIcon 使用) -->
   <StreamGeometry x:Key="IconSidebar">M3,5 C3,3.895 3.895,3 5,3 L19,3 C20.105,3 21,3.895 21,5 L21,19 C21,20.105 20.105,21 19,21 L5,21 C3.895,21 3,20.105 3,19 Z M9,5 L5,5 L5,19 L9,19 Z M19,5 L11,5 L11,19 L19,19 Z</StreamGeometry>
   <StreamGeometry x:Key="IconFolderOpen">M4,4 L10,4 L12,6 L20,6 C21.1,6 22,6.9 22,8 L22,18 C22,19.1 21.1,20 20,20 L4,20 C2.9,20 2,19.1 2,18 L2,6 C2,4.9 2.9,4 4,4 Z M4,8 L4,18 L20,18 L20,8 Z</StreamGeometry>

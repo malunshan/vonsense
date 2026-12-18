@@ -78,7 +78,7 @@
   <data name="Main_SettingsBtn" xml:space="preserve"><value>⚙ 设置 / 快捷键</value></data>
   <data name="Main_NewRepoTabTip" xml:space="preserve"><value>在新标签页打开仓库</value></data>
   <data name="Main_AddRepoTab" xml:space="preserve"><value>+ 仓库</value></data>
-  <data name="Main_WelcomeSubtitle" xml:space="preserve"><value>跨平台原生 Git 代码审查工具 — 工作区差异 · 日志追溯 · 源码/对比/注解瞬切</value></data>
+  <data name="Main_WelcomeSubtitle" xml:space="preserve"><value>跨平台原生 Git 代码审查工具&#10;工作区差异 · 日志追溯 · 源码/对比/注解瞬切</value></data>
   <data name="Main_OpenLocalGitRepo" xml:space="preserve"><value>打开本地 Git 仓库...</value></data>
   <data name="Main_RecentRepositories" xml:space="preserve"><value>最近打开的仓库</value></data>
   <data name="Main_MarkReviewedTip" xml:space="preserve"><value>标记已审查</value></data>

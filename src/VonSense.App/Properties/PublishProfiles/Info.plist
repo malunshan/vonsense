@@ -6,6 +6,8 @@
   <string>VonSense</string>
   <key>CFBundleName</key>
   <string>VonSense</string>
+  <key>CFBundleIconFile</key>
+  <string>VonSense.icns</string>
   <key>CFBundleIdentifier</key>
   <string>app.vonsense.desktop</string>
   <key>CFBundlePackageType</key>
