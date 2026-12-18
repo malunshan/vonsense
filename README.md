@@ -1,5 +1,7 @@
 # VonSense
 
+**简体中文** | [English](README.en.md)
+
 > **跨平台、无 Web 容器的原生桌面 Git 代码审查（Code Review）工具**
 
 基于 **.NET 9** 与 **Avalonia UI 11.3** 构建，兼顾原生桌面响应速度与轻量体验，适用于 Windows、macOS 与 Linux。

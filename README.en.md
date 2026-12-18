@@ -1,0 +1,161 @@
+# VonSense
+
+[简体中文](README.md) | **English**
+
+> **A native desktop app for Git code review on Windows, macOS, and Linux**
+
+VonSense uses **.NET 9** and **Avalonia UI 11.3** to deliver a lightweight, responsive desktop experience without an embedded browser.
+
+---
+
+## Key features
+
+### 1. Git review workflow
+
+- **Review local changes as you work.** See staged files separately from unstaged and untracked files. Stage, unstage, or discard changes by file or hunk. Use the commit panel to create or amend a commit. The file watcher waits 300 ms after the last change before refreshing.
+- **Review a commit or a range.** Search the log by commit message and click a commit to inspect it. Use `Ctrl` or `Shift` to select consecutive commits and see a combined diff for the entire range.
+- **Switch and compare branches.** Switch local branches from the top bar using `git switch`. In the sidebar, compare local or remote branches from their merge base (`...`) or compare their tips directly (`..`).
+- **Manage stashes.** Stash local changes and optionally include untracked files with `-u`. Preview the diff, including files added in the stash’s third parent (`^3`), then apply, pop, or drop the stash.
+- **Inspect submodules.** See changes to the recorded commit and check for a `-dirty` working tree. A banner above the diff summarizes commits in the submodule. Open the submodule in a new tab for a closer look.
+- **Work across repositories.** Open multiple repositories in one window, each with its own sidebar mode, file tabs, and navigation history. You can also pass several repository paths on the command line.
+
+### 2. Source, diff, and blame views
+
+- **Keep your place.** Switch between source, diff (split or unified), and blame views while staying on the same line.
+- **Trace a line through history.** Use the blame heatmap to spot changes and click an inline blame entry to open its commit diff. Right-click and choose **Blame Previous Revision** to step back through parent commits, even across file renames. Use the breadcrumbs to go back one step or reset the view.
+
+### 3. Text selection and diff colors
+
+- **Select and copy code.** Drag within a line or across lines. The view scrolls when you drag to the edge. Use `Shift+Click` to extend a selection, double-click to select a word, or triple-click to select a line. In split view, the selection stays in the column where it started. Copy from the context menu or press `Ctrl+C` (`Cmd+C` on macOS).
+- **Adjust diff colors.** Choose **Soft** (default), **Color-blind friendly** (blue and orange), or **High Contrast**. Preview custom hex colors for line backgrounds and word-level changes separately in light and dark themes. WCAG 2.1 contrast checks and a translucent selection overlay help keep highlighted text readable.
+
+### 4. Code navigation and repository search
+
+- **Built-in symbol navigation.** VonSense uses `TreeSitter.DotNet` to parse C, C++, C#, Python, TypeScript, and JavaScript across platforms. C++20 module support includes `.cppm`, `.ixx`, `.ccm`, `.cxxm`, and `.mpp` files.
+- **Optional local language servers.** Under **Code intelligence (LSP)** in Settings, configure a server such as `clangd`, `csharp-ls`, `pyright-langserver`, or `typescript-language-server`. In the working tree, `F12` or `Ctrl+Click` tries the language server first. VonSense falls back to Tree-sitter if the server is unavailable or takes longer than 2.5 seconds. History and comparison views use Tree-sitter directly.
+- **Quick search.** Press `Ctrl+P` to search by filename, enter `@symbol` to jump to a definition, or enter `#text` to search for literal text across the repository. Search covers untracked files in the working tree and supports historical snapshots. You can also right-click selected text in any of the three views to search for it. Use `Alt+←` and `Alt+→` to navigate back and forward.
+
+### 5. Local review comments and exports
+
+- VonSense stores recent repositories, theme and font preferences, diff colors, and LSP settings locally in **SQLite (WAL mode)**. It also tracks reviewed files and comments on individual lines or ranges for each review target.
+- Select text in a diff, then right-click, press `Primary+Shift+C`, or choose **Add Comment** in the comments panel. A two-finger tap also works if your system maps it to right-click. The dialog previews the selected code. If you select no text or edit the start or end line manually, the comment applies to whole lines.
+- Click a comment inline or in the panel to jump to the original selection and highlight it. If the text no longer matches, VonSense jumps to the original line without highlighting. Both the **Markdown review report** and the **AI prompt for suggested fixes** preserve the text you selected when you added the comment.
+
+---
+
+## Requirements
+
+- [.NET 9.0 SDK](https://dotnet.microsoft.com/) (`net9.0`)
+- Git 2.23 or later is recommended for `git switch`.
+
+---
+
+## Getting started
+
+### Build the solution
+
+```powershell
+dotnet build VonSense.sln --disable-build-servers -m:1
+```
+
+After the initial restore, add `--no-restore` to speed up incremental builds. On Windows, close any running instance of `VonSense.exe` before rebuilding so the build can replace the executable.
+
+### Run the app
+
+```powershell
+# Choose a repository on the welcome screen or open a recent one.
+dotnet run --project src/VonSense.App
+
+# Open one or more local Git repositories in separate tabs.
+dotnet run --project src/VonSense.App -- "path/to/repo1" "path/to/repo2"
+```
+
+### Publish a single-file Native AOT build
+
+Install the .NET 9 SDK and build tools on the target operating system. Build on the target CPU architecture when possible. To build for a different architecture on the same OS, see the [Native AOT cross-compilation guide](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/cross-compile).
+
+- **Windows** requires Visual Studio 2022 or later with the **Desktop development with C++** workload, MSVC tools for the target architecture, and the Windows SDK.
+- **Linux** builds target glibc. On Ubuntu, run `sudo apt-get install clang binutils zlib1g-dev libfontconfig1`. The desktop UI requires X11 or XWayland.
+- **macOS** requires the Xcode Command Line Tools. Install them with `xcode-select --install`. Publishing creates an app bundle with a local ad hoc signature. The bundle has no Developer ID signature or notarization.
+
+Run the following command from the repository root for Linux x64. For other targets, replace the `PublishProfile` value with the corresponding entry in the table.
+
+```sh
+dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-build-servers -m:1
+```
+
+| Target | PublishProfile | Executable or app bundle |
+| --- | --- | --- |
+| Windows x64 | `WinX64` | `bin/publish/win-x64/VonSense.exe` |
+| Windows ARM64 | `WinArm64` | `bin/publish/win-arm64/VonSense.exe` |
+| Linux x64 | `LinuxX64` | `bin/publish/linux-x64/VonSense` |
+| Linux ARM64 | `LinuxArm64` | `bin/publish/linux-arm64/VonSense` |
+| macOS Intel | `OsxX64` | `bin/publish/osx-x64/VonSense.app` |
+| macOS Apple Silicon | `OsxArm64` | `bin/publish/osx-arm64/VonSense.app` |
+
+The target computer needs Git to review repositories but can run the published app without installing .NET. On first launch, VonSense extracts the embedded native libraries to `VonSense/native` under the current user’s local data directory. Subsequent launches verify SHA-256 checksums before reusing the files. You can delete this cache after closing all instances. Regular `dotnet build` and `dotnet run` commands still produce standard development builds.
+
+To check dependencies on the target machine, run the published executable with `--verify-native` as its only argument. For example, on Apple Silicon, run `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`. This checks an in-memory SQLite database, a Skia bitmap, a HarfBuzz text buffer, syntax highlighting, and seven Tree-sitter grammars without opening a window. Exit code 0 indicates success.
+
+#### Publish a release with GitHub Actions
+
+1. Push the version tag to GitHub. Under **Actions → Native AOT → Run workflow**, select the [workflow](.github/workflows/native-aot.yml) from `main`.
+2. Enter an existing tag such as `v0.0.1` in the `tag` field and click **Run workflow**. All six targets build the commit that the tag points to, so you can use the latest workflow with older tags.
+3. Once all six builds pass the native dependency checks and packaging succeeds, the workflow generates release notes, creates a GitHub Release for the tag, and uploads six archives. Windows and macOS builds use ZIP archives, and Linux builds use tar.gz archives.
+
+The workflow stops before publishing if the tag moves or disappears during the build, any target fails, or an artifact is missing. Rerunning the workflow leaves an existing published release for the same tag intact. If an upload stops partway through, check **Releases** for an unfinished draft before retrying.
+
+### Run the automated tests
+
+```powershell
+dotnet test VonSense.sln --no-build --disable-build-servers -m:1 --verbosity normal
+```
+
+---
+
+## Settings and saving changes
+
+Open Settings from the upper-right corner or press `Primary+,`. Each main window remembers the last section you visited.
+
+- **General** lets you change the interface language, theme, and default diff layout. You can also browse for Git or check its path. Switching themes preserves the current file’s split or unified layout.
+- **Editor & Diff** lets you preview the code font, font size, and light and dark color schemes. VonSense bundles **JetBrains Mono** as the default font (SIL OFL 1.1, see `src/VonSense.App/Assets/Fonts/OFL.txt`). Other presets detect installed monospace fonts. If a font you select or enter manually is unavailable, VonSense falls back to the bundled font. If you try to save an invalid color, the editor focuses the field and keeps your input.
+- **Shortcuts** lets you search by command name, category, command ID, or key combination such as `Ctrl+P`. Filter the list to show only modified shortcuts. If you reset all shortcuts, you can undo the reset until your next edit.
+- **LSP** lets you configure the language server command and arguments for each language. Path checks locate executables without starting Git or a language server.
+
+VonSense saves language and shortcut changes immediately. For other settings, click **Save all changes** at the bottom of the window. If you close the window with unsaved edits, choose **Save and close**, **Discard**, or **Keep editing**.
+
+## Default keyboard shortcuts
+
+Open **⚙ Settings / Shortcuts** in the upper-right corner to search for a command and record a new key combination. Changes take effect immediately. `Primary` means `Ctrl` on Windows and Linux and `Cmd` on macOS.
+
+| Shortcut | Action | Category |
+| :--- | :--- | :--- |
+| `Primary+1` / `2` / `3` | Switch to source, diff, or blame view | View Switch |
+| `Primary+Shift+D` | Switch between split and unified diffs | Diff |
+| `Primary+Shift+W` | Toggle ignoring whitespace (`-w`) | Diff |
+| `Alt+↑` / `Alt+↓` | Jump to the previous or next hunk | Diff |
+| `Primary+G` | Jump from the current diff line to the corresponding line in the full source | Diff |
+| `Alt+←` / `Alt+→` | Go back or forward in navigation history | Navigation |
+| `Primary+P` | Open quick search (files, `@symbol`, or `#text`) | Navigation |
+| `Primary+F` | Find text in the source view | Code View |
+| `F12` or `Primary+Click` | Go to definition | Code View |
+| `Primary+Shift+C` | Add a review comment to the current line or selection | Code View |
+| `Primary+B` | Collapse or expand the sidebar | Window & Git |
+| `F5` | Refresh the current repository | Window & Git |
+| `Primary+,` | Open Settings and Shortcuts | Window & Git |
+| `Primary+W` | Close the current code tab | Window & Git |
+
+---
+
+## Project structure
+
+| Project | Path | Purpose |
+| :--- | :--- | :--- |
+| **VonSense.Core** | `src/VonSense.Core/` | Domain models such as `ReviewTarget` and `DiffModels`, service interfaces, and UI-independent helpers |
+| **VonSense.Git** | `src/VonSense.Git/` | Git CLI process management, streaming parsers for `-z` output, and a debounced working tree watcher |
+| **VonSense.Storage** | `src/VonSense.Storage/` | SQLite storage in WAL mode, shortcut settings, and exporters for Markdown reports and AI prompts |
+| **VonSense.Intelligence** | `src/VonSense.Intelligence/` | Tree-sitter symbol indexing across languages, an LSP JSON-RPC client over stdio, and a hybrid symbol service |
+| **VonSense.App** | `src/VonSense.App/` | Native Avalonia 11.3 desktop UI, custom source, diff, and blame controls, and theme styles |
+| **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit tests and integration tests with Git, SQLite, and LSP communication over pipes |
+
+> For architecture constraints, build notes, and development conventions for contributors and AI agents, see [AGENTS.md](AGENTS.md) (in Chinese).
