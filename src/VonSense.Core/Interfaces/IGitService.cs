@@ -31,6 +31,15 @@ public interface IGitService
         bool ignoreWhitespace = false,
         CancellationToken ct = default);
 
+    // sourceSide 为空时供 Diff 使用，否则仅加载源码视图需要的一侧。
+    Task<FilePreview> GetFilePreviewAsync(
+        string repoPath,
+        ReviewTarget target,
+        FileChangeItem file,
+        bool ignoreWhitespace = false,
+        DiffSide? sourceSide = null,
+        CancellationToken ct = default);
+
     Task<string> GetFileContentAsync(
         string repoPath,
         ReviewTarget target,

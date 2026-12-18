@@ -139,6 +139,53 @@ public sealed class GitService : IGitService
         return ParseDiffTreeNameStatus(nameStatusTask.Result.StdOut, numstat);
     }
 
+    public async Task<FilePreview> GetFilePreviewAsync(
+        string repoPath,
+        ReviewTarget target,
+        FileChangeItem file,
+        bool ignoreWhitespace = false,
+        DiffSide? sourceSide = null,
+        CancellationToken ct = default)
+    {
+        if (file.Status == FileChangeStatus.Untracked && target is WorkingTreeTarget or StashTarget)
+        {
+            return await ReadUntrackedPreviewAsync(repoPath, target, file, ct).ConfigureAwait(false);
+        }
+
+        var diff = await GetFileDiffAsync(repoPath, target, file, ignoreWhitespace, ct).ConfigureAwait(false);
+        // Git 只报告整份差异是否为二进制。源码视图单独探测请求侧，另一侧可能是文本。
+        if (diff.IsBinary && sourceSide is null) return new FilePreview(diff, string.Empty, string.Empty);
+
+        var empty = Task.FromResult(string.Empty);
+        var left = sourceSide == DiffSide.Right || file.Status == FileChangeStatus.Added
+            ? empty
+            : GetFileContentAsync(repoPath, target, file.OldPath ?? file.Path, DiffSide.Left, ct);
+        var right = sourceSide == DiffSide.Left || file.Status == FileChangeStatus.Deleted
+            ? empty
+            : GetFileContentAsync(repoPath, target, file.Path, DiffSide.Right, ct);
+        await Task.WhenAll(left, right).ConfigureAwait(false);
+        return new FilePreview(diff, left.Result, right.Result);
+    }
+
+    private async Task<FilePreview> ReadUntrackedPreviewAsync(
+        string repoPath, ReviewTarget target, FileChangeItem file, CancellationToken ct)
+    {
+        string? content;
+        if (target is StashTarget stash)
+        {
+            var blob = await ReadBlobTextAsync(repoPath, $"{stash.StashRef}^3:{file.Path}", ct)
+                .ConfigureAwait(false);
+            content = blob.Found ? blob.Text : string.Empty;
+        }
+        else
+        {
+            content = await ReadWorktreeTextAsync(ToNativePath(repoPath, file.Path), ct).ConfigureAwait(false);
+        }
+
+        var diff = GitDiffParser.CreateSyntheticAddedDiff(file.Path, content ?? string.Empty, content is null);
+        return new FilePreview(diff, string.Empty, content ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable"));
+    }
+
     public async Task<FileDiff> GetFileDiffAsync(
         string repoPath,
         ReviewTarget target,
@@ -146,23 +193,9 @@ public sealed class GitService : IGitService
         bool ignoreWhitespace = false,
         CancellationToken ct = default)
     {
-        if (target is WorkingTreeTarget && file.Status == FileChangeStatus.Untracked)
+        if (file.Status == FileChangeStatus.Untracked && target is WorkingTreeTarget or StashTarget)
         {
-            var fullPath = ToNativePath(repoPath, file.Path);
-            if (!File.Exists(fullPath))
-            {
-                return new FileDiff(file.Path, file.OldPath, file.Status, false, false, [], []);
-            }
-
-            var bytes = await File.ReadAllBytesAsync(fullPath, ct).ConfigureAwait(false);
-            return GitDiffParser.CreateSyntheticAddedDiff(file.Path, bytes);
-        }
-
-        if (target is StashTarget untrackedStash && file.Status == FileChangeStatus.Untracked)
-        {
-            var content = await GitShowOptionalAsync(repoPath, $"{untrackedStash.StashRef}^3:{file.Path}", ct)
-                .ConfigureAwait(false);
-            return GitDiffParser.CreateSyntheticAddedDiff(file.Path, Encoding.UTF8.GetBytes(content));
+            return (await ReadUntrackedPreviewAsync(repoPath, target, file, ct).ConfigureAwait(false)).Diff;
         }
 
         var args = new List<string> { "diff", "--unified=3", "--no-ext-diff", "--submodule=short", "-M" };
@@ -209,14 +242,8 @@ public sealed class GitService : IGitService
         {
             if (side == DiffSide.Right && !wt.StagedOnly)
             {
-                var fullPath = ToNativePath(repoPath, filePath);
-                if (!File.Exists(fullPath))
-                {
-                    return string.Empty;
-                }
-
-                var bytes = await File.ReadAllBytesAsync(fullPath, ct).ConfigureAwait(false);
-                return DecodeTextSafe(bytes);
+                var content = await ReadWorktreeTextAsync(ToNativePath(repoPath, filePath), ct).ConfigureAwait(false);
+                return content ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
             }
 
             var spec = (side, wt.StagedOnly) switch
@@ -236,11 +263,10 @@ public sealed class GitService : IGitService
                 return await GitShowOptionalAsync(repoPath, $"{stash.StashRef}^1:{filePath}", ct).ConfigureAwait(false);
             }
 
-            var trackedRes = await _runner.RunAsync(repoPath, ["show", $"{stash.StashRef}:{filePath}"], ct: ct)
-                .ConfigureAwait(false);
-            if (trackedRes.IsSuccess)
+            var tracked = await ReadBlobTextAsync(repoPath, $"{stash.StashRef}:{filePath}", ct).ConfigureAwait(false);
+            if (tracked.Found)
             {
-                return trackedRes.StdOut;
+                return tracked.Text ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
             }
 
             return await GitShowOptionalAsync(repoPath, $"{stash.StashRef}^3:{filePath}", ct).ConfigureAwait(false);
@@ -493,8 +519,20 @@ public sealed class GitService : IGitService
 
     private async Task<string> GitShowOptionalAsync(string repoPath, string objectSpec, CancellationToken ct)
     {
-        var res = await _runner.RunAsync(repoPath, ["show", objectSpec], ct: ct).ConfigureAwait(false);
-        return res.IsSuccess ? res.StdOut : string.Empty;
+        var blob = await ReadBlobTextAsync(repoPath, objectSpec, ct).ConfigureAwait(false);
+        if (!blob.Found) return string.Empty;
+        return blob.Text ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
+    }
+
+    private async Task<(bool Found, string? Text)> ReadBlobTextAsync(string repoPath, string objectSpec, CancellationToken ct)
+    {
+        string? text = null;
+        var result = await _runner.RunStreamingAsync(repoPath, ["show", objectSpec], async (reader, token) =>
+        {
+            text = await ReadTextAsync(reader.BaseStream, skipUtf8Bom: true, token).ConfigureAwait(false);
+            return text is null;
+        }, ct).ConfigureAwait(false);
+        return (result.IsSuccess, text);
     }
 
     private static IReadOnlyList<FileChangeItem> ParseDiffTreeNameStatus(
@@ -546,18 +584,38 @@ public sealed class GitService : IGitService
     private static string ToNativePath(string repoPath, string gitRelativePath) =>
         Path.Combine(repoPath, gitRelativePath.Replace('/', Path.DirectorySeparatorChar));
 
-    private static string DecodeTextSafe(byte[] bytes)
+    private static async Task<string?> ReadWorktreeTextAsync(string path, CancellationToken ct)
     {
-        var checkLen = Math.Min(bytes.Length, 8192);
-        for (var i = 0; i < checkLen; i++)
-        {
-            if (bytes[i] == 0)
-            {
-                return AppLocalization.GetString("Git_BinaryPreviewUnavailable");
-            }
-        }
+        ct.ThrowIfCancellationRequested();
+        if (!File.Exists(path)) return string.Empty;
 
-        return Encoding.UTF8.GetString(bytes);
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, 8192, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await ReadTextAsync(stream, skipUtf8Bom: false, ct).ConfigureAwait(false);
+    }
+
+    // null 表示二进制。Git 管道不可回退，保留探测字节并跨块解码 UTF-8。
+    private static async Task<string?> ReadTextAsync(Stream stream, bool skipUtf8Bom, CancellationToken ct)
+    {
+        var buffer = new byte[8192];
+        var read = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct)
+            .ConfigureAwait(false);
+        if (buffer.AsSpan(0, read).Contains((byte)0)) return null;
+        var offset = skipUtf8Bom && buffer.AsSpan(0, read).StartsWith(Encoding.UTF8.Preamble)
+            ? Encoding.UTF8.Preamble.Length : 0;
+        if (read < buffer.Length) return Encoding.UTF8.GetString(buffer, offset, read - offset);
+
+        var decoder = Encoding.UTF8.GetDecoder();
+        var chars = new char[Encoding.UTF8.GetMaxCharCount(buffer.Length)];
+        var text = new StringBuilder(buffer.Length);
+        while (true)
+        {
+            var length = decoder.GetChars(buffer, offset, read - offset, chars, 0, flush: read == 0);
+            text.Append(chars, 0, length);
+            if (read == 0) return text.ToString();
+            offset = 0;
+            read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false);
+        }
     }
 
     public async Task<IReadOnlyList<FileChangeItem>> GetTargetFilesAsync(

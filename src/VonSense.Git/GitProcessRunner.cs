@@ -33,12 +33,29 @@ public sealed class GitProcessRunner
         _gitExecutable = string.IsNullOrEmpty(normalized) ? "git" : normalized;
     }
 
-    public async Task<GitCommandResult> RunAsync(
+    public Task<GitCommandResult> RunAsync(
         string workingDirectory,
         IEnumerable<string> arguments,
         string? stdinContent = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RunCoreAsync(workingDirectory, arguments, stdinContent, null, ct);
+
+    // 返回 true 表示调用方已得到足够的结果，可以提前结束只读查询。
+    internal Task<GitCommandResult> RunStreamingAsync(
+        string workingDirectory,
+        IEnumerable<string> arguments,
+        Func<StreamReader, CancellationToken, Task<bool>> readOutput,
+        CancellationToken ct) =>
+        RunCoreAsync(workingDirectory, arguments, null, readOutput, ct);
+
+    private async Task<GitCommandResult> RunCoreAsync(
+        string workingDirectory,
+        IEnumerable<string> arguments,
+        string? stdinContent,
+        Func<StreamReader, CancellationToken, Task<bool>>? readOutput,
+        CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var psi = new ProcessStartInfo
         {
             FileName = _gitExecutable,
@@ -71,21 +88,47 @@ public sealed class GitProcessRunner
             throw new InvalidOperationException(AppLocalization.Format("Git_ProcessStartFailed", _gitExecutable));
         }
 
-        if (stdinContent is not null)
+        using var registration = ct.Register(static state => Stop((Process)state!), process);
+        // 两条管道必须同时排空，包括写入较长 stdin 的情况。
+        var errorTask = process.StandardError.ReadToEndAsync();
+        try
         {
-            var bytes = Utf8NoBom.GetBytes(stdinContent);
-            await process.StandardInput.BaseStream.WriteAsync(bytes, ct).ConfigureAwait(false);
-            await process.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
-            process.StandardInput.Close();
+            var output = process.StandardOutput;
+            var outputTask = readOutput is null ? output.ReadToEndAsync(ct) : null;
+            if (stdinContent is not null)
+            {
+                var bytes = Utf8NoBom.GetBytes(stdinContent);
+                await process.StandardInput.BaseStream.WriteAsync(bytes, ct).ConfigureAwait(false);
+                process.StandardInput.Close();
+            }
+
+            var stoppedEarly = readOutput is not null && await readOutput(output, ct).ConfigureAwait(false);
+            if (stoppedEarly) Stop(process);
+            var text = outputTask is null ? string.Empty : await outputTask.ConfigureAwait(false);
+            await process.WaitForExitAsync(ct).ConfigureAwait(false);
+            var error = await errorTask.ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return new GitCommandResult(stoppedEarly ? 0 : process.ExitCode, text, error);
         }
+        catch
+        {
+            Stop(process);
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            await errorTask.ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            throw;
+        }
+    }
 
-        // 并行读取标准输出与错误输出，避免管道缓冲区满导致死锁
-        var stdOutTask = process.StandardOutput.ReadToEndAsync(ct);
-        var stdErrTask = process.StandardError.ReadToEndAsync(ct);
-
-        await Task.WhenAll(stdOutTask, stdErrTask).ConfigureAwait(false);
-        await process.WaitForExitAsync(ct).ConfigureAwait(false);
-
-        return new GitCommandResult(process.ExitCode, stdOutTask.Result, stdErrTask.Result);
+    private static void Stop(Process process)
+    {
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // 进程在检查和终止之间已退出。
+        }
     }
 }

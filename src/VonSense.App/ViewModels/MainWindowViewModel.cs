@@ -1014,23 +1014,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 case CodeViewMode.Diff:
                 {
-                    var diffTask = _git.GetFileDiffAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace);
-                    var oldPath = tab.File.OldPath ?? tab.File.Path;
-                    var oldTask = _git.GetFileContentAsync(RepoPath, tab.Target, oldPath, DiffSide.Left);
-                    var newTask = _git.GetFileContentAsync(RepoPath, tab.Target, tab.File.Path, DiffSide.Right);
+                    var previewTask = _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace);
                     var commentsTask = _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(tab.Target), tab.File.Path);
-                    await Task.WhenAll(diffTask, oldTask, newTask, commentsTask);
+                    await Task.WhenAll(previewTask, commentsTask);
                     if (!IsCurrent()) return;
-                    var submodule = await _git.GetSubmoduleDiffSummaryAsync(RepoPath, diffTask.Result);
+                    var preview = previewTask.Result;
+                    var submodule = await _git.GetSubmoduleDiffSummaryAsync(RepoPath, preview.Diff);
 
                     if (!IsCurrent()) return;
                     await ReloadTargetCommentsAsync(tab.Target);
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Diff);
                     RenderDiff?.Invoke(
-                        diffTask.Result,
-                        oldTask.Result,
-                        newTask.Result,
+                        preview.Diff,
+                        preview.OldContent,
+                        preview.NewContent,
                         DiffLayout,
                         tab.Target is WorkingTreeTarget,
                         line,
@@ -1044,13 +1042,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     var pathToLoad = tab.Side == DiffSide.Left && !string.IsNullOrEmpty(tab.File.OldPath)
                         ? tab.File.OldPath
                         : tab.File.Path;
-                    var contentTask = _git.GetFileContentAsync(RepoPath, tab.Target, pathToLoad, tab.Side);
-                    var diffTask = _git.GetFileDiffAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace);
-                    await Task.WhenAll(contentTask, diffTask);
-
+                    var preview = await _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace, tab.Side);
+                    var content = tab.Side == DiffSide.Left ? preview.OldContent : preview.NewContent;
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Source);
-                    RenderSource?.Invoke(pathToLoad, contentTask.Result, diffTask.Result, line);
+                    RenderSource?.Invoke(pathToLoad, content, preview.Diff, line);
                     break;
                 }
 

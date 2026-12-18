@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using VonSense.Core.Localization;
 using VonSense.Core.Models;
 using VonSense.Git;
 using Xunit;
@@ -80,6 +81,56 @@ public sealed class GitM3IntegrationTests : IDisposable
         await _git.SwitchBranchAsync(repo, "feature/ui");
         var statusAfter = await _git.GetWorkingTreeStatusAsync(repo);
         Assert.Equal("feature/ui", statusAfter.CurrentBranch);
+    }
+
+    [Fact]
+    public async Task BinaryDiff_PreviewsOnlyTheSelectedSideAcrossWorktreeAndHistory()
+    {
+        var repo = InitRepo("mixed");
+        var text = new string('x', 8191) + "中文";
+        var file = new FileChangeItem("mixed.dat", null, FileChangeStatus.Modified, false);
+        WriteFile(repo, file.Path, text);
+        CommitAll(repo, "text");
+        await File.WriteAllBytesAsync(Path.Combine(repo, file.Path), new byte[1024 * 1024]);
+        await CheckAsync(new WorkingTreeTarget(), DiffSide.Left);
+        var binary = CommitAll(repo, "binary");
+        await CheckAsync(new SingleCommitTarget(binary), DiffSide.Left);
+        WriteFile(repo, file.Path, text);
+        await CheckAsync(new WorkingTreeTarget(), DiffSide.Right);
+        var restored = CommitAll(repo, "text again");
+        await CheckAsync(new SingleCommitTarget(restored), DiffSide.Right);
+
+        async Task CheckAsync(ReviewTarget target, DiffSide textSide)
+        {
+            var source = await _git.GetFilePreviewAsync(repo, target, file, sourceSide: textSide);
+            Assert.True(source.Diff.IsBinary);
+            Assert.Equal(text, textSide == DiffSide.Left ? source.OldContent : source.NewContent);
+            var binarySide = textSide == DiffSide.Left ? DiffSide.Right : DiffSide.Left;
+            var other = await _git.GetFilePreviewAsync(repo, target, file, sourceSide: binarySide);
+            Assert.Equal(AppLocalization.GetString("Git_BinaryPreviewUnavailable"), binarySide == DiffSide.Left ? other.OldContent : other.NewContent);
+        }
+    }
+
+    [Fact]
+    public async Task StashPreview_ProbesUntrackedBinaryAndPreservesTextAcrossProbeBoundary()
+    {
+        var repo = InitRepo("stash-preview");
+        WriteFile(repo, "tracked.txt", "original");
+        CommitAll(repo, "init");
+        var text = new string('a', 8191) + "跨界";
+        WriteFile(repo, "new.txt", text);
+        await File.WriteAllBytesAsync(Path.Combine(repo, "new.bin"), new byte[1024 * 1024]);
+        await _git.CreateStashAsync(repo, "preview", includeUntracked: true);
+        var target = new StashTarget("stash@{0}", "preview");
+        var files = await _git.GetTargetFilesAsync(repo, target);
+        var binary = await _git.GetFilePreviewAsync(repo, target, files.Single(f => f.Path == "new.bin"),
+            sourceSide: DiffSide.Right);
+        Assert.True(binary.Diff.IsBinary);
+        Assert.Empty(binary.Diff.Hunks);
+        Assert.Equal(AppLocalization.GetString("Git_BinaryPreviewUnavailable"), binary.NewContent);
+        var source = await _git.GetFilePreviewAsync(repo, target, files.Single(f => f.Path == "new.txt"),
+            sourceSide: DiffSide.Right);
+        Assert.Equal(text, source.NewContent);
     }
 
     [Fact]

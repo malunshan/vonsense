@@ -104,6 +104,49 @@ public sealed class GitIntegrationTests : IDisposable
         Assert.Empty(emptyMatches);
     }
 
+    [Fact]
+    public async Task Preview_ProbesBinaryAndPreservesUtf8AcrossProbeBoundary()
+    {
+        var file = new FileChangeItem("测试 file.txt", null, FileChangeStatus.Untracked, false);
+        var path = Path.Combine(_repoDir, file.Path);
+        await using (var stream = File.Create(path))
+        {
+            stream.SetLength(32 * 1024 * 1024);
+        }
+
+        var target = new WorkingTreeTarget();
+        var binary = await _git.GetFilePreviewAsync(_repoDir, target, file);
+        Assert.True(binary.Diff.IsBinary);
+        Assert.Empty(binary.Diff.Hunks);
+        Assert.Equal(await _git.GetFileContentAsync(_repoDir, target, file.Path), binary.NewContent);
+
+        var text = new string('x', 8191) + "中文\r\nend";
+        await File.WriteAllTextAsync(path, text);
+        var preview = await _git.GetFilePreviewAsync(_repoDir, target, file);
+        Assert.False(preview.Diff.IsBinary);
+        Assert.Equal(text, preview.NewContent);
+        Assert.Empty(preview.OldContent);
+        var lines = Assert.Single(preview.Diff.Hunks).Lines;
+        Assert.EndsWith("中文", lines[0].Text);
+        Assert.True(lines[0].HasCarriageReturn);
+        Assert.True(lines[1].NoNewlineAtEndOfFile);
+    }
+
+    [Fact]
+    public async Task Preview_TrackedBinarySkipsBothBlobs()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        var file = new FileChangeItem("data.bin", null, FileChangeStatus.Modified, false);
+        var path = Path.Combine(_repoDir, file.Path);
+        await File.WriteAllBytesAsync(path, [0, 1]);
+        await _git.StageFileAsync(_repoDir, file);
+        await File.WriteAllBytesAsync(path, [0, 2]);
+        var preview = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file);
+        Assert.True(preview.Diff.IsBinary);
+        Assert.Empty(preview.OldContent);
+        Assert.Empty(preview.NewContent);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_repoDir))
