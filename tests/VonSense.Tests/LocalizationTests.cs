@@ -272,6 +272,69 @@ public sealed partial class LocalizationTests : IDisposable
         }
     }
 
+    [Fact]
+    public void SubscribeWeak_ShouldAllowTargetCollectionAndPruneDeadEntries()
+    {
+        var previousMode = AppLocalization.CurrentMode;
+        var liveTarget = new WeakTestTarget();
+        using var liveSub = AppLocalization.SubscribeWeak(liveTarget, "Main_ViewDiffBtn", static (target, key) =>
+        {
+            target.LastValue = AppLocalization.GetString(key);
+            target.Notifications++;
+        });
+
+        try
+        {
+            AppLocalization.SetLanguage(AppLanguageMode.EnUs);
+            var deadRefs = RegisterTransientWeakSubscribers(70);
+
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+            }
+
+            Assert.All(deadRefs, wr => Assert.False(wr.IsAlive));
+
+            var notificationsBefore = liveTarget.Notifications;
+            AppLocalization.SetLanguage(AppLanguageMode.ZhCn);
+
+            Assert.Equal(notificationsBefore + 1, liveTarget.Notifications);
+            Assert.Equal(AppLocalization.GetString("Main_ViewDiffBtn"), liveTarget.LastValue);
+            Assert.True(AppLocalization.WeakSubscriptionCount < deadRefs.Count);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousMode);
+            GC.KeepAlive(liveTarget);
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static List<WeakReference> RegisterTransientWeakSubscribers(int count)
+    {
+        var refs = new List<WeakReference>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var target = new WeakTestTarget();
+            _ = AppLocalization.SubscribeWeak(target, "Main_ViewDiffBtn", static (t, key) =>
+            {
+                t.LastValue = AppLocalization.GetString(key);
+                t.Notifications++;
+            });
+            refs.Add(new WeakReference(target));
+        }
+
+        return refs;
+    }
+
+    private sealed class WeakTestTarget
+    {
+        public int Notifications { get; set; }
+        public string? LastValue { get; set; }
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

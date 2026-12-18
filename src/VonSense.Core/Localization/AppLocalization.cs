@@ -63,6 +63,7 @@ public static class AppLocalization
         if (changed)
         {
             LanguageChanged?.Invoke(null, EventArgs.Empty);
+            NotifyWeakLanguageSubscribers();
         }
     }
 
@@ -163,4 +164,153 @@ public static class AppLocalization
 
     private static bool IsChineseCulture(CultureInfo culture) =>
         string.Equals(culture.TwoLetterISOLanguageName, "zh", StringComparison.OrdinalIgnoreCase);
+
+    private const int WeakPruneStride = 64;
+    private static readonly object WeakSync = new();
+    private static readonly List<WeakLanguageSubscription> WeakSubscriptions = [];
+    private static int _weakAddsSincePrune;
+
+    internal static int WeakSubscriptionCount
+    {
+        get
+        {
+            lock (WeakSync)
+            {
+                return WeakSubscriptions.Count;
+            }
+        }
+    }
+
+    public static IDisposable SubscribeWeak<TTarget, TState>(
+        TTarget target,
+        TState state,
+        Action<TTarget, TState> onLanguageChanged)
+        where TTarget : class
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(onLanguageChanged);
+
+        var entry = new WeakLanguageSubscription<TTarget, TState>(target, state, onLanguageChanged);
+        lock (WeakSync)
+        {
+            WeakSubscriptions.Add(entry);
+            if (++_weakAddsSincePrune >= WeakPruneStride)
+            {
+                PruneDeadWeakSubscriptionsLocked();
+            }
+        }
+
+        return entry;
+    }
+
+    internal static void PruneDeadWeakSubscriptions()
+    {
+        lock (WeakSync)
+        {
+            PruneDeadWeakSubscriptionsLocked();
+        }
+    }
+
+    private static void NotifyWeakLanguageSubscribers()
+    {
+        List<Action>? callbacks = null;
+        lock (WeakSync)
+        {
+            var writeIdx = 0;
+            for (var i = 0; i < WeakSubscriptions.Count; i++)
+            {
+                var entry = WeakSubscriptions[i];
+                if (entry.TryCaptureInvocation(out var invoke))
+                {
+                    WeakSubscriptions[writeIdx++] = entry;
+                    (callbacks ??= []).Add(invoke);
+                }
+            }
+
+            if (writeIdx < WeakSubscriptions.Count)
+            {
+                WeakSubscriptions.RemoveRange(writeIdx, WeakSubscriptions.Count - writeIdx);
+            }
+
+            _weakAddsSincePrune = 0;
+        }
+
+        if (callbacks is null)
+        {
+            return;
+        }
+
+        foreach (var invoke in callbacks)
+        {
+            invoke();
+        }
+    }
+
+    private static void PruneDeadWeakSubscriptionsLocked()
+    {
+        var writeIdx = 0;
+        for (var i = 0; i < WeakSubscriptions.Count; i++)
+        {
+            var entry = WeakSubscriptions[i];
+            if (entry.IsAlive)
+            {
+                WeakSubscriptions[writeIdx++] = entry;
+            }
+        }
+
+        if (writeIdx < WeakSubscriptions.Count)
+        {
+            WeakSubscriptions.RemoveRange(writeIdx, WeakSubscriptions.Count - writeIdx);
+        }
+
+        _weakAddsSincePrune = 0;
+    }
+
+    private abstract class WeakLanguageSubscription : IDisposable
+    {
+        public abstract bool IsAlive { get; }
+        public abstract bool TryCaptureInvocation(out Action invoke);
+        public abstract void Dispose();
+    }
+
+    private sealed class WeakLanguageSubscription<TTarget, TState>(
+        TTarget target,
+        TState state,
+        Action<TTarget, TState> callback) : WeakLanguageSubscription
+        where TTarget : class
+    {
+        private readonly WeakReference<TTarget> _targetRef = new(target);
+        private readonly TState _state = state;
+        private Action<TTarget, TState>? _callback = callback;
+
+        public override bool IsAlive =>
+            Volatile.Read(ref _callback) is not null && _targetRef.TryGetTarget(out _);
+
+        public override bool TryCaptureInvocation(out Action invoke)
+        {
+            var cb = Volatile.Read(ref _callback);
+            if (cb is not null && _targetRef.TryGetTarget(out var target))
+            {
+                var state = _state;
+                invoke = () => cb(target, state);
+                return true;
+            }
+
+            invoke = null!;
+            return false;
+        }
+
+        public override void Dispose()
+        {
+            if (Interlocked.Exchange(ref _callback, null) is null)
+            {
+                return;
+            }
+
+            lock (WeakSync)
+            {
+                WeakSubscriptions.Remove(this);
+            }
+        }
+    }
 }

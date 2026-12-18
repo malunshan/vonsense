@@ -2,4 +2,7 @@
   <PropertyGroup>
     <NeutralLanguage>en-US</NeutralLanguage>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="VonSense.Tests" />
+  </ItemGroup>
 </Project>

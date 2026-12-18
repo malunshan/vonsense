@@ -26,35 +26,18 @@ public sealed class TrExtension
         public IDisposable Subscribe(IObserver<string> observer)
         {
             observer.OnNext(AppLocalization.GetString(key));
-            EventHandler handler = (_, _) =>
+            return AppLocalization.SubscribeWeak(observer, key, static (obs, resourceKey) =>
             {
-                var value = AppLocalization.GetString(key);
+                var value = AppLocalization.GetString(resourceKey);
                 if (Dispatcher.UIThread.CheckAccess())
                 {
-                    observer.OnNext(value);
+                    obs.OnNext(value);
                 }
                 else
                 {
-                    Dispatcher.UIThread.Post(() => observer.OnNext(value));
+                    Dispatcher.UIThread.Post(() => obs.OnNext(value));
                 }
-            };
-
-            AppLocalization.LanguageChanged += handler;
-            return new Unsubscriber(handler);
-        }
-
-        private sealed class Unsubscriber(EventHandler handler) : IDisposable
-        {
-            private EventHandler? _handler = handler;
-
-            public void Dispose()
-            {
-                var h = Interlocked.Exchange(ref _handler, null);
-                if (h is not null)
-                {
-                    AppLocalization.LanguageChanged -= h;
-                }
-            }
+            });
         }
     }
 }
