@@ -24,12 +24,21 @@ public static class Program
     }
 
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        var builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
             .ConfigureFonts(fontManager => fontManager.AddFontCollection(new Services.JetBrainsMonoFontCollection()))
             .With(CreateFontManagerOptions())
             .LogToTrace();
+
+        if (Services.Win32GraphicsHelper.TryCreatePlatformOptions() is { } win32Options)
+        {
+            builder = builder.With(win32Options);
+        }
+
+        return builder;
+    }
 
     private static FontManagerOptions CreateFontManagerOptions()
     {

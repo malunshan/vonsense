@@ -6,6 +6,7 @@
     <AssemblyName>VonSense</AssemblyName>
     <ApplicationIcon>Assets/Icons/VonSense.ico</ApplicationIcon>
     <RootNamespace>VonSense.App</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\VonSense.Core\VonSense.Core.csproj" />
