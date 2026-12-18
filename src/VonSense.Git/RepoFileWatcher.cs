@@ -5,6 +5,7 @@ namespace VonSense.Git;
 /// </summary>
 public sealed class RepoFileWatcher : IDisposable
 {
+    private readonly object _timerLock = new();
     private FileSystemWatcher? _worktreeWatcher;
     private FileSystemWatcher? _gitMetaWatcher;
     private Timer? _debounceTimer;
@@ -48,8 +49,11 @@ public sealed class RepoFileWatcher : IDisposable
 
     public void Stop()
     {
-        _debounceTimer?.Dispose();
-        _debounceTimer = null;
+        lock (_timerLock)
+        {
+            _debounceTimer?.Dispose();
+            _debounceTimer = null;
+        }
 
         if (_worktreeWatcher is not null)
         {
@@ -92,19 +96,28 @@ public sealed class RepoFileWatcher : IDisposable
 
     private void ScheduleNotify()
     {
-        if (_disposed)
+        lock (_timerLock)
         {
-            return;
-        }
-
-        _debounceTimer?.Dispose();
-        _debounceTimer = new Timer(_ =>
-        {
-            if (!_disposed)
+            if (_disposed)
             {
-                RepositoryChanged?.Invoke(this, EventArgs.Empty);
+                return;
             }
-        }, null, 300, Timeout.Infinite);
+
+            if (_debounceTimer is null)
+            {
+                _debounceTimer = new Timer(_ =>
+                {
+                    if (!_disposed)
+                    {
+                        RepositoryChanged?.Invoke(this, EventArgs.Empty);
+                    }
+                }, null, 300, Timeout.Infinite);
+            }
+            else
+            {
+                _debounceTimer.Change(300, Timeout.Infinite);
+            }
+        }
     }
 
     public void Dispose()
