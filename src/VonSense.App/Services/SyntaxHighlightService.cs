@@ -33,14 +33,11 @@ public sealed class SyntaxHighlightService
     private readonly ConditionalWeakTable<TextMate.Installation, EditorHighlightState> _appliedEditorStates = new();
     private readonly object _sync = new();
     private ThemeName _themeName = ThemeName.DarkPlus;
-    private RegistryOptions _registryOptions;
-    private Registry _registry;
+    private RegistryOptions? _registryOptions;
+    private Registry? _registry;
 
-    public SyntaxHighlightService()
-    {
-        _registryOptions = new CodeRegistryOptions(_themeName);
-        _registry = new Registry(_registryOptions);
-    }
+    // 在 _sync 内按需创建，关闭最后一个仓库时仅释放引用。
+    private RegistryOptions Options => _registryOptions ??= new CodeRegistryOptions(_themeName);
 
     public void SyncTheme(ThemeVariant? variant)
     {
@@ -53,8 +50,8 @@ public sealed class SyntaxHighlightService
             }
 
             _themeName = target;
-            _registryOptions = new CodeRegistryOptions(_themeName);
-            _registry = new Registry(_registryOptions);
+            _registryOptions = null;
+            _registry = null;
         }
     }
 
@@ -62,8 +59,8 @@ public sealed class SyntaxHighlightService
     {
         lock (_sync)
         {
-            _registryOptions = new CodeRegistryOptions(_themeName);
-            _registry = new Registry(_registryOptions);
+            _registryOptions = null;
+            _registry = null;
             _brushCache.Clear();
             _brushCache.TrimExcess();
         }
@@ -77,7 +74,7 @@ public sealed class SyntaxHighlightService
         ThemeName currentTheme;
         lock (_sync)
         {
-            options = _registryOptions;
+            options = Options;
             currentTheme = _themeName;
         }
 
@@ -96,6 +93,20 @@ public sealed class SyntaxHighlightService
         return installation;
     }
 
+    public static void UninstallFromEditor(TextEditor editor, ref TextMate.Installation? installation)
+    {
+        if (installation is null) return;
+        installation.Dispose();
+        installation = null;
+
+        // AvaloniaEdit.TextMate 11.3 的 Dispose 后，着色器仍可能通过 TextView 持有语法和正则表。
+        var transformers = editor.TextArea.TextView.LineTransformers;
+        for (var i = transformers.Count - 1; i >= 0; i--)
+        {
+            if (transformers[i] is TextMateColoringTransformer) transformers.RemoveAt(i);
+        }
+    }
+
     public void UpdateEditorLanguage(TextMate.Installation? installation, string? filePath)
     {
         if (installation is null)
@@ -108,7 +119,7 @@ public sealed class SyntaxHighlightService
         ThemeName currentTheme;
         lock (_sync)
         {
-            options = _registryOptions;
+            options = Options;
             currentTheme = _themeName;
         }
 
@@ -148,12 +159,11 @@ public sealed class SyntaxHighlightService
         Theme theme;
         lock (_sync)
         {
-            var scope = ResolveScopeName(_registryOptions, filePath);
-            if (!string.IsNullOrEmpty(scope))
-            {
-                grammar = _registry.LoadGrammar(scope);
-            }
+            var scope = ResolveScopeName(Options, filePath);
+            if (string.IsNullOrEmpty(scope)) return [];
 
+            _registry ??= new Registry(Options);
+            grammar = _registry.LoadGrammar(scope);
             theme = _registry.GetTheme();
         }
 

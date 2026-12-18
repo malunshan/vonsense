@@ -2,6 +2,8 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using AvaloniaEdit;
+using AvaloniaEdit.TextMate;
 using Microsoft.Data.Sqlite;
 using VonSense.App.Controls;
 using VonSense.App.Services;
@@ -178,7 +180,13 @@ internal static class Program
                         throw new InvalidDataException("Missing C# syntax");
                     previous = changed.Right.CodePayload!.Syntax;
                 }
-                await vm.OpenFileAsync(Target, files.Single(f => f.Path == "Sample00.cs"), CodeViewMode.Diff);
+                var sample = files.Single(f => f.Path == "Sample00.cs");
+                await vm.OpenFileAsync(Target, sample, CodeViewMode.Source);
+                await vm.OpenFileAsync(Target, sample, CodeViewMode.Blame);
+                var source = window.FindControl<SourceViewerControl>("SourceViewer")!.FindControl<TextEditor>("Editor")!;
+                var blame = window.FindControl<BlameViewerControl>("BlameViewer")!.FindControl<TextEditor>("Editor")!;
+                CheckHighlighting(source, blame, 1);
+                await vm.OpenFileAsync(Target, sample, CodeViewMode.Diff);
                 LineSyntax CurrentSyntax() => list.Items.OfType<DiffSplitLineRow>()
                     .Single(row => row.Right.LineNumber == 101).Right.CodePayload!.Syntax;
                 var beforeRefresh = CurrentSyntax();
@@ -194,6 +202,7 @@ internal static class Program
                 await SnapshotAsync($"switch {pass}");
                 var fullCollections = GC.CollectionCount(GC.MaxGeneration);
                 await vm.CloseAllRepoTabsAsync();
+                CheckHighlighting(source, blame, 0);
                 if (beforeClose.Spans is not null) throw new InvalidDataException("Retained syntax after close");
                 if (vm.HasRepo || vm.HasActiveTab || list.ItemCount > 0) throw new InvalidDataException(vm.StatusMessage);
                 await SnapshotAsync($"close {pass}");
@@ -212,6 +221,15 @@ internal static class Program
         finally
         {
             window.Close();
+        }
+    }
+
+    private static void CheckHighlighting(TextEditor source, TextEditor blame, int expected)
+    {
+        foreach (var editor in new[] { source, blame })
+        {
+            if (editor.TextArea.TextView.LineTransformers.OfType<TextMateColoringTransformer>().Count() != expected)
+                throw new InvalidDataException($"Expected {expected} TextMate transformer(s) per editor");
         }
     }
 

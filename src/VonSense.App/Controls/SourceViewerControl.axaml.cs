@@ -549,7 +549,6 @@ public partial class SourceViewerControl : UserControl
     public void DisposeResources()
     {
         Clear();
-        _textMateInstallation?.Dispose();
-        _textMateInstallation = null;
+        SyntaxHighlightService.UninstallFromEditor(Editor, ref _textMateInstallation);
     }
 }

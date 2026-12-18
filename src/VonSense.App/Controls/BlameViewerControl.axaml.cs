@@ -475,7 +475,6 @@ public partial class BlameViewerControl : UserControl
     public void DisposeResources()
     {
         Clear();
-        _textMateInstallation?.Dispose();
-        _textMateInstallation = null;
+        SyntaxHighlightService.UninstallFromEditor(Editor, ref _textMateInstallation);
     }
 }
