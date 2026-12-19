@@ -1,24 +1,29 @@
 namespace VonSense.Core.Helpers;
 
-/// <summary>由同一 UI 线程调用，替换操作时取消旧请求，等待操作退出后再释放令牌源。</summary>
+/// <summary>替换操作时取消旧请求，等待操作退出后再释放令牌源。</summary>
 public sealed class LatestOperation
 {
+    private readonly object _sync = new();
     private CancellationTokenSource? _current;
 
-    public void Cancel()
+    public void Cancel() => Replace(null);
+
+    private void Replace(CancellationTokenSource? next)
     {
-        var previous = _current;
-        _current = null;
-        previous?.Cancel();
+        lock (_sync)
+        {
+            var previous = _current;
+            _current = next;
+            previous?.Cancel();
+        }
     }
 
     public async Task RunAsync(Func<CancellationToken, Task> operation)
     {
-        Cancel();
-        using var source = new CancellationTokenSource();
-        _current = source;
+        var source = new CancellationTokenSource();
         try
         {
+            Replace(source);
             await operation(source.Token);
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested)
@@ -27,7 +32,11 @@ public sealed class LatestOperation
         }
         finally
         {
-            if (_current == source) _current = null;
+            lock (_sync)
+            {
+                if (_current == source) _current = null;
+                source.Dispose();
+            }
         }
     }
 }

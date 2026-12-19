@@ -6,6 +6,7 @@ using Xunit;
 
 namespace VonSense.Tests;
 
+[Collection("Localization")]
 public sealed class GitM3IntegrationTests : IDisposable
 {
     private readonly string _tempRoot;

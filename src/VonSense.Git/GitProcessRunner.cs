@@ -93,7 +93,7 @@ public sealed class GitProcessRunner
         // 两条管道必须同时排空，包括写入较长 stdin 的情况。
         using var output = process.StandardOutput;
         using var errorReader = process.StandardError;
-        var errorTask = errorReader.ReadToEndAsync();
+        var errorTask = errorReader.ReadToEndAsync(ct);
         Task<string>? outputTask = null;
         try
         {

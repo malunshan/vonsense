@@ -103,7 +103,7 @@ internal static class Win32GraphicsHelper
         }
     }
 
-    private static unsafe bool TryQueryAdapterTypeFlags(long adapterLuid, out uint flags)
+    private static unsafe bool TryQueryAdapterTypeFlags(Luid adapterLuid, out uint flags)
     {
         flags = 0;
         var open = new D3dkmtOpenAdapterFromLuid { AdapterLuid = adapterLuid };
@@ -151,6 +151,13 @@ internal static class Win32GraphicsHelper
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private unsafe struct DxgiAdapterDesc1
     {
         public fixed char Description[128];
@@ -161,14 +168,14 @@ internal static class Win32GraphicsHelper
         public nuint DedicatedVideoMemory;
         public nuint DedicatedSystemMemory;
         public nuint SharedSystemMemory;
-        public long AdapterLuid;
+        public Luid AdapterLuid;
         public uint Flags;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct D3dkmtOpenAdapterFromLuid
     {
-        public long AdapterLuid;
+        public Luid AdapterLuid;
         public uint AdapterHandle;
     }
 
@@ -187,15 +194,19 @@ internal static class Win32GraphicsHelper
         public uint PrivateDriverDataSize;
     }
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("dxgi.dll")]
     private static extern unsafe int CreateDXGIFactory1(Guid* riid, nint* ppFactory);
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("gdi32.dll")]
     private static extern unsafe int D3DKMTOpenAdapterFromLuid(D3dkmtOpenAdapterFromLuid* pData);
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("gdi32.dll")]
     private static extern unsafe int D3DKMTCloseAdapter(D3dkmtCloseAdapter* pData);
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("gdi32.dll")]
     private static extern unsafe int D3DKMTQueryAdapterInfo(D3dkmtQueryAdapterInfo* pData);
 }

@@ -10,64 +10,95 @@ public sealed class RepoFileWatcher : IDisposable
     private FileSystemWatcher? _gitMetaWatcher;
     private Timer? _debounceTimer;
     private bool _disposed;
+    private bool _isWatching;
+    private int _watchVersion;
 
     public event EventHandler? RepositoryChanged;
 
     public void Watch(string? repoPath)
     {
-        Stop();
-        if (string.IsNullOrWhiteSpace(repoPath) || !Directory.Exists(repoPath))
+        var version = StopCore();
+        lock (_timerLock)
         {
-            return;
+            if (_disposed || version != _watchVersion) return;
         }
+        if (string.IsNullOrWhiteSpace(repoPath) || !Directory.Exists(repoPath)) return;
 
-        _worktreeWatcher = new FileSystemWatcher(repoPath)
+        FileSystemWatcher? worktree = new FileSystemWatcher(repoPath)
         {
             IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
-            EnableRaisingEvents = true
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
         };
-        _worktreeWatcher.Changed += OnWorktreeChanged;
-        _worktreeWatcher.Created += OnWorktreeChanged;
-        _worktreeWatcher.Deleted += OnWorktreeChanged;
-        _worktreeWatcher.Renamed += OnWorktreeChanged;
-
-        var gitDir = Path.Combine(repoPath, ".git");
-        if (Directory.Exists(gitDir))
+        FileSystemWatcher? metadata = null;
+        try
         {
-            _gitMetaWatcher = new FileSystemWatcher(gitDir)
+            worktree.Changed += OnWorktreeChanged;
+            worktree.Created += OnWorktreeChanged;
+            worktree.Deleted += OnWorktreeChanged;
+            worktree.Renamed += OnWorktreeChanged;
+
+            var gitDir = Path.Combine(repoPath, ".git");
+            if (Directory.Exists(gitDir))
             {
-                IncludeSubdirectories = false,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
-                EnableRaisingEvents = true
-            };
-            _gitMetaWatcher.Changed += OnGitMetaChanged;
-            _gitMetaWatcher.Created += OnGitMetaChanged;
-            _gitMetaWatcher.Renamed += OnGitMetaChanged;
+                metadata = new FileSystemWatcher(gitDir)
+                {
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite
+                };
+                metadata.Changed += OnGitMetaChanged;
+                metadata.Created += OnGitMetaChanged;
+                metadata.Renamed += OnGitMetaChanged;
+            }
+
+            lock (_timerLock)
+            {
+                if (!_disposed && version == _watchVersion)
+                {
+                    worktree.EnableRaisingEvents = true;
+                    if (metadata is not null) metadata.EnableRaisingEvents = true;
+                    _worktreeWatcher = worktree;
+                    _gitMetaWatcher = metadata;
+                    _isWatching = true;
+                    worktree = metadata = null; // 所有权已移交给 StopCore。
+                }
+            }
+        }
+        finally
+        {
+            worktree?.Dispose();
+            metadata?.Dispose();
         }
     }
 
-    public void Stop()
+    public void Stop() => StopCore();
+
+    private int StopCore()
     {
+        FileSystemWatcher? worktree, metadata;
+        int version;
         lock (_timerLock)
         {
+            _isWatching = false;
+            version = ++_watchVersion;
             _debounceTimer?.Dispose();
             _debounceTimer = null;
+            worktree = _worktreeWatcher;
+            metadata = _gitMetaWatcher;
+            _worktreeWatcher = _gitMetaWatcher = null;
         }
 
-        if (_worktreeWatcher is not null)
+        if (worktree is not null)
         {
-            _worktreeWatcher.EnableRaisingEvents = false;
-            _worktreeWatcher.Dispose();
-            _worktreeWatcher = null;
+            worktree.EnableRaisingEvents = false;
+            worktree.Dispose();
         }
 
-        if (_gitMetaWatcher is not null)
+        if (metadata is not null)
         {
-            _gitMetaWatcher.EnableRaisingEvents = false;
-            _gitMetaWatcher.Dispose();
-            _gitMetaWatcher = null;
+            metadata.EnableRaisingEvents = false;
+            metadata.Dispose();
         }
+
+        return version;
     }
 
     private void OnWorktreeChanged(object sender, FileSystemEventArgs e)
@@ -80,7 +111,7 @@ public sealed class RepoFileWatcher : IDisposable
             return;
         }
 
-        ScheduleNotify();
+        ScheduleNotify(sender);
     }
 
     private void OnGitMetaChanged(object sender, FileSystemEventArgs e)
@@ -90,27 +121,31 @@ public sealed class RepoFileWatcher : IDisposable
             string.Equals(name, "HEAD", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(name, "MERGE_HEAD", StringComparison.OrdinalIgnoreCase))
         {
-            ScheduleNotify();
+            ScheduleNotify(sender);
         }
     }
 
-    private void ScheduleNotify()
+    private void ScheduleNotify(object sender)
     {
         lock (_timerLock)
         {
-            if (_disposed)
+            if (_disposed || !_isWatching ||
+                (sender != _worktreeWatcher && sender != _gitMetaWatcher))
             {
                 return;
             }
 
             if (_debounceTimer is null)
             {
+                var version = _watchVersion;
                 _debounceTimer = new Timer(_ =>
                 {
-                    if (!_disposed)
+                    lock (_timerLock)
                     {
-                        RepositoryChanged?.Invoke(this, EventArgs.Empty);
+                        if (_disposed || !_isWatching || version != _watchVersion) return;
                     }
+
+                    RepositoryChanged?.Invoke(this, EventArgs.Empty);
                 }, null, 300, Timeout.Infinite);
             }
             else
@@ -122,12 +157,12 @@ public sealed class RepoFileWatcher : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_timerLock)
         {
-            return;
+            if (_disposed) return;
+            _disposed = true;
         }
 
-        _disposed = true;
         Stop();
     }
 }

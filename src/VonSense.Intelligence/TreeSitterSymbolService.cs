@@ -154,7 +154,7 @@ public sealed class TreeSitterSymbolService : ISymbolService
         var normalized = Path.GetFullPath(repoPath);
         var working = MakeCacheKey(normalized, "WORKING");
         var head = MakeCacheKey(normalized, "HEAD");
-        Invalidate(key => key.Equals(working, PathComparison) || key.Equals(head, PathComparison), workingTreeChanged: true);
+        Invalidate(key => key == working || key == head, workingTreeChanged: true);
     }
 
     private async Task<RepoSymbolIndex> GetOrBuildIndexAsync(
@@ -347,7 +347,12 @@ public sealed class TreeSitterSymbolService : ISymbolService
         return 3;
     }
 
-    private static string MakeCacheKey(string repoPath, string revKey) => $"{repoPath}|{revKey}";
+    private static string MakeCacheKey(string repoPath, string revKey)
+    {
+        // Git 引用区分大小写，只有 Windows 仓库路径需要归一化。
+        if (PathComparison == StringComparison.OrdinalIgnoreCase) repoPath = repoPath.ToUpperInvariant();
+        return $"{repoPath}|{revKey}";
+    }
 
     internal int CachedIndexCount { get { lock (_cacheSync) return _cache.Count; } }
 
@@ -384,6 +389,8 @@ public sealed class TreeSitterSymbolService : ISymbolService
         Invalidate(key => key.StartsWith(prefix, PathComparison));
     }
 
+    internal void ReleaseAll() => Invalidate(static _ => true);
+
     private void Invalidate(Func<string, bool> matches, bool workingTreeChanged = false)
     {
         List<KeyValuePair<string, RefCountedLock>> retired;
@@ -414,6 +421,11 @@ public sealed class TreeSitterSymbolService : ISymbolService
             try
             {
                 entry.Lifetime.Cancel();
+            }
+            catch (AggregateException ex)
+            {
+                // 取消回调可能抛错，仍需归还本次引用并继续取消其余构建。
+                System.Diagnostics.Debug.WriteLine(ex);
             }
             finally
             {

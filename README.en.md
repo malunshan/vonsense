@@ -101,8 +101,8 @@ To check dependencies on the target machine, run the published executable with `
 #### Publish a release with GitHub Actions
 
 1. Push the version tag to GitHub. Under **Actions → Native AOT → Run workflow**, select the [workflow](.github/workflows/native-aot.yml) from `main`.
-2. Enter an existing tag such as `v0.0.1` in the `tag` field and click **Run workflow**. All six targets build the commit that the tag points to, so you can use the latest workflow with older tags.
-3. Once all six builds pass the native dependency checks and packaging succeeds, the workflow generates release notes, creates a GitHub Release for the tag, and uploads six archives. Windows and macOS builds use ZIP archives, and Linux builds use tar.gz archives.
+2. Enter an existing tag such as `v0.0.1` in the `tag` field and click **Run workflow**. The workflow checks the tag format. After removing the optional `v` prefix, the version must exactly match `<Version>` in `Directory.Build.props` at the tagged commit.
+3. Once all six builds pass the native dependency checks and packaging succeeds, the workflow generates release notes, creates a GitHub Release for the tag, and uploads six archives. Windows and macOS builds use ZIP archives, and Linux builds use tar.gz archives. The workflow automatically marks versions with an `alpha`, `beta`, or `rc` suffix (such as `v1.0.0-rc.1`) as pre-releases.
 
 The workflow stops before publishing if the tag moves or disappears during the build, any target fails, or an artifact is missing. Rerunning the workflow leaves an existing published release for the same tag intact. If an upload stops partway through, check **Releases** for an unfinished draft before retrying.
 
@@ -158,6 +158,8 @@ Open **⚙ Settings / Shortcuts** in the upper-right corner to search for a comm
 | `F5` | Refresh the current repository | Window & Git |
 | `Primary+,` | Open Settings and Shortcuts | Window & Git |
 | `Primary+W` | Close the current code tab | Window & Git |
+| `Primary+Alt+W` | Close other code tabs | Window & Git |
+| `Primary+Alt+Shift+W` | Close all code tabs | Window & Git |
 
 ---
 
@@ -171,5 +173,6 @@ Open **⚙ Settings / Shortcuts** in the upper-right corner to search for a comm
 | **VonSense.Intelligence** | `src/VonSense.Intelligence/` | Tree-sitter symbol indexing across languages, an LSP JSON-RPC client over stdio, and a hybrid symbol service |
 | **VonSense.App** | `src/VonSense.App/` | Native Avalonia 11.3 desktop UI, custom source, diff, and blame controls, and theme styles |
 | **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit tests and integration tests with Git, SQLite, and LSP communication over pipes |
+| **VonSense.MemoryProbe** | `tools/VonSense.MemoryProbe/` | Measures allocations during Git operations and memory use when switching repositories in the desktop app |
 
 > For architecture constraints, build notes, and development conventions for contributors and AI agents, see [AGENTS.md](AGENTS.md) (in Chinese).

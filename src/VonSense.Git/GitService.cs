@@ -153,6 +153,12 @@ public sealed class GitService : IGitService
             return await ReadUntrackedPreviewAsync(repoPath, target, file, sourceSide, ct).ConfigureAwait(false);
         }
 
+        // 补丁、折叠行和源码必须读取同一组快照，即使调用方传入通用工作区目标。
+        if (target is WorkingTreeTarget { StagedOnly: false } && file.IsStaged)
+        {
+            target = new WorkingTreeTarget(StagedOnly: true);
+        }
+
         var diff = await GetFileDiffAsync(repoPath, target, file, ignoreWhitespace, ct).ConfigureAwait(false);
         var oldPath = file.OldPath ?? file.Path;
         // Git 只报告整份差异是否为二进制。源码视图单独探测请求侧，另一侧可能是文本。

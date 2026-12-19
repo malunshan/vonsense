@@ -4,6 +4,7 @@ using Xunit;
 
 namespace VonSense.Tests;
 
+[Collection("Localization")]
 public sealed class GitIntegrationTests : IDisposable
 {
     private readonly string _repoDir;
@@ -245,6 +246,32 @@ public sealed class GitIntegrationTests : IDisposable
         var deleted = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file);
         Assert.Empty(deleted.NewLines);
         Assert.Same(deleted.Diff.Hunks[0].Lines[1].Text, deleted.OldLines[1]);
+    }
+
+    [Fact]
+    public async Task Preview_StagedEntryUsesHeadAndIndexEvenWithUnstagedEdits()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        var path = Path.Combine(_repoDir, "sample.txt");
+        await File.WriteAllTextAsync(path, "head\n");
+        (await _runner.RunAsync(_repoDir, ["add", "--", "sample.txt"])).EnsureSuccess();
+        (await _runner.RunAsync(_repoDir, ["-c", "user.name=Tester", "-c", "user.email=test@local",
+            "commit", "-m", "initial"])).EnsureSuccess();
+        await File.WriteAllTextAsync(path, "index\n");
+        (await _runner.RunAsync(_repoDir, ["add", "--", "sample.txt"])).EnsureSuccess();
+        await File.WriteAllTextAsync(path, "worktree\n");
+
+        var status = await _git.GetWorkingTreeStatusAsync(_repoDir);
+        var staged = Assert.Single(status.Staged);
+        Assert.Equal(staged.Path, Assert.Single(status.Unstaged).Path);
+        var target = new WorkingTreeTarget(StagedOnly: false);
+        var preview = await _git.GetFilePreviewAsync(_repoDir, target, staged);
+        Assert.Equal(["head", ""], preview.OldLines);
+        Assert.Equal(["index", ""], preview.NewLines);
+        var left = await _git.GetFilePreviewAsync(_repoDir, target, staged, sourceSide: DiffSide.Left);
+        var right = await _git.GetFilePreviewAsync(_repoDir, target, staged, sourceSide: DiffSide.Right);
+        Assert.Equal("head\n", left.SourceContent);
+        Assert.Equal("index\n", right.SourceContent);
     }
 
     public void Dispose()

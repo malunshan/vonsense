@@ -26,11 +26,11 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
 
         public void Close()
         {
-            Lifetime.Cancel();
-            Lifetime.Dispose();
+            TryCleanup(Lifetime.Cancel);
+            TryCleanup(Lifetime.Dispose);
             foreach (var client in Clients.Values)
             {
-                client.Dispose();
+                TryCleanup(client.Dispose);
             }
         }
     }
@@ -87,17 +87,14 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
                 symbolName, server, query.Token).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
-            Task<IReadOnlyList<SymbolLocation>> fallback;
             lock (_sync)
             {
-                // 只有同一仓库会话能发起回退。索引登记后，ReleaseRepository 可使其失效。
                 if (_sessions.GetValueOrDefault(normalizedRepo) != session) return [];
                 if (hits.Count > 0) return hits;
-                fallback = _treeSitter.FindDefinitionsAsync(normalizedRepo, target, filePath, lineNumber,
-                    column, symbolName, query.Token);
             }
 
-            var matches = await fallback.ConfigureAwait(false);
+            var matches = await _treeSitter.FindDefinitionsAsync(normalizedRepo, target, filePath, lineNumber,
+                column, symbolName, query.Token).ConfigureAwait(false);
             query.Token.ThrowIfCancellationRequested();
             return matches;
         }
@@ -195,10 +192,11 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
                     session.Clients.GetValueOrDefault(serverCfg) is { IsClosed: true })
                 {
                     session.Clients.Remove(serverCfg, out broken);
+                    RefreshActiveLspName();
                 }
             }
 
-            broken?.Dispose();
+            if (broken is not null) TryCleanup(broken.Dispose);
         }
 
         return [];
@@ -221,10 +219,11 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
                 {
                     if (!existing.IsClosed) return existing;
                     session.Clients.Remove(cfg);
+                    RefreshActiveLspName();
                 }
             }
 
-            existing?.Dispose();
+            if (existing is not null) TryCleanup(existing.Dispose);
             var started = await _startClient(cfg.Command, cfg.Arguments, repoPath, ct).ConfigureAwait(false);
             lock (_sync)
             {
@@ -258,11 +257,21 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
 
         foreach (var session in sessions)
         {
-            session.Close();
+            TryCleanup(session.Close);
         }
     }
 
-    public void Dispose() => DisposeAllClients();
+    public void Dispose()
+    {
+        try
+        {
+            DisposeAllClients();
+        }
+        finally
+        {
+            _treeSitter.ReleaseAll();
+        }
+    }
 
     internal int CachedTreeSitterIndexCount => _treeSitter.CachedIndexCount;
     internal int ActiveLspClientCount
@@ -287,13 +296,47 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
         lock (_sync)
         {
             _sessions.Remove(Path.GetFullPath(repoPath), out session);
+            RefreshActiveLspName();
+        }
+
+        try
+        {
+            session?.Close();
+        }
+        finally
+        {
             _treeSitter.ReleaseRepository(repoPath);
-            if (_sessions.Values.All(s => s.Clients.Count == 0))
+        }
+    }
+
+    // 调用方持有 _sync。保留仍在使用的引擎，否则选取其他存活客户端。
+    private void RefreshActiveLspName()
+    {
+        string? remaining = null;
+        foreach (var session in _sessions.Values)
+        {
+            foreach (var (config, client) in session.Clients)
             {
-                _activeLspName = null;
+                if (client.IsClosed) continue;
+                var name = Path.GetFileNameWithoutExtension(config.Command);
+                if (name == _activeLspName) return;
+                remaining ??= name;
             }
         }
 
-        session?.Close();
+        _activeLspName = remaining;
+    }
+
+    private static void TryCleanup(Action cleanup)
+    {
+        try
+        {
+            cleanup();
+        }
+        catch (Exception ex)
+        {
+            // 单个取消回调或服务器的清理失败不应影响其余资源。
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
     }
 }

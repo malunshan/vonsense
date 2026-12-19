@@ -393,12 +393,51 @@ public sealed class TreeSitterSymbolTests : IDisposable
         Assert.Equal(0, tiny.CachedIndexCount);
     }
 
+    [Fact]
+    public async Task CacheKeys_FoldOnlyWindowsPathsAndPreserveRevisionCase()
+    {
+        var git = DispatchProxy.Create<IGitService, DelayedFileList>();
+        ((DelayedFileList)git).FirstCall.SetResult([]);
+        var service = new TreeSitterSymbolService(git);
+        var upper = _repoDir.ToUpperInvariant();
+        await service.EnsureIndexedAsync(_repoDir, new SingleCommitTarget("head"));
+        await service.EnsureIndexedAsync(upper, new SingleCommitTarget("head"));
+        await service.EnsureIndexedAsync(_repoDir, new SingleCommitTarget("HEAD"));
+        var distinctPaths = OperatingSystem.IsWindows() ? 1 : 2;
+        Assert.Equal(distinctPaths + 1, service.CachedIndexCount);
+        service.InvalidateWorkingTree(_repoDir);
+        Assert.Equal(distinctPaths, service.CachedIndexCount);
+        service.ReleaseRepository(upper);
+        Assert.Equal(distinctPaths - 1, service.CachedIndexCount);
+    }
+
+    [Fact]
+    public async Task ReleaseAll_CancelsOtherBuildsWhenOneCallbackThrows()
+    {
+        var git = DispatchProxy.Create<IGitService, DelayedFileList>();
+        var pending = (DelayedFileList)git;
+        pending.DelayAll = true;
+        var service = new TreeSitterSymbolService(git);
+        var first = service.EnsureIndexedAsync(_repoDir, new WorkingTreeTarget());
+        using var registration = pending.Token.Register(() => throw new InvalidOperationException());
+        var second = service.EnsureIndexedAsync(_repoDir, new SingleCommitTarget("rev"));
+        var secondToken = pending.Token;
+
+        service.ReleaseAll();
+        Assert.True(secondToken.IsCancellationRequested);
+        pending.FirstCall.SetResult([]);
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, service.ActiveBuildLockCount);
+        Assert.Equal(0, service.CachedIndexCount);
+    }
+
     public class DelayedFileList : DispatchProxy
     {
         public TaskCompletionSource<IReadOnlyList<string>> FirstCall { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _calls;
         public int Calls => _calls;
+        public bool DelayAll { get; set; }
         public IReadOnlyList<string> NextFiles { get; set; } = [];
         public CancellationToken Token { get; private set; }
 
@@ -406,7 +445,7 @@ public sealed class TreeSitterSymbolTests : IDisposable
         {
             Assert.Equal(nameof(IGitService.ListRepositoryFilesAsync), method?.Name);
             Token = (CancellationToken)args![2]!;
-            return Interlocked.Increment(ref _calls) == 1
+            return Interlocked.Increment(ref _calls) == 1 || DelayAll
                 ? FirstCall.Task
                 : Task.FromResult(NextFiles);
         }

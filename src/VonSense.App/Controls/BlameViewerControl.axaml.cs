@@ -65,10 +65,10 @@ public partial class BlameViewerControl : UserControl
 
     public void LoadBlame(BlameDocument document, int? jumpToLine = null)
     {
-        _currentFilePath = document.FilePath;
         _linesByNumber.Clear();
         if (document.Lines.Count == 0)
         {
+            _currentFilePath = null;
             EmptyOverlay.IsVisible = true;
             Editor.Text = string.Empty;
             Editor.Document.UndoStack.ClearAll();
@@ -76,6 +76,7 @@ public partial class BlameViewerControl : UserControl
             return;
         }
 
+        _currentFilePath = document.FilePath;
         foreach (var line in document.Lines)
         {
             _linesByNumber[line.LineNumber] = line;

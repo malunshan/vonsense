@@ -222,6 +222,7 @@ public sealed class LspClientTests : IDisposable
 
         var query = hybrid.FindDefinitionsAsync(_tempRoot, new WorkingTreeTarget(false), "app.py", 1, 1, "foo");
         Assert.True(startupToken.CanBeCanceled);
+        using var registration = startupToken.Register(() => throw new InvalidOperationException("cancel failed"));
         hybrid.ReleaseRepository(_tempRoot);
         Assert.True(startupToken.IsCancellationRequested);
 
@@ -270,6 +271,39 @@ public sealed class LspClientTests : IDisposable
         var hits = await hybrid.FindDefinitionsAsync(_tempRoot, target, "app.py", 2, 1, "foo");
         Assert.Single(hits);
         Assert.Equal(1, hybrid.CachedTreeSitterIndexCount);
+    }
+
+    [Fact]
+    public async Task ReleaseAndDispose_KeepLiveEngineAndCleanUpAfterClientFailure()
+    {
+        var other = Directory.CreateDirectory(Path.Combine(_tempRoot, "other")).FullName;
+        RunGit(_tempRoot, "init");
+        RunGit(other, "init");
+        await using var python = new LspJsonRpcClient(Stream.Null, new Pipe().Reader.AsStream());
+        await using var cpp = new LspJsonRpcClient(Stream.Null, new Pipe().Reader.AsStream(),
+            () => throw new InvalidOperationException("client shutdown failed"));
+        await using var csharp = new LspJsonRpcClient(Stream.Null, new Pipe().Reader.AsStream());
+        var clients = new Queue<LspJsonRpcClient>([python, cpp, csharp]);
+        using var hybrid = new HybridSymbolService(new GitService(), (_, _, _, _) => Task.FromResult(clients.Dequeue()));
+        hybrid.ConfigureLsp(LspSettings.Default with { Enabled = true });
+        var target = new WorkingTreeTarget();
+        // 缺失文件跳过协议请求，直接回退并填充两个仓库的索引。
+        await hybrid.FindDefinitionsAsync(_tempRoot, target, "a.py", 1, 1, "foo");
+        await hybrid.FindDefinitionsAsync(other, target, "a.cpp", 1, 1, "foo");
+        await hybrid.FindDefinitionsAsync(other, target, "a.cs", 1, 1, "foo");
+        Assert.Contains("csharp-ls", hybrid.ActiveEngineLabel);
+        Assert.Equal(2, hybrid.CachedTreeSitterIndexCount);
+
+        hybrid.ReleaseRepository(other);
+        Assert.True(cpp.IsClosed);
+        Assert.True(csharp.IsClosed);
+        Assert.Contains("pyright-langserver", hybrid.ActiveEngineLabel);
+        Assert.Equal(1, hybrid.CachedTreeSitterIndexCount);
+
+        hybrid.Dispose();
+        Assert.True(python.IsClosed);
+        Assert.Equal(0, hybrid.ActiveLspClientCount);
+        Assert.Equal(0, hybrid.CachedTreeSitterIndexCount);
     }
 
     private static async Task WriteFramedMessageAsync(Stream stream, string json)

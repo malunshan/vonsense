@@ -96,8 +96,8 @@ dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-
 #### 通过 GitHub Actions 发布版本
 
 1. 将版本标签推送到 GitHub。在 **Actions → Native AOT → Run workflow** 中选择使用 `main` 上的[工作流](.github/workflows/native-aot.yml)。
-2. 在 `tag` 字段填写已有标签名（如 `v0.0.1`），点击 **Run workflow**。六个平台均构建该标签指向的提交，旧标签也可使用新版工作流。
-3. 六个平台全部通过原生依赖自检并打包后，工作流会自动生成发布说明、创建对应标签的 GitHub Release 并上传 Windows 和 macOS 的 ZIP、Linux 的 tar.gz，共六个附件。
+2. 在 `tag` 字段填写已有标签名（如 `v0.0.1`），点击 **Run workflow**。工作流会检查标签格式，去掉可选的前缀 `v` 后，版本号必须与标签所指提交中 `Directory.Build.props` 的 `<Version>` 完全一致。
+3. 六个平台全部通过原生依赖自检并打包后，工作流会自动生成发布说明、创建对应标签的 GitHub Release 并上传 Windows 和 macOS 的 ZIP、Linux 的 tar.gz，共六个附件。带有 `alpha`、`beta` 或 `rc` 后缀的版本（如 `v1.0.0-rc.1`）会自动标记为预发布。
 
 构建期间标签被移动或删除、任一平台失败或缺少产物时，工作流会停止发布。重复运行不会覆盖已发布的同版本 Release。若上传中断，请先检查 **Releases** 中是否有未完成的草稿。
 
@@ -153,6 +153,8 @@ dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop
 | `F5` | 刷新当前仓库状态 | 窗口与 Git |
 | `Primary+,` | 打开设置与快捷键窗口 | 窗口与 Git |
 | `Primary+W` | 关闭当前代码标签页 | 窗口与 Git |
+| `Primary+Alt+W` | 关闭其他代码标签页 | 窗口与 Git |
+| `Primary+Alt+Shift+W` | 关闭全部代码标签页 | 窗口与 Git |
 
 ---
 
@@ -166,5 +168,6 @@ dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop
 | **VonSense.Intelligence** | `src/VonSense.Intelligence/` | Tree-sitter 多语言符号索引、stdio LSP JSON-RPC 客户端与混合符号服务 |
 | **VonSense.App** | `src/VonSense.App/` | Avalonia 11.3 原生桌面 UI、自定义源码/Diff/Blame 视图控件与主题样式 |
 | **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit 单元测试与真实 Git / SQLite / LSP 管道集成测试 |
+| **VonSense.MemoryProbe** | `tools/VonSense.MemoryProbe/` | 测量 Git 操作的内存分配量和桌面端切换仓库时的内存占用 |
 
 > 面向开发者与 AI Agent 的架构约束、构建注意事项及开发约定，请参阅 [AGENTS.md](AGENTS.md)。

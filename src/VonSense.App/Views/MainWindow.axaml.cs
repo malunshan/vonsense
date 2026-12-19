@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime;
 using Avalonia;
@@ -10,6 +11,7 @@ using Avalonia.Markup.Xaml.Templates;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VonSense.App.Controls;
 using VonSense.App.Services;
@@ -39,6 +41,7 @@ public partial class MainWindow : Window
     private readonly LatestOperation _memoryTrim = new();
     private CodeTabViewModel? _contextMenuCodeTab;
     private RepoTabViewModel? _contextMenuRepoTab;
+    private int _contextMenuVersion;
 
     public MainWindow()
     {
@@ -71,6 +74,8 @@ public partial class MainWindow : Window
         _keybindings.BindingsChanged += OnBindingsOrLanguageChanged;
         AppLocalization.LanguageChanged += OnBindingsOrLanguageChanged;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
+        _vm.OpenTabs.CollectionChanged += OnTabsChanged;
+        _vm.RepoTabs.CollectionChanged += OnTabsChanged;
         if (_vm.HasRepo) CreateWorkspace();
 
         TitleGrid.SizeChanged += (_, _) => UpdateTitleBar();
@@ -101,6 +106,8 @@ public partial class MainWindow : Window
             _vm.RequestMemoryTrim = null;
             _memoryTrim.Cancel();
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
+            _vm.OpenTabs.CollectionChanged -= OnTabsChanged;
+            _vm.RepoTabs.CollectionChanged -= OnTabsChanged;
             ReleaseWorkspace();
             QuickOpenOverlay.Clear();
             _router.Dispose();
@@ -413,21 +420,24 @@ public partial class MainWindow : Window
 
     private void ApplyThemeAndFonts(AppSettings settings)
     {
-        if (Application.Current is not null)
+        var app = Application.Current;
+        var previousTheme = app?.ActualThemeVariant;
+        DiffViewer?.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize, settings.EffectiveDiffColors);
+        if (app is not null)
         {
-            Application.Current.RequestedThemeVariant = settings.Theme switch
+            app.RequestedThemeVariant = settings.Theme switch
             {
                 AppThemeMode.Dark => ThemeVariant.Dark,
                 AppThemeMode.Light => ThemeVariant.Light,
                 _ => ThemeVariant.Default
             };
-            _syntaxService.SyncTheme(Application.Current.ActualThemeVariant);
+            _syntaxService.SyncTheme(app.ActualThemeVariant);
         }
 
         SourceViewer?.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
         BlameViewer?.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
-        DiffViewer?.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize, settings.EffectiveDiffColors);
-        DiffViewer?.RefreshTheme();
+        // 主题实际变化时，DiffViewer 自身的 ActualThemeVariantChanged 已刷新。
+        if (previousTheme == app?.ActualThemeVariant) DiffViewer?.RefreshTheme();
     }
 
     private async Task<string?> PickRepositoryFolderAsync()
@@ -1104,11 +1114,12 @@ public partial class MainWindow : Window
 
     private void OnCodeTabContextMenuOpening(object? sender, CancelEventArgs e)
     {
-        if (sender is not ContextMenu menu)
+        if (e.Cancel || sender is not ContextMenu menu)
         {
             return;
         }
 
+        TrackTabMenu(menu);
         _contextMenuCodeTab = (menu.PlacementTarget as Control)?.DataContext as CodeTabViewModel
             ?? menu.DataContext as CodeTabViewModel;
         UpdateBatchCloseMenuItems(menu.Items, kind => _vm.CanCloseTabsBatch(_contextMenuCodeTab, kind));
@@ -1125,7 +1136,7 @@ public partial class MainWindow : Window
             ?? (item.FindAncestorOfType<ContextMenu>()?.PlacementTarget as Control)?.DataContext as CodeTabViewModel
             ?? _contextMenuCodeTab;
         _contextMenuCodeTab = null;
-        await _vm.CloseTabsBatchAsync(tab, kind);
+        if (tab is not null) await _vm.CloseTabsBatchAsync(tab, kind);
     }
 
     private void OnCodeTabActionsMenuOpening(object? sender, EventArgs e)
@@ -1150,11 +1161,12 @@ public partial class MainWindow : Window
 
     private void OnRepoTabContextMenuOpening(object? sender, CancelEventArgs e)
     {
-        if (sender is not ContextMenu menu)
+        if (e.Cancel || sender is not ContextMenu menu)
         {
             return;
         }
 
+        TrackTabMenu(menu);
         _contextMenuRepoTab = (menu.PlacementTarget as Control)?.DataContext as RepoTabViewModel
             ?? menu.DataContext as RepoTabViewModel;
         UpdateBatchCloseMenuItems(menu.Items, kind => _vm.CanCloseRepoTabsBatch(_contextMenuRepoTab, kind));
@@ -1171,7 +1183,7 @@ public partial class MainWindow : Window
             ?? (item.FindAncestorOfType<ContextMenu>()?.PlacementTarget as Control)?.DataContext as RepoTabViewModel
             ?? _contextMenuRepoTab;
         _contextMenuRepoTab = null;
-        await _vm.CloseRepoTabsBatchAsync(tab, kind);
+        if (tab is not null) await _vm.CloseRepoTabsBatchAsync(tab, kind);
     }
 
     private void OnRepoTabActionsMenuOpening(object? sender, EventArgs e)
@@ -1220,5 +1232,31 @@ public partial class MainWindow : Window
 
         kind = default;
         return false;
+    }
+
+    private void TrackTabMenu(ContextMenu menu)
+    {
+        _contextMenuCodeTab = null;
+        _contextMenuRepoTab = null;
+        var version = ++_contextMenuVersion;
+        menu.Closed += OnClosed;
+
+        void OnClosed(object? sender, RoutedEventArgs e)
+        {
+            menu.Closed -= OnClosed;
+            // Closed 可能先于 Click 到达，等本轮事件分发完成再清理。
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (version != _contextMenuVersion) return;
+                _contextMenuCodeTab = null;
+                _contextMenuRepoTab = null;
+            });
+        }
+    }
+
+    private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_contextMenuCodeTab is { } code && !_vm.OpenTabs.Contains(code)) _contextMenuCodeTab = null;
+        if (_contextMenuRepoTab is { } repo && !_vm.RepoTabs.Contains(repo)) _contextMenuRepoTab = null;
     }
 }

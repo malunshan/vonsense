@@ -6,6 +6,21 @@ namespace VonSense.Tests;
 public sealed class LatestOperationTests
 {
     [Fact]
+    public async Task ConcurrentReplacementAndCancellationLeaveNoDetachedRequests()
+    {
+        var latest = new LatestOperation();
+        var requests = new Task[128];
+        Parallel.For(0, requests.Length, i =>
+        {
+            requests[i] = latest.RunAsync(ct => Task.Delay(Timeout.Infinite, ct));
+            if (i % 2 == 0) latest.Cancel();
+        });
+
+        latest.Cancel();
+        await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task LateCompletionCannotDetachTheNewRequest()
     {
         var latest = new LatestOperation();
