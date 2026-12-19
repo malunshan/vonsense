@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using AvaloniaEdit;
@@ -152,59 +153,13 @@ internal static class Program
         try
         {
             await vm.InitializeAsync([]);
-            var viewer = window.FindControl<DiffViewerControl>("DiffViewer")!;
-            var list = viewer.FindControl<ListBox>("DiffList")!;
+            var host = window.GetControl<Border>("WorkspaceHost");
+            if (host.Child is not null) throw new InvalidDataException("Workspace created before opening");
             await SnapshotAsync("startup");
-            for (var pass = 1; pass <= 3; pass++)
+            for (var pass = 1; pass <= 5; pass++)
             {
-                await vm.OpenRepositoryAsync(repo);
-                if (vm.UnstagedFiles.Count != 12) throw new InvalidDataException(vm.StatusMessage);
-                await SnapshotAsync($"open {pass}");
-                var files = vm.UnstagedFiles.Select(item => item.Model).ToArray();
-                await Task.WhenAll(files.Select(file => vm.OpenFileAsync(Target, file, CodeViewMode.Diff)));
-                if (vm.ActiveTab?.File != files[^1]) throw new InvalidDataException("Stale file selection");
-                // 像虚拟化容器一样保留旧行，验证它不会继续持有整份高亮数据。
-                LineSyntax previous = default;
-                foreach (var file in files)
-                {
-                    await vm.OpenFileAsync(Target, file, CodeViewMode.Diff);
-                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                    if (previous.Spans is not null) throw new InvalidDataException("Retained syntax after file switch");
-                    var changed = list.Items.OfType<DiffSplitLineRow>()
-                        .Single(row => row.Right.CodePayload?.Text == "public class Changed {}");
-                    var small = file.Path == "Sample00.cs";
-                    if (changed.Right.LineNumber != (small ? 101 : 3001) ||
-                        list.Items.OfType<DiffExpandGapRow>().Count() != 2)
-                        throw new InvalidDataException($"Wrong diff for {file.Path}");
-                    if (small && changed.Right.CodePayload?.Syntax.Spans is not { Count: > 0 })
-                        throw new InvalidDataException("Missing C# syntax");
-                    previous = changed.Right.CodePayload!.Syntax;
-                }
-                var sample = files.Single(f => f.Path == "Sample00.cs");
-                await vm.OpenFileAsync(Target, sample, CodeViewMode.Source);
-                await vm.OpenFileAsync(Target, sample, CodeViewMode.Blame);
-                var source = window.FindControl<SourceViewerControl>("SourceViewer")!.FindControl<TextEditor>("Editor")!;
-                var blame = window.FindControl<BlameViewerControl>("BlameViewer")!.FindControl<TextEditor>("Editor")!;
-                CheckHighlighting(source, blame, 1);
-                await vm.OpenFileAsync(Target, sample, CodeViewMode.Diff);
-                LineSyntax CurrentSyntax() => list.Items.OfType<DiffSplitLineRow>()
-                    .Single(row => row.Right.LineNumber == 101).Right.CodePayload!.Syntax;
-                var beforeRefresh = CurrentSyntax();
-                var syntax = beforeRefresh.Lines ?? throw new InvalidDataException("Missing syntax source");
-                var count = syntax.Count;
-                _ = syntax[^1];
-                if (syntax.Count != count || beforeRefresh.Spans is not { Count: > 0 })
-                    throw new InvalidDataException("Lost cached syntax after reading the last line");
-                viewer.RefreshTheme();
-                var beforeClose = CurrentSyntax();
-                if (beforeRefresh.Spans is not null || beforeClose.Spans is not { Count: > 0 })
-                    throw new InvalidDataException("Stale syntax after theme refresh");
-                await SnapshotAsync($"switch {pass}");
-                var fullCollections = GC.CollectionCount(GC.MaxGeneration);
-                await vm.CloseAllRepoTabsAsync();
-                CheckHighlighting(source, blame, 0);
-                if (beforeClose.Spans is not null) throw new InvalidDataException("Retained syntax after close");
-                if (vm.HasRepo || vm.HasActiveTab || list.ItemCount > 0) throw new InvalidDataException(vm.StatusMessage);
+                var (fullCollections, controls) = await ExerciseWorkspaceAsync(vm, host, repo, pass);
+                if (host.Child is not null) throw new InvalidDataException("Workspace still attached");
                 await SnapshotAsync($"close {pass}");
                 var timeout = Stopwatch.StartNew();
                 while (GC.CollectionCount(GC.MaxGeneration) - fullCollections < 2)
@@ -213,23 +168,18 @@ internal static class Program
                         throw new InvalidDataException("Missing second full GC after repository close");
                     await Task.Delay(50);
                 }
+                foreach (var (name, control) in controls)
+                {
+                    if (control.IsAlive) throw new InvalidDataException($"{name} still rooted after close");
+                }
             }
 
-            await vm.OpenRepositoryAsync(repo);
+            await CheckWorkspaceReopenAsync(vm, host, repo);
             await CheckDefinitionNavigationAsync(vm);
         }
         finally
         {
             window.Close();
-        }
-    }
-
-    private static void CheckHighlighting(TextEditor source, TextEditor blame, int expected)
-    {
-        foreach (var editor in new[] { source, blame })
-        {
-            if (editor.TextArea.TextView.LineTransformers.OfType<TextMateColoringTransformer>().Count() != expected)
-                throw new InvalidDataException($"Expected {expected} TextMate transformer(s) per editor");
         }
     }
 
@@ -258,6 +208,108 @@ internal static class Program
         await vm.NavigateToDefinitionAsync(2, 1, "ProbeDestination", Target);
         if (vm.ActiveTab?.File.Path != "Sample00.cs" || vm.StatusMessage != success)
             throw new InvalidDataException(vm.StatusMessage);
+    }
+
+    private static async Task CheckWorkspaceReopenAsync(MainWindowViewModel vm, Border host, string repo)
+    {
+        var second = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(repo)!, "second")).FullName;
+        RunGit(second, "init", "-q");
+        await vm.OpenRepositoryAsync(repo);
+        var original = host.Child ?? throw new InvalidDataException("Missing workspace");
+        await vm.OpenRepositoryAsync(second);
+        if (vm.RepoTabs.Count != 2 || host.Child != original)
+            throw new InvalidDataException("Workspace replaced while opening another repository");
+        await vm.CloseRepoTabAsync(vm.ActiveRepoTab);
+        if (vm.RepoTabs.Count != 1 || host.Child != original || !vm.HasActiveTab)
+            throw new InvalidDataException("Lost active workspace while closing another repository");
+
+        await vm.CloseAllRepoTabsAsync();
+        await vm.OpenRepositoryAsync(repo);
+        await Task.Delay(800);
+        if (host.Child is not Grid reopened || reopened == original ||
+            reopened.GetControl<Decorator>("DiffHost").Child is not DiffViewerControl diff ||
+            diff.GetControl<ListBox>("DiffList").ItemCount == 0)
+            throw new InvalidDataException("Missing diff after immediate reopen");
+    }
+
+    private static async Task<(int FullCollections, (string Name, WeakReference Control)[] Controls)> ExerciseWorkspaceAsync(
+        MainWindowViewModel vm, Border host, string repo, int pass)
+    {
+        await vm.OpenRepositoryAsync(repo);
+        if (vm.UnstagedFiles.Count != 12) throw new InvalidDataException(vm.StatusMessage);
+        var grid = host.Child as Grid ?? throw new InvalidDataException("Missing workspace");
+        // 模拟屏幕阅读器访问工作区，覆盖自动化树缓存旧节点的情况。
+        if (ControlAutomationPeer.CreatePeerForElement(host)?.GetChildren().Count != 1)
+            throw new InvalidDataException("Workspace missing from automation tree");
+        var viewer = (DiffViewerControl)grid.GetControl<Decorator>("DiffHost").Child!;
+        var list = viewer.GetControl<ListBox>("DiffList");
+        var sourceHost = grid.GetControl<Decorator>("SourceHost");
+        var blameHost = grid.GetControl<Decorator>("BlameHost");
+        if (sourceHost.Child != null || blameHost.Child != null)
+            throw new InvalidDataException("Unused editors initialized");
+        await SnapshotAsync($"open {pass}");
+        var files = vm.UnstagedFiles.Select(item => item.Model).ToArray();
+        await Task.WhenAll(files.Select(file => vm.OpenFileAsync(Target, file, CodeViewMode.Diff)));
+        if (vm.ActiveTab?.File != files[^1]) throw new InvalidDataException("Stale file selection");
+        // 像虚拟化容器一样保留旧行，验证它不会继续持有整份高亮数据。
+        LineSyntax previous = default;
+        foreach (var file in files)
+        {
+            await vm.OpenFileAsync(Target, file, CodeViewMode.Diff);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            if (previous.Spans is not null) throw new InvalidDataException("Retained syntax after file switch");
+            var changed = list.Items.OfType<DiffSplitLineRow>()
+                .Single(row => row.Right.CodePayload?.Text == "public class Changed {}");
+            var small = file.Path == "Sample00.cs";
+            if (changed.Right.LineNumber != (small ? 101 : 3001) ||
+                list.Items.OfType<DiffExpandGapRow>().Count() != 2)
+                throw new InvalidDataException($"Wrong diff for {file.Path}");
+            if (small && changed.Right.CodePayload?.Syntax.Spans is not { Count: > 0 })
+                throw new InvalidDataException("Missing C# syntax");
+            previous = changed.Right.CodePayload!.Syntax;
+        }
+        var sample = files.Single(f => f.Path == "Sample00.cs");
+        await vm.OpenFileAsync(Target, sample, CodeViewMode.Source);
+        await vm.OpenFileAsync(Target, sample, CodeViewMode.Blame);
+        var source = sourceHost.Child!.FindControl<TextEditor>("Editor")!;
+        var blame = blameHost.Child!.FindControl<TextEditor>("Editor")!;
+        CheckHighlighting(source, blame, 1);
+        await vm.OpenFileAsync(Target, sample, CodeViewMode.Diff);
+        LineSyntax CurrentSyntax() => list.Items.OfType<DiffSplitLineRow>()
+            .Single(row => row.Right.LineNumber == 101).Right.CodePayload!.Syntax;
+        var beforeRefresh = CurrentSyntax();
+        var syntax = beforeRefresh.Lines ?? throw new InvalidDataException("Missing syntax source");
+        var count = syntax.Count;
+        _ = syntax[^1];
+        if (syntax.Count != count || beforeRefresh.Spans is not { Count: > 0 })
+            throw new InvalidDataException("Lost cached syntax after reading the last line");
+        viewer.RefreshTheme();
+        var beforeClose = CurrentSyntax();
+        if (beforeRefresh.Spans is not null || beforeClose.Spans is not { Count: > 0 })
+            throw new InvalidDataException("Stale syntax after theme refresh");
+        await SnapshotAsync($"switch {pass}");
+        (string, WeakReference)[] controls =
+        [
+            ("Workspace", new(grid)),
+            ("Diff", new(viewer)),
+            ("Source", new(sourceHost.Child)),
+            ("Blame", new(blameHost.Child))
+        ];
+        var fullCollections = GC.CollectionCount(GC.MaxGeneration);
+        await vm.CloseAllRepoTabsAsync();
+        CheckHighlighting(source, blame, 0);
+        if (beforeClose.Spans is not null) throw new InvalidDataException("Retained syntax after close");
+        if (vm.HasRepo || vm.HasActiveTab || list.ItemCount > 0) throw new InvalidDataException(vm.StatusMessage);
+        return (fullCollections, controls);
+    }
+
+    private static void CheckHighlighting(TextEditor source, TextEditor blame, int expected)
+    {
+        foreach (var editor in new[] { source, blame })
+        {
+            if (editor.TextArea.TextView.LineTransformers.OfType<TextMateColoringTransformer>().Count() != expected)
+                throw new InvalidDataException($"Expected {expected} TextMate transformer(s) per editor");
+        }
     }
 
     private static async Task SnapshotAsync(string label)

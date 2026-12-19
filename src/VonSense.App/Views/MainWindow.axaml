@@ -509,7 +509,60 @@
       </ScrollViewer>
 
       <!-- 主工作台（已打开仓库） -->
-      <Grid x:Name="WorkspaceGrid" Grid.Row="2" IsVisible="{Binding HasRepo}">
+      <Border x:Name="WorkspaceHost" Grid.Row="2" IsVisible="{Binding HasRepo}" />
+
+      <ProgressBar Grid.Row="2" Height="2" MinHeight="0" VerticalAlignment="Top"
+                   IsIndeterminate="{Binding IsBusy}" IsVisible="{Binding IsBusy}" IsHitTestVisible="False" />
+      <!-- 底部静默发丝状态栏 -->
+      <Border Grid.Row="3"
+              MinHeight="22"
+              Background="{DynamicResource BgShell}"
+              Padding="12,2,12,4">
+        <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10">
+          <TextBlock Grid.Column="0"
+                     IsVisible="{Binding HasRepo}"
+                     MaxWidth="180"
+                     VerticalAlignment="Center"
+                     FontSize="11"
+                     FontWeight="Medium"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource FgSecondary}"
+                     ToolTip.Tip="{Binding StatusBranchText}"
+                     Text="{Binding StatusBranchText}" />
+          <TextBlock Grid.Column="1"
+                     IsVisible="{Binding BranchAheadBehind, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     VerticalAlignment="Center"
+                     FontSize="11"
+                     Foreground="{DynamicResource FgMuted}"
+                     Text="{Binding BranchAheadBehind}" />
+          <TextBlock Grid.Column="2"
+                     IsVisible="{Binding HasRepo}"
+                     MaxWidth="200"
+                     VerticalAlignment="Center"
+                     FontSize="11"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource FgMuted}"
+                     ToolTip.Tip="{Binding SymbolEngineLabel}"
+                     Text="{Binding SymbolEngineLabel}" />
+          <TextBlock Grid.Column="3"
+                     HorizontalAlignment="Right"
+                     VerticalAlignment="Center"
+                     FontSize="11"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource FgSecondary}"
+                     ToolTip.Tip="{Binding StatusMessage}"
+                     Text="{Binding StatusMessage}" />
+        </Grid>
+      </Border>
+
+      <!-- Ctrl+P 浮动命令面板 -->
+      <controls:QuickOpenOverlay x:Name="QuickOpenOverlay" Grid.RowSpan="4" />
+    </Grid>
+  </Border>
+
+  <Window.Resources>
+    <DataTemplate x:Key="WorkspaceTemplate" x:DataType="vm:MainWindowViewModel">
+      <Grid x:Name="WorkspaceGrid">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="256" MinWidth="180" MaxWidth="420" />
           <ColumnDefinition Width="Auto" />
@@ -1354,9 +1407,9 @@
             <!-- 代码视口 + 右侧可折叠批注抽屉（窄屏下自动浮层覆盖） -->
             <Grid x:Name="CodeAndCommentsGrid" Grid.Row="2" ColumnDefinitions="*,Auto">
               <Grid Grid.Column="0" IsVisible="{Binding HasActiveTab}">
-                <controls:DiffViewerControl x:Name="DiffViewer" IsVisible="{Binding IsDiffView}" />
-                <controls:SourceViewerControl x:Name="SourceViewer" IsVisible="{Binding IsSourceView}" />
-                <controls:BlameViewerControl x:Name="BlameViewer" IsVisible="{Binding IsBlameView}" />
+                <Decorator x:Name="DiffHost" IsVisible="{Binding IsDiffView}" />
+                <Decorator x:Name="SourceHost" IsVisible="{Binding IsSourceView}" />
+                <Decorator x:Name="BlameHost" IsVisible="{Binding IsBlameView}" />
               </Grid>
 
               <!-- 无打开文件时的空提示 -->
@@ -1464,53 +1517,6 @@
           </Grid>
         </Border>
       </Grid>
-
-      <ProgressBar Grid.Row="2" Height="2" MinHeight="0" VerticalAlignment="Top"
-                   IsIndeterminate="{Binding IsBusy}" IsVisible="{Binding IsBusy}" IsHitTestVisible="False" />
-      <!-- 底部静默发丝状态栏 -->
-      <Border Grid.Row="3"
-              MinHeight="22"
-              Background="{DynamicResource BgShell}"
-              Padding="12,2,12,4">
-        <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10">
-          <TextBlock Grid.Column="0"
-                     IsVisible="{Binding HasRepo}"
-                     MaxWidth="180"
-                     VerticalAlignment="Center"
-                     FontSize="11"
-                     FontWeight="Medium"
-                     TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource FgSecondary}"
-                     ToolTip.Tip="{Binding StatusBranchText}"
-                     Text="{Binding StatusBranchText}" />
-          <TextBlock Grid.Column="1"
-                     IsVisible="{Binding BranchAheadBehind, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                     VerticalAlignment="Center"
-                     FontSize="11"
-                     Foreground="{DynamicResource FgMuted}"
-                     Text="{Binding BranchAheadBehind}" />
-          <TextBlock Grid.Column="2"
-                     IsVisible="{Binding HasRepo}"
-                     MaxWidth="200"
-                     VerticalAlignment="Center"
-                     FontSize="11"
-                     TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource FgMuted}"
-                     ToolTip.Tip="{Binding SymbolEngineLabel}"
-                     Text="{Binding SymbolEngineLabel}" />
-          <TextBlock Grid.Column="3"
-                     HorizontalAlignment="Right"
-                     VerticalAlignment="Center"
-                     FontSize="11"
-                     TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource FgSecondary}"
-                     ToolTip.Tip="{Binding StatusMessage}"
-                     Text="{Binding StatusMessage}" />
-        </Grid>
-      </Border>
-
-      <!-- Ctrl+P 浮动命令面板 -->
-      <controls:QuickOpenOverlay x:Name="QuickOpenOverlay" Grid.RowSpan="4" />
-    </Grid>
-  </Border>
+    </DataTemplate>
+  </Window.Resources>
 </Window>

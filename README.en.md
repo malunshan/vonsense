@@ -123,7 +123,7 @@ dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop
 
 After warm-up, the first command measures cumulative managed allocations over three runs of a 4 MiB text diff, a 32 MiB untracked binary preview and a search returning 100 of 10,000 matches. These figures exclude Git subprocesses and do not measure peak or resident memory.
 
-The second command requires a graphical desktop. It opens a transparent Avalonia window and samples the managed heap, private memory and working set at startup and over three cycles of opening a repository, rapidly switching and individually viewing 12 files, and closing the repository. It waits 800 ms before each sample without forcing extra collections. Compare runs on the same system, rendering backend and build configuration.
+The second command requires a graphical desktop. It opens a transparent Avalonia window and runs five cycles of opening a repository, switching rapidly between 12 files, viewing each diff, opening source and blame views, and closing the repository. It checks that editors load on demand and that closing the repository releases the syntax highlighters and workspace. It samples the managed heap, private memory and working set at startup and after each stage, waiting 800 ms before each sample without forcing extra collections. Compare runs on the same system, rendering backend and build configuration.
 
 ---
 

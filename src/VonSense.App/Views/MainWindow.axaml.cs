@@ -1,14 +1,17 @@
 using System.ComponentModel;
 using System.Runtime;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.Templates;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using VonSense.App.Controls;
 using VonSense.App.Services;
 using VonSense.App.ViewModels;
 using VonSense.Core.Helpers;
@@ -60,10 +63,6 @@ public partial class MainWindow : Window
 
         ApplyInitialWindowPlacement(_initialBounds);
 
-        DiffViewer.Configure(syntaxService, vm.Settings.CodeFontFamily, vm.Settings.CodeFontSize, vm.Settings.EffectiveDiffColors);
-        SourceViewer.Configure(syntaxService, vm.Settings.CodeFontFamily, vm.Settings.CodeFontSize);
-        BlameViewer.Configure(syntaxService, vm.Settings.CodeFontFamily, vm.Settings.CodeFontSize);
-
         WireViewModelCallbacks();
 
         _router = new KeybindingRouter(this, keybindings);
@@ -72,20 +71,9 @@ public partial class MainWindow : Window
         _keybindings.BindingsChanged += OnBindingsOrLanguageChanged;
         AppLocalization.LanguageChanged += OnBindingsOrLanguageChanged;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
+        if (_vm.HasRepo) CreateWorkspace();
 
         TitleGrid.SizeChanged += (_, _) => UpdateTitleBar();
-        CodeAndCommentsGrid.SizeChanged += (_, e) =>
-        {
-            var compact = e.NewSize.Width < 650;
-            Grid.SetRow(FileIdentity, compact ? 1 : 0);
-            Grid.SetColumnSpan(FileIdentity, compact ? 3 : 1);
-            FileIdentity.Margin = compact ? new Thickness(0, 4, 0, 0) : default;
-            Grid.SetColumn(ViewSwitcher, compact ? 0 : 1);
-            LayoutHint.IsVisible = compact && e.NewSize.Width >= 430;
-            ToggleDiffLayoutBtn.Width = LayoutHint.IsVisible ? double.NaN : 26;
-        };
-        WorkspaceGrid.SizeChanged += (_, _) => ClampSidebarOnResize();
-        CodeAndCommentsGrid.SizeChanged += (_, _) => UpdateCommentsDrawerPresentation();
         SizeChanged += (_, _) => UpdateCommentsDrawerPresentation();
         PositionChanged += (_, _) => CaptureNormalWindowBounds();
 
@@ -113,9 +101,7 @@ public partial class MainWindow : Window
             _vm.RequestMemoryTrim = null;
             _memoryTrim.Cancel();
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
-            DiffViewer.Clear();
-            SourceViewer.DisposeResources();
-            BlameViewer.DisposeResources();
+            ReleaseWorkspace();
             QuickOpenOverlay.Clear();
             _router.Dispose();
             _vm.Dispose();
@@ -147,36 +133,36 @@ public partial class MainWindow : Window
 
         _vm.GetCurrentEditorLine = () => _vm.CurrentViewMode switch
         {
-            CodeViewMode.Diff => DiffViewer.GetAnchorLine(),
-            CodeViewMode.Source => SourceViewer.CurrentLine,
-            CodeViewMode.Blame => BlameViewer.CurrentLine,
+            CodeViewMode.Diff => DiffViewer?.GetAnchorLine() ?? 1,
+            CodeViewMode.Source => SourceViewer?.CurrentLine ?? 1,
+            CodeViewMode.Blame => BlameViewer?.CurrentLine ?? 1,
             _ => 1
         };
 
         _vm.RenderDiff = (preview, layout, isWt, line, comments, submoduleSummary) =>
-            DiffViewer.LoadDiff(preview, layout, isWt, line, comments, submoduleSummary,
+            EnsureDiffViewer().LoadDiff(preview, layout, isWt, line, comments, submoduleSummary,
                 _vm.ActiveTab?.Side ?? DiffSide.Right);
 
         _vm.RenderSource = (filePath, content, diff, line) =>
-            SourceViewer.LoadDocument(filePath, content, diff, line);
+            EnsureSourceViewer().LoadDocument(filePath, content, diff, line);
 
         _vm.RenderBlame = (blame, line) =>
-            BlameViewer.LoadBlame(blame, line);
+            EnsureBlameViewer().LoadBlame(blame, line);
 
         _vm.UpdateBlameTrailUI = (trail, revision, filePath) =>
-            BlameViewer.SetReblameTrail(trail, revision, filePath);
+            BlameViewer?.SetReblameTrail(trail, revision, filePath);
 
-        _vm.UpdateDiffLayoutOnly = layout => DiffViewer.SetLayoutMode(layout);
-        _vm.JumpToNextHunkAction = () => DiffViewer.JumpToNextHunk();
-        _vm.JumpToPrevHunkAction = () => DiffViewer.JumpToPreviousHunk();
-        _vm.RequestJumpToSourceFromDiffAction = () => DiffViewer.RequestJumpToSelectedOrAnchor();
-        _vm.OpenFindInSourceAction = () => SourceViewer.OpenFindBar();
+        _vm.UpdateDiffLayoutOnly = layout => DiffViewer?.SetLayoutMode(layout);
+        _vm.JumpToNextHunkAction = () => DiffViewer?.JumpToNextHunk();
+        _vm.JumpToPrevHunkAction = () => DiffViewer?.JumpToPreviousHunk();
+        _vm.RequestJumpToSourceFromDiffAction = () => DiffViewer?.RequestJumpToSelectedOrAnchor();
+        _vm.OpenFindInSourceAction = () => SourceViewer?.OpenFindBar();
         _vm.ApplyAppSettings = settings => ApplyThemeAndFonts(settings);
-        _vm.GetSourceCaretSymbolAction = () => SourceViewer.TryGetSymbolAtCaret();
-        _vm.GetDiffFocusedSymbolAction = () => DiffViewer.TryGetSelectedSymbol();
-        _vm.GetSourceSelectedRangeAction = () => SourceViewer.GetSelectedLineRange();
-        _vm.GetDiffCommentRangeAction = DiffViewer.GetCommentRange;
-        _vm.FocusDiffCommentAction = DiffViewer.FocusComment;
+        _vm.GetSourceCaretSymbolAction = () => SourceViewer?.TryGetSymbolAtCaret();
+        _vm.GetDiffFocusedSymbolAction = () => DiffViewer?.TryGetSelectedSymbol();
+        _vm.GetSourceSelectedRangeAction = () => SourceViewer?.GetSelectedLineRange() ?? (1, 1);
+        _vm.GetDiffCommentRangeAction = () => DiffViewer?.GetCommentRange();
+        _vm.FocusDiffCommentAction = id => DiffViewer?.FocusComment(id);
         _vm.OpenCommentDialogAsync = ShowCommentDialogAsync;
         _vm.CopyToClipboardAsync = async text =>
         {
@@ -198,59 +184,159 @@ public partial class MainWindow : Window
         };
         _vm.ClearViewers = ClearViewerControls;
         _vm.ClearQuickOpen = QuickOpenOverlay.Dismiss;
-        _vm.ReleaseHighlightingCaches = ReleaseHighlightingCaches;
+        _vm.ReleaseHighlightingCaches = _syntaxService.ResetCaches;
         _vm.RequestMemoryTrim = ScheduleMemoryTrim;
-
-        DiffViewer.JumpToSourceRequested += async (_, args) =>
-            await _vm.JumpFromDiffToSourceAsync(args.LineNumber, args.Side);
-        DiffViewer.GoToDefinitionRequested += async (_, args) =>
-        {
-            if (_vm.ActiveTab is not null)
-            {
-                await _vm.NavigateToDefinitionAsync(args.LineNumber, args.Column, args.SymbolName, _vm.ActiveTab.Target);
-            }
-        };
-        DiffViewer.StageHunkRequested += async (_, hunk) => await _vm.HandleStageHunkAsync(hunk);
-        DiffViewer.UnstageHunkRequested += async (_, hunk) => await _vm.HandleUnstageHunkAsync(hunk);
-        DiffViewer.DiscardHunkRequested += async (_, hunk) => await _vm.HandleDiscardHunkAsync(hunk);
-        DiffViewer.AddCommentRequested += async (_, _) =>
-            await _vm.AddReviewCommentOnCurrentViewCommand.ExecuteAsync(null);
-        DiffViewer.EditCommentRequested += async (_, comment) => await _vm.EditCommentAsync(comment);
-        DiffViewer.DeleteCommentRequested += async (_, comment) => await _vm.DeleteCommentAsync(comment);
-        DiffViewer.GlobalSearchRequested += async (_, q) =>
-            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
-        DiffViewer.OpenSubmoduleRequested += async (_, _) =>
-            await _vm.OpenSubmoduleInNewTabAsync();
-
-        SourceViewer.GoToDefinitionRequested += async (_, args) =>
-        {
-            if (_vm.ActiveTab is not null)
-            {
-                await _vm.NavigateToDefinitionAsync(args.LineNumber, args.Column, args.SymbolName, _vm.ActiveTab.Target);
-            }
-        };
-        SourceViewer.AddCommentRequested += async (_, args) =>
-        {
-            var side = _vm.ActiveTab?.Side ?? DiffSide.Right;
-            await _vm.AddCommentAsync(new ReviewCommentRange(args.StartLine, args.EndLine, side));
-        };
-        SourceViewer.GlobalSearchRequested += async (_, q) =>
-            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
-
-        BlameViewer.CommitClicked += async (_, blameLine) =>
-            await _vm.OpenCommitFromBlameAsync(blameLine);
-        BlameViewer.GlobalSearchRequested += async (_, q) =>
-            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
-        BlameViewer.ReblameParentRequested += async (_, blameLine) =>
-            await _vm.ReblameParentAsync(blameLine);
-        BlameViewer.ReblameBackRequested += async (_, _) =>
-            await _vm.ReblameBackAsync();
-        BlameViewer.ReblameResetRequested += async (_, _) =>
-            await _vm.ReblameResetAsync();
 
         QuickOpenOverlay.EntryActivated += async (_, entry) =>
             await _vm.OpenQuickOpenSelectionAsync(entry.FilePath, entry.LineNumber);
         QuickOpenOverlay.Closed += (_, _) => _router.IsSuspended = false;
+    }
+
+    private Grid? WorkspaceGrid => WorkspaceHost.Child as Grid;
+    private DiffViewerControl? DiffViewer { get; set; }
+    private SourceViewerControl? SourceViewer { get; set; }
+    private BlameViewerControl? BlameViewer { get; set; }
+    private ListBox StagedList => WorkspaceGrid!.GetControl<ListBox>(nameof(StagedList));
+    private ListBox UnstagedList => WorkspaceGrid!.GetControl<ListBox>(nameof(UnstagedList));
+    private Border MainCanvasBorder => WorkspaceGrid!.GetControl<Border>(nameof(MainCanvasBorder));
+    private Grid CodeAndCommentsGrid => WorkspaceGrid!.GetControl<Grid>(nameof(CodeAndCommentsGrid));
+    private Border CommentsDrawer => WorkspaceGrid!.GetControl<Border>(nameof(CommentsDrawer));
+    private Border CommentsOverlayBackdrop => WorkspaceGrid!.GetControl<Border>(nameof(CommentsOverlayBackdrop));
+
+    private void CreateWorkspace()
+    {
+        if (WorkspaceGrid is not null) return;
+        _memoryTrim.Cancel();
+        // 每个工作区使用独立名称作用域，窗口不持有上一个实例的命名控件。
+        var template = (DataTemplate)Resources["WorkspaceTemplate"]!;
+        var content = TemplateContent.Load(template.Content!)!;
+        var grid = (Grid)content.Result!;
+        NameScope.SetNameScope(grid, content.NameScope);
+        WorkspaceHost.Child = grid;
+        var fileIdentity = grid.GetControl<Grid>("FileIdentity");
+        var viewSwitcher = grid.GetControl<Border>("ViewSwitcher");
+        var layoutHint = grid.GetControl<TextBlock>("LayoutHint");
+        var toggleDiffLayoutBtn = grid.GetControl<Button>("ToggleDiffLayoutBtn");
+        CodeAndCommentsGrid.SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Width < 650;
+            Grid.SetRow(fileIdentity, compact ? 1 : 0);
+            Grid.SetColumnSpan(fileIdentity, compact ? 3 : 1);
+            fileIdentity.Margin = compact ? new Thickness(0, 4, 0, 0) : default;
+            Grid.SetColumn(viewSwitcher, compact ? 0 : 1);
+            layoutHint.IsVisible = compact && e.NewSize.Width >= 430;
+            toggleDiffLayoutBtn.Width = layoutHint.IsVisible ? double.NaN : 26;
+            UpdateCommentsDrawerPresentation();
+        };
+        grid.SizeChanged += (_, _) => ClampSidebarOnResize();
+
+        SyncSidebarColumnWidth();
+        UpdateCommentsDrawerPresentation();
+        UpdateShortcutTooltips();
+    }
+
+    private void ReleaseWorkspace()
+    {
+        if (WorkspaceGrid is not { } grid) return;
+        var width = grid.ColumnDefinitions[0].Width;
+        if (width.IsAbsolute && width.Value >= 180) _savedSidebarWidth = width.Value;
+        _contextMenuCodeTab = null;
+        _contextMenuRepoTab = null;
+        DiffViewer?.Clear();
+        SourceViewer?.DisposeResources();
+        BlameViewer?.DisposeResources();
+        DiffViewer = null;
+        SourceViewer = null;
+        BlameViewer = null;
+        // 编辑器内部的延迟操作不应通过父控件继续保留整个工作区。
+        DetachChild(grid.GetControl<Decorator>("DiffHost"));
+        DetachChild(grid.GetControl<Decorator>("SourceHost"));
+        DetachChild(grid.GetControl<Decorator>("BlameHost"));
+        DetachChild(WorkspaceHost);
+    }
+
+    private static void DetachChild(Decorator host)
+    {
+        host.Child = null;
+        // Avalonia 标记子节点失效后仍保留旧列表，直到下次查询。仅刷新已创建的自动化节点。
+        ControlAutomationPeer.FromElement(host)?.GetChildren();
+    }
+
+    private DiffViewerControl EnsureDiffViewer()
+    {
+        if (DiffViewer is { } existing) return existing;
+        var viewer = new DiffViewerControl();
+        var settings = _vm.Settings;
+        viewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize, settings.EffectiveDiffColors);
+        viewer.JumpToSourceRequested += async (_, args) =>
+            await _vm.JumpFromDiffToSourceAsync(args.LineNumber, args.Side);
+        viewer.GoToDefinitionRequested += async (_, args) =>
+        {
+            if (_vm.ActiveTab is not null)
+            {
+                await _vm.NavigateToDefinitionAsync(args.LineNumber, args.Column, args.SymbolName, _vm.ActiveTab.Target);
+            }
+        };
+        viewer.StageHunkRequested += async (_, hunk) => await _vm.HandleStageHunkAsync(hunk);
+        viewer.UnstageHunkRequested += async (_, hunk) => await _vm.HandleUnstageHunkAsync(hunk);
+        viewer.DiscardHunkRequested += async (_, hunk) => await _vm.HandleDiscardHunkAsync(hunk);
+        viewer.AddCommentRequested += async (_, _) =>
+            await _vm.AddReviewCommentOnCurrentViewCommand.ExecuteAsync(null);
+        viewer.EditCommentRequested += async (_, comment) => await _vm.EditCommentAsync(comment);
+        viewer.DeleteCommentRequested += async (_, comment) => await _vm.DeleteCommentAsync(comment);
+        viewer.GlobalSearchRequested += async (_, q) =>
+            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
+        viewer.OpenSubmoduleRequested += async (_, _) =>
+            await _vm.OpenSubmoduleInNewTabAsync();
+        WorkspaceGrid!.GetControl<Decorator>("DiffHost").Child = viewer;
+        DiffViewer = viewer;
+        return viewer;
+    }
+
+    private SourceViewerControl EnsureSourceViewer()
+    {
+        if (SourceViewer is { } existing) return existing;
+        var viewer = new SourceViewerControl();
+        var settings = _vm.Settings;
+        viewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
+        viewer.GoToDefinitionRequested += async (_, args) =>
+        {
+            if (_vm.ActiveTab is not null)
+            {
+                await _vm.NavigateToDefinitionAsync(args.LineNumber, args.Column, args.SymbolName, _vm.ActiveTab.Target);
+            }
+        };
+        viewer.AddCommentRequested += async (_, args) =>
+        {
+            var side = _vm.ActiveTab?.Side ?? DiffSide.Right;
+            await _vm.AddCommentAsync(new ReviewCommentRange(args.StartLine, args.EndLine, side));
+        };
+        viewer.GlobalSearchRequested += async (_, q) =>
+            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
+        WorkspaceGrid!.GetControl<Decorator>("SourceHost").Child = viewer;
+        SourceViewer = viewer;
+        return viewer;
+    }
+
+    private BlameViewerControl EnsureBlameViewer()
+    {
+        if (BlameViewer is { } existing) return existing;
+        var viewer = new BlameViewerControl();
+        var settings = _vm.Settings;
+        viewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
+        viewer.CommitClicked += async (_, blameLine) =>
+            await _vm.OpenCommitFromBlameAsync(blameLine);
+        viewer.GlobalSearchRequested += async (_, q) =>
+            await _vm.OpenQuickOpenWithQueryAsync(string.IsNullOrWhiteSpace(q) ? "#" : $"#{q}");
+        viewer.ReblameParentRequested += async (_, blameLine) =>
+            await _vm.ReblameParentAsync(blameLine);
+        viewer.ReblameBackRequested += async (_, _) =>
+            await _vm.ReblameBackAsync();
+        viewer.ReblameResetRequested += async (_, _) =>
+            await _vm.ReblameResetAsync();
+        WorkspaceGrid!.GetControl<Decorator>("BlameHost").Child = viewer;
+        BlameViewer = viewer;
+        return viewer;
     }
 
     private void RegisterShortcutHandlers()
@@ -290,16 +376,19 @@ public partial class MainWindow : Window
         ToolTip.SetTip(QuickOpenBtn, Tip("Main_TipQuickOpen", AppCommandIds.QuickOpen));
         ToolTip.SetTip(RefreshBtn, Tip("Main_TipRefresh", AppCommandIds.RefreshRepo));
         ToolTip.SetTip(SettingsBtn, Tip("Main_TipOpenSettings", AppCommandIds.OpenSettings));
-        ToolTip.SetTip(BackBtn, Tip("Main_TipNavBack", AppCommandIds.NavigateBack));
-        ToolTip.SetTip(ForwardBtn, Tip("Main_TipNavForward", AppCommandIds.NavigateForward));
-        ToolTip.SetTip(SourceViewBtn, Tip("Main_TipViewSource", AppCommandIds.ViewSource));
-        ToolTip.SetTip(DiffViewBtn, Tip("Main_TipViewDiff", AppCommandIds.ViewDiff));
-        ToolTip.SetTip(BlameViewBtn, Tip("Main_TipViewBlame", AppCommandIds.ViewBlame));
-        ToolTip.SetTip(ToggleDiffLayoutBtn, Tip("Main_TipToggleDiffLayout", AppCommandIds.ToggleDiffLayout));
-        ToolTip.SetTip(IgnoreWhitespaceBtn, Tip("Main_TipIgnoreWhitespace", AppCommandIds.ToggleWhitespace));
-        ToolTip.SetTip(PrevHunkBtn, Tip("Main_TipPrevHunk", AppCommandIds.PrevHunk));
-        ToolTip.SetTip(NextHunkBtn, Tip("Main_TipNextHunk", AppCommandIds.NextHunk));
-        ToolTip.SetTip(JumpToSourceBtn, Tip("Main_TipJumpToSource", AppCommandIds.JumpDiffToSource));
+        if (WorkspaceGrid is { } grid)
+        {
+            ToolTip.SetTip(grid.GetControl<Button>("BackBtn"), Tip("Main_TipNavBack", AppCommandIds.NavigateBack));
+            ToolTip.SetTip(grid.GetControl<Button>("ForwardBtn"), Tip("Main_TipNavForward", AppCommandIds.NavigateForward));
+            ToolTip.SetTip(grid.GetControl<Button>("SourceViewBtn"), Tip("Main_TipViewSource", AppCommandIds.ViewSource));
+            ToolTip.SetTip(grid.GetControl<Button>("DiffViewBtn"), Tip("Main_TipViewDiff", AppCommandIds.ViewDiff));
+            ToolTip.SetTip(grid.GetControl<Button>("BlameViewBtn"), Tip("Main_TipViewBlame", AppCommandIds.ViewBlame));
+            ToolTip.SetTip(grid.GetControl<Button>("ToggleDiffLayoutBtn"), Tip("Main_TipToggleDiffLayout", AppCommandIds.ToggleDiffLayout));
+            ToolTip.SetTip(grid.GetControl<Button>("IgnoreWhitespaceBtn"), Tip("Main_TipIgnoreWhitespace", AppCommandIds.ToggleWhitespace));
+            ToolTip.SetTip(grid.GetControl<Button>("PrevHunkBtn"), Tip("Main_TipPrevHunk", AppCommandIds.PrevHunk));
+            ToolTip.SetTip(grid.GetControl<Button>("NextHunkBtn"), Tip("Main_TipNextHunk", AppCommandIds.NextHunk));
+            ToolTip.SetTip(grid.GetControl<Button>("JumpToSourceBtn"), Tip("Main_TipJumpToSource", AppCommandIds.JumpDiffToSource));
+        }
 
         UpdateTitleBar();
     }
@@ -335,10 +424,10 @@ public partial class MainWindow : Window
             _syntaxService.SyncTheme(Application.Current.ActualThemeVariant);
         }
 
-        SourceViewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
-        BlameViewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
-        DiffViewer.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize, settings.EffectiveDiffColors);
-        DiffViewer.RefreshTheme();
+        SourceViewer?.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
+        BlameViewer?.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize);
+        DiffViewer?.Configure(_syntaxService, settings.CodeFontFamily, settings.CodeFontSize, settings.EffectiveDiffColors);
+        DiffViewer?.RefreshTheme();
     }
 
     private async Task<string?> PickRepositoryFolderAsync()
@@ -514,7 +603,7 @@ public partial class MainWindow : Window
 
     private async void OnWorkingFileSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_switchingListSelection || sender is not ListBox list || list.SelectedItem is not FileChangeItemViewModel item)
+        if (WorkspaceGrid is null || _switchingListSelection || sender is not ListBox list || list.SelectedItem is not FileChangeItemViewModel item)
         {
             return;
         }
@@ -813,7 +902,12 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainWindowViewModel.ActiveTab) or nameof(MainWindowViewModel.StagedHeader)
+        if (e.PropertyName == nameof(MainWindowViewModel.HasRepo))
+        {
+            if (_vm.HasRepo) CreateWorkspace();
+            else ReleaseWorkspace();
+        }
+        else if (e.PropertyName is nameof(MainWindowViewModel.ActiveTab) or nameof(MainWindowViewModel.StagedHeader)
             or nameof(MainWindowViewModel.UnstagedHeader))
         {
             SyncWorkingFileSelection();
@@ -831,7 +925,7 @@ public partial class MainWindow : Window
 
     private void SyncWorkingFileSelection()
     {
-        if (_switchingListSelection) return;
+        if (WorkspaceGrid is null || _switchingListSelection) return;
         _switchingListSelection = true;
         try
         {
@@ -850,7 +944,7 @@ public partial class MainWindow : Window
 
     private void SyncSidebarColumnWidth()
     {
-        if (WorkspaceGrid.ColumnDefinitions.Count == 0)
+        if (WorkspaceGrid is null || WorkspaceGrid.ColumnDefinitions.Count == 0)
         {
             return;
         }
@@ -882,7 +976,7 @@ public partial class MainWindow : Window
 
     private void ClampSidebarOnResize()
     {
-        if (!_vm.IsSidebarVisible || WorkspaceGrid.Bounds.Width <= 0 || WorkspaceGrid.ColumnDefinitions.Count == 0)
+        if (WorkspaceGrid is null || !_vm.IsSidebarVisible || WorkspaceGrid.Bounds.Width <= 0 || WorkspaceGrid.ColumnDefinitions.Count == 0)
         {
             return;
         }
@@ -903,6 +997,7 @@ public partial class MainWindow : Window
 
     private void UpdateCommentsDrawerPresentation()
     {
+        if (WorkspaceGrid is null) return;
         if (!_vm.IsCommentsDrawerVisible)
         {
             CommentsOverlayBackdrop.IsVisible = false;
@@ -944,25 +1039,18 @@ public partial class MainWindow : Window
     {
         if (keepMode != CodeViewMode.Diff)
         {
-            DiffViewer.Clear();
+            DiffViewer?.Clear();
         }
 
         if (keepMode != CodeViewMode.Source)
         {
-            SourceViewer.Clear();
+            SourceViewer?.Clear();
         }
 
         if (keepMode != CodeViewMode.Blame)
         {
-            BlameViewer.Clear();
+            BlameViewer?.Clear();
         }
-    }
-
-    private void ReleaseHighlightingCaches()
-    {
-        SourceViewer.DisposeResources();
-        BlameViewer.DisposeResources();
-        _syntaxService.ResetCaches();
     }
 
     private void ScheduleMemoryTrim()
