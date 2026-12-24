@@ -94,7 +94,7 @@ dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-
 | macOS Intel | `OsxX64` | `bin/publish/osx-x64/VonSense.app` |
 | macOS Apple Silicon | `OsxArm64` | `bin/publish/osx-arm64/VonSense.app` |
 
-The target computer needs Git to review repositories but can run the published app without installing .NET. On first launch, VonSense extracts the embedded native libraries to `VonSense/native` under the current user’s local data directory. Subsequent launches verify SHA-256 checksums before reusing the files. You can delete this cache after closing all instances. Regular `dotnet build` and `dotnet run` commands still produce standard development builds.
+The target computer needs Git to review repositories but can run the published app without installing .NET. VonSense extracts embedded native libraries to `VonSense/native` under the current user’s local data directory and verifies SHA-256 checksums before loading them. The first symbol query loads the Tree-sitter runtime and the grammar for the requested language. You can delete this cache after closing all instances. Regular `dotnet build` and `dotnet run` commands still produce standard development builds.
 
 To check dependencies on the target machine, run the published executable with `--verify-native` as its only argument. For example, on Apple Silicon, run `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`. This checks an in-memory SQLite database, a Skia bitmap, a HarfBuzz text buffer, syntax highlighting, and seven Tree-sitter grammars without opening a window. Exit code 0 indicates success.
 

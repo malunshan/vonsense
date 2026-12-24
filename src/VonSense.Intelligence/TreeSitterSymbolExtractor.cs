@@ -20,6 +20,8 @@ public static class TreeSitterSymbolExtractor
 {
     private const int MaxFileSizeBytes = 512 * 1024;
     private static readonly ConcurrentDictionary<SupportedSyntaxLanguage, Language?> LanguageCache = new();
+    // 仅单文件发布时由宿主提供。识别语言和筛选路径均不触发原生库加载。
+    internal static Action<SupportedSyntaxLanguage>? PrepareNativeLanguage { get; set; }
 
     public static SupportedSyntaxLanguage DetectLanguage(string filePath)
     {
@@ -51,14 +53,11 @@ public static class TreeSitterSymbolExtractor
             return [];
         }
 
-        var tsLanguage = GetOrLoadLanguage(langKind);
-        if (tsLanguage is null)
-        {
-            return [];
-        }
-
         try
         {
+            var tsLanguage = GetOrLoadLanguage(langKind);
+            if (tsLanguage is null) return [];
+
             var parseText = langKind == SupportedSyntaxLanguage.Cpp &&
                             sourceCode.Contains("export", StringComparison.Ordinal)
                 ? SanitizeCppModuleExports(sourceCode)
@@ -87,6 +86,7 @@ public static class TreeSitterSymbolExtractor
     {
         return LanguageCache.GetOrAdd(kind, k =>
         {
+            PrepareNativeLanguage?.Invoke(k);
             string[] candidates = k switch
             {
                 SupportedSyntaxLanguage.C => ["C", "c"],

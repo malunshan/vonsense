@@ -8,5 +8,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="VonSense.Tests" />
+    <InternalsVisibleTo Include="VonSense" />
   </ItemGroup>
 </Project>

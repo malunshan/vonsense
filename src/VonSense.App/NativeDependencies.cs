@@ -11,6 +11,7 @@ namespace VonSense.App;
 internal static class NativeDependencies
 {
     private const string Prefix = "VonSense.Native.";
+    private static readonly Dictionary<string, string> Pending = new(StringComparer.Ordinal);
 
     public static void Load()
     {
@@ -37,8 +38,56 @@ internal static class NativeDependencies
             var bundleId = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', resources)));
             var directory = Path.Combine(cache, Convert.ToHexString(bundleId));
             Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            LoadFromCache(directory, resources);
             AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", directory + Path.DirectorySeparatorChar);
+            cache = directory;
+        }
+
+        var startup = new List<string>();
+        foreach (var resource in resources)
+        {
+            var name = Path.GetFileNameWithoutExtension(resource[(Prefix.Length + SHA256.HashSizeInBytes * 2 + 1)..]);
+            if (name.StartsWith("lib", StringComparison.Ordinal)) name = name[3..];
+            if (name is "tree-sitter" || name.StartsWith("tree-sitter-", StringComparison.Ordinal))
+                Pending.Add(name, resource);
+            else
+                startup.Add(resource);
+        }
+
+        LoadLibraries(cache, startup);
+        TreeSitterSymbolExtractor.PrepareNativeLanguage = language =>
+        {
+            var grammar = language switch
+            {
+                SupportedSyntaxLanguage.C => "c",
+                SupportedSyntaxLanguage.Cpp => "cpp",
+                SupportedSyntaxLanguage.CSharp => "c-sharp",
+                SupportedSyntaxLanguage.Python => "python",
+                SupportedSyntaxLanguage.TypeScript => "typescript",
+                SupportedSyntaxLanguage.Tsx => "tsx",
+                SupportedSyntaxLanguage.JavaScript => "javascript",
+                _ => throw new ArgumentOutOfRangeException(nameof(language))
+            };
+            // 多个索引线程可能同时首次解析不同语言。运行库的导入解析器只能注册一次。
+            lock (Pending)
+            {
+                LoadOnce("tree-sitter");
+                LoadOnce("tree-sitter-" + grammar);
+            }
+        };
+
+        void LoadOnce(string name)
+        {
+            if (!Pending.TryGetValue(name, out var resource)) return;
+            LoadLibraries(cache, [resource]);
+            Pending.Remove(name);
+        }
+    }
+
+    private static void LoadLibraries(string cache, IReadOnlyList<string> resources)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            LoadFromCache(cache, resources);
             return;
         }
 
@@ -66,7 +115,7 @@ internal static class NativeDependencies
         }
     }
 
-    private static void LoadFromCache(string cache, string[] resources)
+    private static void LoadFromCache(string cache, IReadOnlyList<string> resources)
     {
         var assembly = typeof(NativeDependencies).Assembly;
         foreach (var resource in resources)
@@ -182,10 +231,14 @@ internal static class NativeDependencies
             ("ts", "function Probe() {}"),
             ("tsx", "function Probe() { return <div/>; }")
         ];
+        if (Pending.Count != samples.Length + 1)
+            throw new InvalidOperationException("Tree-sitter must stay unloaded until the first symbol query.");
+
+        var remaining = samples.Length;
         foreach (var (extension, text) in samples)
         {
             var symbols = TreeSitterSymbolExtractor.ExtractSymbols($"Probe.{extension}", text);
-            if (!symbols.Any(symbol => symbol.SymbolName == "Probe"))
+            if (Pending.Count != --remaining || !symbols.Any(symbol => symbol.SymbolName == "Probe"))
             {
                 throw new InvalidOperationException($"Tree-sitter failed for .{extension}.");
             }

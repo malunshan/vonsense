@@ -89,7 +89,7 @@ dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-
 | macOS Intel | `OsxX64` | `bin/publish/osx-x64/VonSense.app` |
 | macOS Apple Silicon | `OsxArm64` | `bin/publish/osx-arm64/VonSense.app` |
 
-目标电脑无需安装 .NET，审查仓库仍需 Git。原生依赖嵌入可执行文件，首次启动解压到当前用户本地数据目录下的 `VonSense/native`，后续按 SHA-256 校验和复用。退出所有实例后可删除该缓存。日常 `dotnet build` 和 `dotnet run` 保留常规开发输出。
+目标电脑无需安装 .NET，审查仓库仍需 Git。原生依赖嵌入可执行文件，使用时解压到当前用户本地数据目录下的 `VonSense/native`，加载前按 SHA-256 校验。首次解析符号时才加载 Tree-sitter 运行库和对应语言的语法库。退出所有实例后可删除该缓存。日常 `dotnet build` 和 `dotnet run` 保留常规开发输出。
 
 如需在目标机检查依赖，可给可执行文件传入 `--verify-native`。例如在 macOS Apple Silicon 上运行 `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`。该模式不打开窗口，会测试 SQLite 内存数据库、Skia 位图、HarfBuzz 文本缓冲区、语法高亮和七种 Tree-sitter 语法，成功时退出码为 0。
 
