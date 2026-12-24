@@ -84,6 +84,17 @@ internal static class Program
         File.WriteAllText(Path.Combine(repo, text.Path), "");
         RunGit(repo, "-c", "core.autocrlf=false", "add", text.Path);
         File.WriteAllText(Path.Combine(repo, text.Path), string.Concat(Enumerable.Repeat(new string('x', 63) + "\n", 65536)));
+        var sparse = new FileChangeItem("sparse.txt", null, FileChangeStatus.Modified, false);
+        var sparsePath = Path.Combine(repo, sparse.Path);
+        var padding = new string('x', 58);
+        using (var writer = File.CreateText(sparsePath))
+            for (var i = 0; i < 65536; i++) writer.Write($"{i:D5}{padding}\n");
+        RunGit(repo, "-c", "core.autocrlf=false", "add", sparse.Path);
+        using (var stream = File.OpenWrite(sparsePath))
+        {
+            stream.Position = 32768 * 64;
+            stream.WriteByte((byte)'Y');
+        }
         using (var file = File.Create(Path.Combine(repo, binary.Path))) file.SetLength(32 * 1024 * 1024);
         var sample = string.Concat(Enumerable.Repeat("needle" + new string('z', 505) + "\n", 50));
         for (var i = 0; i < 200; i++) File.WriteAllText(Path.Combine(repo, $"s{i}.txt"), sample);
@@ -97,6 +108,15 @@ internal static class Program
                 throw new InvalidDataException(file.Path);
         }
 
+        async Task SparsePreview(bool deferred)
+        {
+            var data = await git.GetFilePreviewAsync(repo, Target, sparse, allowDeferredContext: deferred);
+            if (data.Diff.Hunks.Count != 1 || (deferred
+                ? data.DeferredContext?.NewLineCount != 65536 || data.NewLines.Count != 0 || data.OldLines.Count != 0
+                : data.NewLines[32768][0] != 'Y' || data.OldLines[32768][0] == 'Y'))
+                throw new InvalidDataException(sparse.Path);
+        }
+
         async Task Search()
         {
             if ((await git.SearchTextAsync(repo, "needle")).Count != 100)
@@ -104,11 +124,15 @@ internal static class Program
         }
 
         await Preview(text);
+        await SparsePreview(false);
+        await SparsePreview(true);
         await Preview(binary);
         await Search();
         for (var i = 1; i <= 3; i++)
         {
             await MeasureAsync("Diff", () => Preview(text));
+            await MeasureAsync("Snapshots", () => SparsePreview(false));
+            await MeasureAsync("Deferred", () => SparsePreview(true));
             await MeasureAsync("Binary", () => Preview(binary));
             await MeasureAsync("Search", Search);
         }
@@ -179,6 +203,7 @@ internal static class Program
             await CheckWorkspaceReopenAsync(vm, host, repo);
             await CheckDiffRowsAsync(vm, host);
             await CheckDefinitionNavigationAsync(vm);
+            CheckGrammarBudget();
         }
         finally
         {
@@ -214,6 +239,8 @@ internal static class Program
         }
         var expanded = list.Items.OfType<DiffSplitLineRow>().Single(r => r.Right.LineNumber == 20);
         if (expanded.Right.CodePayload?.Text != "// example line 19" ||
+            expanded.Right.CodePayload.Syntax.Spans is not { Count: > 0 } ||
+            expanded.Left.CodePayload?.Syntax.Spans is not { Count: > 0 } ||
             list.Items.OfType<DiffExpandGapRow>().First().HiddenCount != gap.HiddenCount - 20)
             throw new InvalidDataException("Wrong expanded range");
 
@@ -226,6 +253,107 @@ internal static class Program
         if (block.Payload?.Text != "public class Changed {}" || block.Bounds.Width <= 0)
             throw new InvalidDataException("Wrong unified code cell");
         viewer.SetLayoutMode(DiffLayoutMode.Split);
+        await CheckDeferredGapsAsync(viewer, list, vm.RepoPath);
+    }
+
+    private static async Task CheckDeferredGapsAsync(DiffViewerControl viewer, ListBox list, string repo)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(repo)!, "gap-test")).FullName;
+        RunGit(folder, "init", "-q");
+        var file = new FileChangeItem("Comment.cs", null, FileChangeStatus.Modified, false);
+        var path = Path.Combine(folder, file.Path);
+        var lines = Enumerable.Range(1, 3000).Select(i => $"// {i} {new string('x', 95)}").ToArray();
+        lines[1470] = "/*";
+        lines[1499] = "int original = 1;";
+        lines[1530] = "*/";
+        File.WriteAllLines(path, lines);
+        RunGit(folder, "add", file.Path);
+        lines[1499] = "int changed = 2;";
+        File.WriteAllLines(path, lines);
+        var preview = await new GitService().GetFilePreviewAsync(folder, Target, file, allowDeferredContext: true);
+        var context = preview.DeferredContext ?? throw new InvalidDataException("Expected bounded diff context");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayed = context with
+        {
+            ReadOldLinesAsync = async (start, count, ct) =>
+            {
+                if (start == 1) await release.Task.WaitAsync(ct);
+                return await context.ReadOldLinesAsync(start, count, ct);
+            }
+        };
+        viewer.LoadDiff(preview with { DeferredContext = delayed }, DiffLayoutMode.Split, true, 1500);
+        var gaps = list.Items.OfType<DiffExpandGapRow>().ToArray();
+        foreach (var gap in gaps)
+        {
+            list.ScrollIntoView(gap);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var button = list.GetVisualDescendants().OfType<Button>().First(b =>
+                Equals(b.DataContext, gap) && Equals(b.Content, AppLocalization.GetString("Diff_ExpandTop20")));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (gap.GapIndex == 0)
+            {
+                var bottom = list.GetVisualDescendants().OfType<Button>().First(b =>
+                    Equals(b.DataContext, gap) && Equals(b.Content, AppLocalization.GetString("Diff_ExpandBottom20")));
+                bottom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+        }
+        await WaitForExpansionAsync(1);
+        release.SetResult();
+        await WaitForExpansionAsync(0);
+        var changed = list.Items.OfType<DiffSplitLineRow>().Single(r => r.Right.LineNumber == 1500);
+        if (!IsComment(changed.Left) || !IsComment(changed.Right))
+            throw new InvalidDataException("Lost block comment state across a hidden range");
+
+        foreach (var clear in new[] { false, true })
+        {
+            var read = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            CancellationToken token = default;
+            var blocked = context with
+            {
+                ReadOldLinesAsync = (_, _, ct) =>
+                {
+                    calls++;
+                    token = ct;
+                    return read.Task;
+                }
+            };
+            viewer.LoadDiff(preview with { DeferredContext = blocked }, DiffLayoutMode.Split, true);
+            var gap = list.Items.OfType<DiffExpandGapRow>().First();
+            list.ScrollIntoView(gap);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var button = list.GetVisualDescendants().OfType<Button>().First(b =>
+                Equals(b.DataContext, gap) && Equals(b.Content, AppLocalization.GetString("Diff_ExpandTop20")));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (clear) viewer.Clear();
+            else viewer.LoadDiff(preview, DiffLayoutMode.Split, true);
+            read.SetResult(Enumerable.Repeat("stale", 20).ToArray());
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            if (!token.IsCancellationRequested || calls != 1 ||
+                (!clear && list.Items.OfType<DiffExpandGapRow>().First().HiddenCount != gap.HiddenCount))
+                throw new InvalidDataException("Stale deferred reads survived a diff change");
+        }
+        Console.WriteLine("Gap queue passed: 40 lines, independent gaps, reload and clear cancellation");
+
+        viewer.LoadDiff(preview with { DeferredContext = context with { SyntaxPrefix = [] } }, DiffLayoutMode.Split, true);
+        if (list.Items.OfType<DiffSplitLineRow>().Single(r => r.Right.LineNumber == 1500)
+            .Right.CodePayload?.Syntax.Spans is { Count: > 0 })
+            throw new InvalidDataException("Guessing syntax with missing prefix");
+
+        static bool IsComment(DiffSplitCell cell) =>
+            cell.CodePayload?.Syntax.Spans is [{ IsItalic: true, Start: 0 } span] && span.Length == cell.CodePayload.Text.Length;
+
+        async Task WaitForExpansionAsync(int index)
+        {
+            var timeout = Stopwatch.StartNew();
+            while (!list.Items.OfType<DiffExpandGapRow>().Any(g =>
+                g.GapIndex == index && g.HiddenCount == gaps[index].HiddenCount - (index == 0 ? 40 : 20)))
+            {
+                if (timeout.Elapsed > TimeSpan.FromSeconds(5)) throw new InvalidDataException($"Lost expansion {index}");
+                await Task.Delay(30);
+            }
+        }
     }
 
     private static async Task CheckDefinitionNavigationAsync(MainWindowViewModel vm)
@@ -309,17 +437,23 @@ internal static class Program
             if (changed.Right.LineNumber != (small ? 101 : 3001) ||
                 list.Items.OfType<DiffExpandGapRow>().Count() != 2)
                 throw new InvalidDataException($"Wrong diff for {file.Path}");
-            if (small && changed.Right.CodePayload?.Syntax.Spans is not { Count: > 0 })
+            if (changed.Right.CodePayload?.Syntax.Spans is not { Count: > 0 })
                 throw new InvalidDataException("Missing C# syntax");
+            if (!small && changed.Right.CodePayload.Syntax.Lines?.Count > 8)
+                throw new InvalidDataException("Folded lines reached the syntax highlighter");
             previous = changed.Right.CodePayload!.Syntax;
         }
         var sample = files.Single(f => f.Path == "Sample00.cs");
         await vm.OpenFileAsync(Target, sample, CodeViewMode.Source);
-        await vm.OpenFileAsync(Target, sample, CodeViewMode.Blame);
         var source = sourceHost.Child!.FindControl<TextEditor>("Editor")!;
+        CheckHighlighting(source, 1);
+        await vm.OpenFileAsync(Target, sample, CodeViewMode.Blame);
         var blame = blameHost.Child!.FindControl<TextEditor>("Editor")!;
-        CheckHighlighting(source, blame, 1);
+        CheckHighlighting(source, 0);
+        CheckHighlighting(blame, 1);
         await vm.OpenFileAsync(Target, sample, CodeViewMode.Diff);
+        CheckHighlighting(source, 0);
+        CheckHighlighting(blame, 0);
         LineSyntax CurrentSyntax() => list.Items.OfType<DiffSplitLineRow>()
             .Single(row => row.Right.LineNumber == 101).Right.CodePayload!.Syntax;
         var beforeRefresh = CurrentSyntax();
@@ -350,10 +484,44 @@ internal static class Program
 
     private static void CheckHighlighting(TextEditor source, TextEditor blame, int expected)
     {
-        foreach (var editor in new[] { source, blame })
+        CheckHighlighting(source, expected);
+        CheckHighlighting(blame, expected);
+    }
+
+    private static void CheckHighlighting(TextEditor editor, int expected)
+    {
+        if (editor.TextArea.TextView.LineTransformers.OfType<TextMateColoringTransformer>().Count() != expected)
+            throw new InvalidDataException($"Expected {expected} TextMate transformer(s) on editor");
+    }
+
+    private static void CheckGrammarBudget()
+    {
+        var syntax = new SyntaxHighlightService();
+        var pending = syntax.TokenizeLines("first.cs", ["// retained"]);
+        var editor = new TextEditor();
+        SyntaxHighlightService.EditorHighlightSession? session = null;
+        try
         {
-            if (editor.TextArea.TextView.LineTransformers.OfType<TextMateColoringTransformer>().Count() != expected)
-                throw new InvalidDataException($"Expected {expected} TextMate transformer(s) per editor");
+            foreach (var ext in new[] { "cs", "py", "js", "ts", "cpp", "java", "go", "rs", "json", "html", "css", "sql" })
+            {
+                var file = "test." + ext;
+                syntax.ApplyEditorLanguage(editor, ref session, file);
+                var lines = syntax.TokenizeLines(file, ["value"]);
+                if (session is null || lines.Count != 1 || syntax.CachedGrammarCount is < 1 or > 2)
+                    throw new InvalidDataException($"Unexpected grammar count for {ext}: {syntax.CachedGrammarCount}");
+            }
+            if (pending[0].Count == 0) throw new InvalidDataException("Eviction invalidated deferred syntax");
+            syntax.TrimRegistryCaches(1);
+            if (syntax.CachedGrammarCount != 0) throw new InvalidDataException("Registry trim failed");
+            var retained = session;
+            syntax.ApplyEditorLanguage(editor, ref session, "another.sql");
+            if (session != retained || syntax.CachedGrammarCount != 0)
+                throw new InvalidDataException("Unchanged editor reloaded trimmed grammar");
+            Console.WriteLine("Grammar budget passed for 12 languages, retained syntax and unchanged editor");
+        }
+        finally
+        {
+            SyntaxHighlightService.UninstallFromEditor(editor, ref session);
         }
     }
 

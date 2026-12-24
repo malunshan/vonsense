@@ -1,12 +1,14 @@
-using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Styling;
 using AvaloniaEdit;
+using AvaloniaEdit.Document;
 using AvaloniaEdit.TextMate;
 using TextMateSharp.Grammars;
+using TextMateSharp.Model;
 using TextMateSharp.Registry;
 using TextMateSharp.Themes;
+using VonSense.Core.Helpers;
 using TmFontStyle = TextMateSharp.Themes.FontStyle;
 
 namespace VonSense.App.Services;
@@ -20,21 +22,19 @@ public readonly record struct SyntaxTokenSpan(
 
 public sealed class SyntaxHighlightService
 {
-    private const int MaxTokenizedLines = 5000;
     private const int MaxLineLength = 1500;
 
-    private sealed class EditorHighlightState
-    {
-        public ThemeName Theme;
-        public string? ScopeName;
-    }
-
     private readonly Dictionary<string, IBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConditionalWeakTable<TextMate.Installation, EditorHighlightState> _appliedEditorStates = new();
     private readonly object _sync = new();
     private ThemeName _themeName = ThemeName.DarkPlus;
     private RegistryOptions? _registryOptions;
-    private Registry? _registry;
+    private const int GrammarBudget = 2;
+    private SharedRegistryState? _sharedRegistry;
+
+    public int CachedGrammarCount
+    {
+        get { lock (_sync) return _sharedRegistry?.LoadedGrammarCount ?? 0; }
+    }
 
     // 在 _sync 内按需创建，关闭最后一个仓库时仅释放引用。
     private RegistryOptions Options => _registryOptions ??= new CodeRegistryOptions(_themeName);
@@ -51,7 +51,7 @@ public sealed class SyntaxHighlightService
 
             _themeName = target;
             _registryOptions = null;
-            _registry = null;
+            _sharedRegistry = null;
         }
     }
 
@@ -60,46 +60,21 @@ public sealed class SyntaxHighlightService
         lock (_sync)
         {
             _registryOptions = null;
-            _registry = null;
+            _sharedRegistry = null;
             _brushCache.Clear();
             _brushCache.TrimExcess();
         }
     }
 
-    public TextMate.Installation? InstallOnEditor(TextEditor editor, string? filePath)
+    public static void UninstallFromEditor(TextEditor editor, ref EditorHighlightSession? session)
     {
-        SyncTheme(Application.Current?.ActualThemeVariant);
-
-        RegistryOptions options;
-        ThemeName currentTheme;
-        lock (_sync)
+        if (session is not null)
         {
-            options = Options;
-            currentTheme = _themeName;
+            session.Dispose();
+            session = null;
         }
 
-        var installation = editor.InstallTextMate(options);
-        var scope = ResolveScopeName(options, filePath);
-        _appliedEditorStates.AddOrUpdate(installation, new EditorHighlightState
-        {
-            Theme = currentTheme,
-            ScopeName = scope
-        });
-        if (!string.IsNullOrEmpty(scope))
-        {
-            installation.SetGrammar(scope);
-        }
-
-        return installation;
-    }
-
-    public static void UninstallFromEditor(TextEditor editor, ref TextMate.Installation? installation)
-    {
-        if (installation is null) return;
-        installation.Dispose();
-        installation = null;
-
-        // AvaloniaEdit.TextMate 11.3 的 Dispose 后，着色器仍可能通过 TextView 持有语法和正则表。
+        // 兜底清除可能残留的着色器，避免 TextView 继续持有语法和正则表。
         var transformers = editor.TextArea.TextView.LineTransformers;
         for (var i = transformers.Count - 1; i >= 0; i--)
         {
@@ -107,67 +82,56 @@ public sealed class SyntaxHighlightService
         }
     }
 
-    public void UpdateEditorLanguage(TextMate.Installation? installation, string? filePath)
+    public void ApplyEditorLanguage(TextEditor editor, ref EditorHighlightSession? session, string? filePath)
     {
-        if (installation is null)
+        SyncTheme(Application.Current?.ActualThemeVariant);
+        var (themeName, scope) = ResolveEditorLanguage(filePath);
+        if (string.IsNullOrEmpty(scope))
+        {
+            UninstallFromEditor(editor, ref session);
+            return;
+        }
+        if (session is not null && session.AppliedTheme == themeName &&
+            string.Equals(session.AppliedScope, scope, StringComparison.Ordinal)) return;
+
+        (var theme, var grammar, themeName, scope) = ResolveSharedState(filePath);
+        if (theme is null || grammar is null || string.IsNullOrEmpty(scope))
+        {
+            UninstallFromEditor(editor, ref session);
+            return;
+        }
+
+        if (session is null)
+        {
+            session = new EditorHighlightSession(editor, theme, grammar, themeName, scope);
+            return;
+        }
+
+        var themeChanged = session.AppliedTheme != themeName;
+        var scopeChanged = !string.Equals(session.AppliedScope, scope, StringComparison.Ordinal);
+        if (!themeChanged && !scopeChanged)
         {
             return;
         }
 
-        SyncTheme(Application.Current?.ActualThemeVariant);
-        RegistryOptions options;
-        ThemeName currentTheme;
-        lock (_sync)
-        {
-            options = Options;
-            currentTheme = _themeName;
-        }
-
-        var state = _appliedEditorStates.GetOrCreateValue(installation);
-        var themeChanged = state.Theme != currentTheme;
-        if (themeChanged)
-        {
-            installation.SetTheme(options.LoadTheme(currentTheme));
-            state.Theme = currentTheme;
-        }
-
-        var scope = ResolveScopeName(options, filePath);
-        if (!string.IsNullOrEmpty(scope) &&
-            (themeChanged || !string.Equals(state.ScopeName, scope, StringComparison.Ordinal)))
-        {
-            installation.SetGrammar(scope);
-            state.ScopeName = scope;
-        }
-        else if (string.IsNullOrEmpty(scope))
-        {
-            state.ScopeName = null;
-        }
+        session.Update(theme, grammar, themeName, scope, themeChanged, scopeChanged);
     }
 
     public IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>> TokenizeLines(
         string? filePath,
-        IReadOnlyList<string> lines)
+        IReadOnlyList<string> lines,
+        IReadOnlyList<int>? lineNumbers = null,
+        IEnumerable<string>? hiddenLines = null)
     {
-        if (lines.Count == 0 || lines.Count > MaxTokenizedLines)
+        if (lines.Count == 0 || lines.Count > DiffLineSource.MaxSyntaxLines)
         {
             return [];
         }
 
         SyncTheme(Application.Current?.ActualThemeVariant);
-
-        IGrammar? grammar = null;
-        Theme theme;
-        lock (_sync)
-        {
-            var scope = ResolveScopeName(Options, filePath);
-            if (string.IsNullOrEmpty(scope)) return [];
-
-            _registry ??= new Registry(Options);
-            grammar = _registry.LoadGrammar(scope);
-            theme = _registry.GetTheme();
-        }
-
-        return grammar is null ? [] : new DeferredSyntax(lines.Count, Tokenize(lines, grammar, theme).GetEnumerator());
+        var (theme, grammar, _, _) = ResolveSharedState(filePath);
+        return grammar is null || theme is null ? [] : new DeferredSyntax(lines.Count,
+            Tokenize(lines, grammar, theme, lineNumbers, hiddenLines).GetEnumerator());
     }
 
     // Avalonia 在可视行首次需要颜色时取值，顺序推进 TextMate 状态以保留多行语法。
@@ -221,12 +185,23 @@ public sealed class SyntaxHighlightService
     }
 
     private IEnumerable<IReadOnlyList<SyntaxTokenSpan>> Tokenize(
-        IReadOnlyList<string> lines, IGrammar grammar, Theme theme)
+        IReadOnlyList<string> lines, IGrammar grammar, Theme theme, IReadOnlyList<int>? lineNumbers,
+        IEnumerable<string>? hiddenLines)
     {
         IStateStack? ruleStack = null;
-        foreach (var line in lines)
+        using var hidden = hiddenLines?.GetEnumerator();
+        var knownState = true;
+        var previousLine = 0;
+        for (var i = 0; i < lines.Count; i++)
         {
-            if (string.IsNullOrEmpty(line) || line.Length > MaxLineLength)
+            var line = lines[i];
+            if (lineNumbers is not null && knownState)
+            {
+                // 只推进隐藏行的状态，不生成颜色或缓存 token。前文不完整时不能猜测语法。
+                knownState = AdvanceHiddenLines(lineNumbers[i] - previousLine - 1) && line.Length <= MaxLineLength;
+                previousLine = lineNumbers[i];
+            }
+            if (!knownState || string.IsNullOrEmpty(line) || line.Length > MaxLineLength)
             {
                 yield return [];
                 continue;
@@ -287,10 +262,29 @@ public sealed class SyntaxHighlightService
             }
             catch
             {
+                if (lineNumbers is not null) knownState = false;
                 tokens = [];
             }
 
             yield return tokens;
+        }
+
+        bool AdvanceHiddenLines(int count)
+        {
+            try
+            {
+                for (var j = 0; j < count; j++)
+                {
+                    if (hidden is null || !hidden.MoveNext() || hidden.Current.Length > MaxLineLength) return false;
+                    if (hidden.Current.Length != 0)
+                        ruleStack = grammar.TokenizeLine(hidden.Current, ruleStack, TimeSpan.FromMilliseconds(50)).RuleStack;
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 
@@ -360,6 +354,264 @@ public sealed class SyntaxHighlightService
             }
 
             return theme;
+        }
+    }
+
+    /// <summary>切换仓库时若单份注册表已达到语法上限，则在加载新仓库语法前释放旧注册表，严格限制常驻语法数。</summary>
+    public void TrimRegistryCaches(int maxLoadedGrammars = GrammarBudget)
+    {
+        lock (_sync)
+        {
+            if (_sharedRegistry is { } state && state.LoadedGrammarCount >= maxLoadedGrammars)
+            {
+                _sharedRegistry = null;
+            }
+        }
+    }
+
+    /// <summary>替换编辑器文本前，如目标语言或主题已变更（或无语法），提前卸载旧会话，避免旧语法对新文本做无效分词。</summary>
+    public void PrepareEditorForLoad(TextEditor editor, ref EditorHighlightSession? session, string? filePath)
+    {
+        if (session is null) return;
+        SyncTheme(Application.Current?.ActualThemeVariant);
+        var (themeName, scope) = ResolveEditorLanguage(filePath);
+
+        if (string.IsNullOrEmpty(scope) ||
+            session.AppliedTheme != themeName ||
+            !string.Equals(session.AppliedScope, scope, StringComparison.Ordinal))
+        {
+            UninstallFromEditor(editor, ref session);
+        }
+    }
+
+    private (ThemeName ThemeName, string? Scope) ResolveEditorLanguage(string? filePath)
+    {
+        lock (_sync) return (_themeName, ResolveScopeName(Options, filePath));
+    }
+
+    private (Theme? Theme, IGrammar? Grammar, ThemeName ThemeName, string? Scope) ResolveSharedState(string? filePath)
+    {
+        lock (_sync)
+        {
+            var options = Options;
+            var scope = ResolveScopeName(options, filePath);
+            if (string.IsNullOrEmpty(scope))
+            {
+                return (null, null, _themeName, null);
+            }
+
+            // Registry 内部也会缓存语法。整体换代，仍在使用旧语法的会话可继续读取。
+            // 解析和加载同锁完成，避免并发请求先拿到同一个未满的注册表。
+            if (_sharedRegistry is null ||
+                (_sharedRegistry.LoadedGrammarCount >= GrammarBudget && !_sharedRegistry.Contains(scope)))
+            {
+                _sharedRegistry = new SharedRegistryState(options);
+            }
+            var grammar = _sharedRegistry.GetOrLoadGrammar(scope);
+            if (grammar is null)
+            {
+                _sharedRegistry = null;
+                return (null, null, _themeName, null);
+            }
+            return (_sharedRegistry.Theme, grammar, _themeName, scope);
+        }
+    }
+
+    private sealed class SharedRegistryState
+    {
+        private readonly object _grammarSync = new();
+        private readonly Registry _registry;
+        private readonly Dictionary<string, IGrammar> _grammars = new(StringComparer.Ordinal);
+
+        public SharedRegistryState(RegistryOptions options)
+        {
+            _registry = new Registry(options);
+            Theme = _registry.GetTheme();
+        }
+
+        public Theme Theme { get; }
+
+        public int LoadedGrammarCount
+        {
+            get
+            {
+                lock (_grammarSync) return _grammars.Count;
+            }
+        }
+
+        public bool Contains(string scope) => _grammars.ContainsKey(scope);
+
+        public IGrammar? GetOrLoadGrammar(string scope)
+        {
+            lock (_grammarSync)
+            {
+                if (_grammars.TryGetValue(scope, out var cached)) return cached;
+                var raw = _registry.LoadGrammar(scope);
+                if (raw is null) return null;
+                var wrapped = new SynchronizedGrammar(raw, _grammarSync);
+                _grammars[scope] = wrapped;
+                return wrapped;
+            }
+        }
+    }
+
+    private sealed class SynchronizedGrammar(IGrammar inner, object sync) : IGrammar
+    {
+        public bool IsCompiling
+        {
+            get
+            {
+                lock (sync) return inner.IsCompiling;
+            }
+        }
+
+        public string GetName()
+        {
+            lock (sync) return inner.GetName();
+        }
+
+        public string GetScopeName()
+        {
+            lock (sync) return inner.GetScopeName();
+        }
+
+        public ICollection<string> GetFileTypes()
+        {
+            lock (sync) return inner.GetFileTypes();
+        }
+
+        public ITokenizeLineResult TokenizeLine(string lineText)
+        {
+            lock (sync) return inner.TokenizeLine(lineText);
+        }
+
+        public ITokenizeLineResult TokenizeLine(string lineText, IStateStack prevState, TimeSpan timeLimit)
+        {
+            lock (sync) return inner.TokenizeLine(lineText, prevState, timeLimit);
+        }
+
+        public ITokenizeLineResult2 TokenizeLine2(string lineText)
+        {
+            lock (sync) return inner.TokenizeLine2(lineText);
+        }
+
+        public ITokenizeLineResult2 TokenizeLine2(string lineText, IStateStack prevState, TimeSpan timeLimit)
+        {
+            lock (sync) return inner.TokenizeLine2(lineText, prevState, timeLimit);
+        }
+    }
+
+    /// <summary>让 TextEditor 直接共享全局唯一的 TextMate 注册表与主题，避免每个编辑器重复实例化整套语法树。</summary>
+    public sealed class EditorHighlightSession : IDisposable
+    {
+        private readonly TextEditor _editor;
+        private readonly Action<Exception> _exceptionHandler;
+        private TextEditorModel? _editorModel;
+        private TMModel? _tmModel;
+        private TextMateColoringTransformer? _transformer;
+        private bool _disposed;
+
+        internal ThemeName AppliedTheme { get; set; }
+        internal string? AppliedScope { get; set; }
+
+        internal EditorHighlightSession(
+            TextEditor editor,
+            Theme theme,
+            IGrammar grammar,
+            ThemeName themeName,
+            string scope)
+        {
+            _editor = editor;
+            _exceptionHandler = static ex => System.Diagnostics.Debug.WriteLine(ex);
+            AppliedTheme = themeName;
+            AppliedScope = scope;
+
+            _transformer = new TextMateColoringTransformer(editor.TextArea.TextView, _exceptionHandler);
+            _transformer.SetTheme(theme);
+            editor.TextArea.TextView.LineTransformers.Add(_transformer);
+
+            AttachDocument(editor.Document, grammar);
+            editor.DocumentChanged += OnDocumentChanged;
+        }
+
+        private void AttachDocument(TextDocument? document, IGrammar? grammar)
+        {
+            DetachDocument();
+            if (document is null || _transformer is null) return;
+
+            _editorModel = new TextEditorModel(_editor.TextArea.TextView, document, _exceptionHandler);
+            _tmModel = new TMModel(_editorModel);
+            _tmModel.AddModelTokensChangedListener(_transformer);
+            _transformer.SetModel(document, _tmModel);
+            if (grammar is not null)
+            {
+                _tmModel.SetGrammar(grammar);
+                _transformer.SetGrammar(grammar);
+            }
+        }
+
+        private void DetachDocument()
+        {
+            if (_tmModel is not null)
+            {
+                if (_transformer is not null)
+                {
+                    _tmModel.RemoveModelTokensChangedListener(_transformer);
+                }
+
+                _tmModel.Dispose();
+                _tmModel = null;
+            }
+
+            _editorModel?.Dispose();
+            _editorModel = null;
+        }
+
+        private void OnDocumentChanged(object? sender, EventArgs e)
+        {
+            if (_disposed) return;
+            var grammar = _tmModel?.GetGrammar();
+            AttachDocument(_editor.Document, grammar);
+        }
+
+        internal void Update(
+            Theme theme,
+            IGrammar grammar,
+            ThemeName themeName,
+            string scope,
+            bool themeChanged,
+            bool scopeChanged)
+        {
+            if (_disposed || _transformer is null) return;
+
+            if (themeChanged)
+            {
+                _transformer.SetTheme(theme);
+                AppliedTheme = themeName;
+            }
+
+            if (themeChanged || scopeChanged)
+            {
+                _tmModel?.SetGrammar(grammar);
+                _transformer.SetGrammar(grammar);
+                AppliedScope = scope;
+                _editorModel?.InvalidateViewPortLines();
+                _editor.TextArea.TextView.Redraw();
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _editor.DocumentChanged -= OnDocumentChanged;
+            DetachDocument();
+            if (_transformer is not null)
+            {
+                _editor.TextArea.TextView.LineTransformers.Remove(_transformer);
+                _transformer.Dispose();
+                _transformer = null;
+            }
         }
     }
 }

@@ -218,7 +218,9 @@ public sealed class GitIntegrationTests : IDisposable
         text[8999] = "新内容";
         await File.WriteAllLinesAsync(path, text);
 
-        var preview = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file, ignoreWhitespace: true);
+        var preview = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file, ignoreWhitespace: true,
+            allowDeferredContext: true);
+        Assert.Null(preview.DeferredContext);
         await File.WriteAllTextAsync(path, "changed again");
         Assert.Single(preview.Diff.Hunks);
         Assert.Equal("line 5001", preview.OldLines[5000]);
@@ -272,6 +274,56 @@ public sealed class GitIntegrationTests : IDisposable
         var right = await _git.GetFilePreviewAsync(_repoDir, target, staged, sourceSide: DiffSide.Right);
         Assert.Equal("head\n", left.SourceContent);
         Assert.Equal("index\n", right.SourceContent);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Preview_SmallFileSharesUnchangedRangesAcrossHunks(bool trailingNewline)
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        var file = new FileChangeItem("中文 a.cs", null, FileChangeStatus.Modified, false);
+        var path = Path.Combine(_repoDir, file.Path);
+        var lines = Enumerable.Range(1, 120).Select(i => $"line {i}").ToList();
+        var original = string.Join('\n', lines) + "\n";
+        await File.WriteAllTextAsync(path, original);
+        await _git.StageFileAsync(_repoDir, file);
+        lines.InsertRange(15, ["插入 1", "插入 2"]);
+        lines.RemoveRange(74, 3);
+        var current = string.Join('\n', lines) + (trailingNewline ? "\n" : "");
+        await File.WriteAllTextAsync(path, current);
+        var preview = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file, allowDeferredContext: true);
+        Assert.Null(preview.DeferredContext);
+        Assert.True(preview.Diff.Hunks.Count >= 2);
+        Assert.Equal(original.Split('\n'), preview.OldLines);
+        Assert.Equal(current.Split('\n'), preview.NewLines);
+        Assert.Same(preview.Diff.Hunks[0].Lines.First(l => l.Kind == DiffLineKind.Added).Text, preview.NewLines[15]);
+    }
+
+    [Fact]
+    public async Task Preview_DeferredContextReadsPinnedBlobAfterIndexAndWorktreeChange()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        var file = new FileChangeItem("中文 (1).cs", null, FileChangeStatus.Modified, false);
+        var path = Path.Combine(_repoDir, file.Path);
+        var lines = Enumerable.Range(1, 16000).Select(i => $"行 {i}").ToList();
+        await File.WriteAllLinesAsync(path, lines);
+        await _git.StageFileAsync(_repoDir, file);
+        lines.InsertRange(12, ["新行 1", "新行 2"]);
+        lines[8500] = "改变";
+        await File.WriteAllLinesAsync(path, lines);
+        var preview = await _git.GetFilePreviewAsync(_repoDir, new WorkingTreeTarget(), file, allowDeferredContext: true);
+        Assert.Empty(preview.OldLines);
+        Assert.Empty(preview.NewLines);
+        var context = Assert.IsType<DeferredDiffContext>(preview.DeferredContext);
+        Assert.Equal(16000, context.OldLineCount);
+        Assert.Equal(16002, context.NewLineCount);
+        await File.WriteAllTextAsync(path, "replaced");
+        await _git.StageFileAsync(_repoDir, file);
+        Assert.Equal(["行 1", "行 2"], await context.ReadOldLinesAsync(1, 2, default));
+        Assert.Equal(["行 15999", "行 16000"], await context.ReadOldLinesAsync(15999, 2, default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            context.ReadOldLinesAsync(8000, 20, new CancellationToken(true)));
     }
 
     public void Dispose()

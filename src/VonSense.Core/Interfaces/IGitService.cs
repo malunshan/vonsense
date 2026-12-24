@@ -31,14 +31,15 @@ public interface IGitService
         bool ignoreWhitespace = false,
         CancellationToken ct = default);
 
-    // sourceSide 为空时供 Diff 使用，否则仅加载源码视图需要的一侧。
+    // 仅无批注的 Diff 允许延迟加载。返回 DeferredContext 时预览不持有完整的 OldLines/NewLines。
     Task<FilePreview> GetFilePreviewAsync(
         string repoPath,
         ReviewTarget target,
         FileChangeItem file,
         bool ignoreWhitespace = false,
         DiffSide? sourceSide = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        bool allowDeferredContext = false);
 
     Task<string> GetFileContentAsync(
         string repoPath,

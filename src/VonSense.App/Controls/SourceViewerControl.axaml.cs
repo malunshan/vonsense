@@ -7,7 +7,6 @@ using Avalonia.Threading;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
-using AvaloniaEdit.TextMate;
 using VonSense.App.Services;
 using VonSense.Core.Helpers;
 using VonSense.Core.Models;
@@ -31,7 +30,7 @@ public partial class SourceViewerControl : UserControl
     private readonly List<(int Offset, int Length, int Line)> _findMatches = [];
 
     private SyntaxHighlightService? _syntaxService;
-    private TextMate.Installation? _textMateInstallation;
+    private SyntaxHighlightService.EditorHighlightSession? _editorHighlight;
     private string? _currentFilePath;
     private int _findIndex = -1;
 
@@ -63,9 +62,9 @@ public partial class SourceViewerControl : UserControl
         Editor.TextArea.TextView.AddHandler(PointerPressedEvent, OnTextViewPointerPressed, RoutingStrategies.Tunnel);
         ActualThemeVariantChanged += (_, _) =>
         {
-            if (_syntaxService is not null && _textMateInstallation is not null)
+            if (_syntaxService is not null && !string.IsNullOrEmpty(_currentFilePath) && !string.IsNullOrEmpty(Editor.Text))
             {
-                _syntaxService.UpdateEditorLanguage(_textMateInstallation, _currentFilePath);
+                _syntaxService.ApplyEditorLanguage(Editor, ref _editorHighlight, _currentFilePath);
             }
         };
     }
@@ -83,13 +82,9 @@ public partial class SourceViewerControl : UserControl
         Editor.FontFamily = CodeFontService.Parse(fontFamily);
         Editor.FontSize = fontSize;
 
-        if (_textMateInstallation is not null)
+        if (!string.IsNullOrEmpty(_currentFilePath) && !string.IsNullOrEmpty(Editor.Text))
         {
-            syntaxService.UpdateEditorLanguage(_textMateInstallation, _currentFilePath);
-        }
-        else if (!string.IsNullOrEmpty(_currentFilePath))
-        {
-            _textMateInstallation = syntaxService.InstallOnEditor(Editor, _currentFilePath);
+            syntaxService.ApplyEditorLanguage(Editor, ref _editorHighlight, _currentFilePath);
         }
     }
 
@@ -97,19 +92,14 @@ public partial class SourceViewerControl : UserControl
     {
         _currentFilePath = filePath;
         EmptyOverlay.IsVisible = string.IsNullOrEmpty(content);
+        var effectivePath = string.IsNullOrEmpty(content) ? null : filePath;
+        _syntaxService?.PrepareEditorForLoad(Editor, ref _editorHighlight, effectivePath);
         Editor.Text = content;
         Editor.Document.UndoStack.ClearAll();
 
         if (_syntaxService is not null)
         {
-            if (_textMateInstallation is null)
-            {
-                _textMateInstallation = _syntaxService.InstallOnEditor(Editor, filePath);
-            }
-            else
-            {
-                _syntaxService.UpdateEditorLanguage(_textMateInstallation, filePath);
-            }
+            _syntaxService.ApplyEditorLanguage(Editor, ref _editorHighlight, effectivePath);
         }
 
         _changeMargin.UpdateMarkers(BuildLineMarkers(activeDiff));
@@ -538,6 +528,7 @@ public partial class SourceViewerControl : UserControl
         FindCountText.Text = "0 / 0";
         _changeMargin.UpdateMarkers([]);
         EmptyOverlay.IsVisible = true;
+        SyntaxHighlightService.UninstallFromEditor(Editor, ref _editorHighlight);
         if (!string.IsNullOrEmpty(Editor.Text))
         {
             Editor.Text = string.Empty;
@@ -549,6 +540,5 @@ public partial class SourceViewerControl : UserControl
     public void DisposeResources()
     {
         Clear();
-        SyntaxHighlightService.UninstallFromEditor(Editor, ref _textMateInstallation);
     }
 }

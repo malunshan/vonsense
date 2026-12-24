@@ -28,7 +28,7 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="Auto,*" Background="{DynamicResource BgCanvas}">
+  <Grid RowDefinitions="Auto,Auto,*" Background="{DynamicResource BgCanvas}">
     <!-- Submodule 变更提示横幅 -->
     <Border x:Name="SubmoduleBanner"
             Grid.Row="0"
@@ -72,8 +72,10 @@
       </StackPanel>
     </Border>
 
+    <TextBlock x:Name="GapError" Grid.Row="1" IsVisible="False" Margin="12,4"
+               TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
     <ListBox x:Name="DiffList"
-             Grid.Row="1"
+             Grid.Row="2"
              Focusable="True"
              Classes="diff-list"
              Background="{DynamicResource BgCanvas}"
@@ -220,7 +222,7 @@
     </ListBox>
 
     <Border x:Name="InfoOverlay"
-            Grid.Row="1"
+            Grid.Row="2"
             IsVisible="False"
             Background="{DynamicResource BgCanvas}">
       <TextBlock x:Name="InfoOverlayText"

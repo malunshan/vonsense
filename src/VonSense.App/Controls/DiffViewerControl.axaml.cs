@@ -22,15 +22,21 @@ public partial class DiffViewerControl : UserControl
         public int TotalCount { get; init; }
         public int HeadExpanded { get; set; }
         public int TailExpanded { get; set; }
+        public List<string>? HeadLines { get; set; }
+        public List<string>? TailLines { get; set; }
+        public SerialOperationQueue? Expansion { get; set; }
         public int Remaining => Math.Max(0, TotalCount - HeadExpanded - TailExpanded);
     }
 
     private SyntaxHighlightService? _syntaxService;
     private FileDiff? _fileDiff;
+    private DeferredDiffContext? _deferredContext;
     private IReadOnlyList<string> _oldLines = [];
     private IReadOnlyList<string> _newLines = [];
     private IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>> _oldSyntax = [];
     private IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>> _newSyntax = [];
+    private List<int>? _oldSyntaxNumbers;
+    private List<int>? _newSyntaxNumbers;
     private IReadOnlyList<ReviewComment> _comments = [];
     private DiffColorPaletteConfig _diffColors = DiffColorPaletteConfig.DefaultSoft;
     private DiffLayoutMode _layoutMode = DiffLayoutMode.Split;
@@ -114,16 +120,17 @@ public partial class DiffViewerControl : UserControl
         DiffSide focusSide = DiffSide.Right)
     {
         var diff = _fileDiff = preview.Diff;
+        _deferredContext = preview.DeferredContext;
         _layoutMode = layoutMode;
         _isWorkingTree = isWorkingTree;
         _comments = comments ?? [];
         ClearCommentFocus();
         _oldLines = preview.OldLines;
         _newLines = preview.NewLines;
-        RefreshSyntax(diff);
 
         SetSubmoduleSummary(submoduleSummary);
         ResetGaps();
+        RefreshSyntax(diff);
         RebuildRows();
 
         if (scrollToLine is > 0)
@@ -168,6 +175,7 @@ public partial class DiffViewerControl : UserControl
         _comments = comments;
         ClearCommentFocus();
         ResetGaps();
+        if (_deferredContext is not null && _fileDiff is not null) RefreshSyntax(_fileDiff);
         RebuildAtReadingPosition();
     }
 
@@ -196,8 +204,73 @@ public partial class DiffViewerControl : UserControl
     private void RefreshSyntax(FileDiff diff)
     {
         ReleaseSyntax();
-        _oldSyntax = _syntaxService?.TokenizeLines(diff.OldFilePath ?? diff.FilePath, _oldLines) ?? [];
-        _newSyntax = _syntaxService?.TokenizeLines(diff.FilePath, _newLines) ?? [];
+        if (_syntaxService is null) return;
+        var oldPath = diff.OldFilePath ?? diff.FilePath;
+        if (_deferredContext is null)
+        {
+            _oldSyntax = _syntaxService.TokenizeLines(oldPath, _oldLines);
+            _newSyntax = _syntaxService.TokenizeLines(diff.FilePath, _newLines);
+            return;
+        }
+
+        // 只索引补丁和已经展开的行。行号从 1 开始，语法表下标从 0 开始。
+        _oldSyntax = TokenizeVisible(oldPath, DiffSide.Left, out _oldSyntaxNumbers);
+        _newSyntax = TokenizeVisible(diff.FilePath, DiffSide.Right, out _newSyntaxNumbers);
+
+        IReadOnlyList<IReadOnlyList<SyntaxTokenSpan>> TokenizeVisible(string path, DiffSide side, out List<int>? numbers)
+        {
+            numbers = [];
+            var text = new List<string>();
+            foreach (var (line, value) in EnumerateVisibleLines(diff, side))
+            {
+                if (text.Count == DiffLineSource.MaxSyntaxLines)
+                {
+                    numbers = null;
+                    return [];
+                }
+                numbers.Add(line);
+                text.Add(value);
+            }
+            return _syntaxService.TokenizeLines(path, text, numbers, HiddenLines(_deferredContext.SyntaxPrefix));
+        }
+
+        // 两侧的隐藏行完全相同。使用旧版行号取值，各侧分别从自己的补丁行推进语法状态。
+        IEnumerable<string> HiddenLines(IReadOnlyList<string> prefix)
+        {
+            foreach (var gap in _gaps)
+            {
+                if (gap.Remaining == 0) continue;
+                var start = gap.OldStart - 1 + gap.HeadExpanded;
+                if (start + gap.Remaining > prefix.Count) yield break;
+                for (var i = 0; i < gap.Remaining; i++)
+                {
+                    yield return prefix[start + i];
+                }
+            }
+        }
+    }
+
+    private IEnumerable<(int Line, string Text)> EnumerateVisibleLines(FileDiff diff, DiffSide side)
+    {
+        var gapIndex = 0;
+        for (var i = 0; i <= diff.Hunks.Count; i++)
+        {
+            while (gapIndex < _gaps.Count && _gaps[gapIndex].BeforeHunk == i)
+            {
+                var gap = _gaps[gapIndex++];
+                var start = side == DiffSide.Left ? gap.OldStart : gap.NewStart;
+                if (gap.HeadLines is { } head)
+                    for (var j = 0; j < head.Count; j++) yield return (start + j, head[j]);
+                if (gap.TailLines is { } tail)
+                    for (var j = 0; j < tail.Count; j++) yield return (start + gap.TotalCount - tail.Count + j, tail[j]);
+            }
+            if (i == diff.Hunks.Count) break;
+            foreach (var line in diff.Hunks[i].Lines)
+            {
+                var number = side == DiffSide.Left ? line.OldLineNumber : line.NewLineNumber;
+                if (number.HasValue) yield return (number.Value, line.Text);
+            }
+        }
     }
 
     private void ReleaseSyntax()
@@ -206,6 +279,7 @@ public partial class DiffViewerControl : UserControl
         (_newSyntax as IDisposable)?.Dispose();
         _oldSyntax = [];
         _newSyntax = [];
+        _oldSyntaxNumbers = _newSyntaxNumbers = null;
     }
 
     private void RebuildAtReadingPosition()
@@ -358,14 +432,23 @@ public partial class DiffViewerControl : UserControl
         }
     }
 
+    private void ClearGaps()
+    {
+        foreach (var gap in _gaps) gap.Expansion?.Cancel();
+        GapError.IsVisible = false;
+        _gaps.Clear();
+    }
+
     private void ResetGaps()
     {
-        _gaps.Clear();
+        ClearGaps();
         if (_fileDiff is null || _fileDiff.IsBinary || (_fileDiff.Hunks.Count == 0 && _comments.Count == 0))
         {
             return;
         }
 
+        var oldCount = _deferredContext?.OldLineCount ?? _oldLines.Count;
+        var newCount = _deferredContext?.NewLineCount ?? _newLines.Count;
         int oldStart = 1, newStart = 1;
         for (var i = 0; i < _fileDiff.Hunks.Count; i++)
         {
@@ -375,11 +458,11 @@ public partial class DiffViewerControl : UserControl
             newStart = Math.Max(newStart, hunk.NewStart + hunk.NewCount);
         }
 
-        AddContext(_fileDiff.Hunks.Count, Math.Min(_oldLines.Count - oldStart + 1, _newLines.Count - newStart + 1));
+        AddContext(_fileDiff.Hunks.Count, Math.Min(oldCount - oldStart + 1, newCount - newStart + 1));
 
         void AddContext(int beforeHunk, int count)
         {
-            if (count <= 0 || newStart + count - 1 > _newLines.Count) return;
+            if (count <= 0 || newStart + count - 1 > newCount) return;
             foreach (var part in DiffContextHelper.SplitAtComments(oldStart, newStart, count, _comments))
             {
                 _gaps.Add(new GapExpansionState
@@ -519,7 +602,7 @@ public partial class DiffViewerControl : UserControl
         {
             var oldNum = gap.OldStart + i;
             var newNum = gap.NewStart + i;
-            var text = GetNewLineText(newNum);
+            var text = gap.HeadLines?[i] ?? GetNewLineText(newNum);
             var ctxLine = new DiffLine(DiffLineKind.Context, oldNum, newNum, text, false, []);
             rows.Add(_layoutMode == DiffLayoutMode.Unified
                 ? CreateUnifiedRow(ctxLine, palette)
@@ -541,7 +624,7 @@ public partial class DiffViewerControl : UserControl
         {
             var oldNum = gap.OldStart + i;
             var newNum = gap.NewStart + i;
-            var text = GetNewLineText(newNum);
+            var text = gap.TailLines?[i - tailStartOffset] ?? GetNewLineText(newNum);
             var ctxLine = new DiffLine(DiffLineKind.Context, oldNum, newNum, text, false, []);
             rows.Add(_layoutMode == DiffLayoutMode.Unified
                 ? CreateUnifiedRow(ctxLine, palette)
@@ -1210,34 +1293,51 @@ public partial class DiffViewerControl : UserControl
         }
     }
 
-    private void OnExpandTopClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: DiffExpandGapRow gapRow } && gapRow.GapIndex < _gaps.Count)
-        {
-            var gap = _gaps[gapRow.GapIndex];
-            gap.HeadExpanded += Math.Min(20, gap.Remaining);
-            RebuildRows();
-        }
-    }
+    private async void OnExpandTopClick(object? sender, RoutedEventArgs e) =>
+        await ExpandGapAsync(sender, fromBottom: false, all: false);
 
-    private void OnExpandBottomClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: DiffExpandGapRow gapRow } && gapRow.GapIndex < _gaps.Count)
-        {
-            var gap = _gaps[gapRow.GapIndex];
-            gap.TailExpanded += Math.Min(20, gap.Remaining);
-            RebuildRows();
-        }
-    }
+    private async void OnExpandBottomClick(object? sender, RoutedEventArgs e) =>
+        await ExpandGapAsync(sender, fromBottom: true, all: false);
 
-    private void OnExpandAllClick(object? sender, RoutedEventArgs e)
+    private async void OnExpandAllClick(object? sender, RoutedEventArgs e) =>
+        await ExpandGapAsync(sender, fromBottom: false, all: true);
+
+    private Task ExpandGapAsync(object? sender, bool fromBottom, bool all)
     {
-        if (sender is Button { DataContext: DiffExpandGapRow gapRow } && gapRow.GapIndex < _gaps.Count)
+        if (sender is not Button { DataContext: DiffExpandGapRow row } ||
+            (uint)row.GapIndex >= (uint)_gaps.Count) return Task.CompletedTask;
+
+        var gap = _gaps[row.GapIndex];
+        return (gap.Expansion ??= new SerialOperationQueue()).RunAsync(async ct =>
         {
-            var gap = _gaps[gapRow.GapIndex];
-            gap.HeadExpanded += gap.Remaining;
+            var count = all ? gap.Remaining : Math.Min(20, gap.Remaining);
+            if (count == 0) return;
+            GapError.IsVisible = false;
+            if (_deferredContext is { } context)
+            {
+                var offset = fromBottom ? gap.TotalCount - gap.TailExpanded - count : gap.HeadExpanded;
+                string[] lines;
+                try
+                {
+                    lines = await context.ReadOldLinesAsync(gap.OldStart + offset, count, ct);
+                    if (lines.Length != count) throw new EndOfStreamException();
+                }
+                catch (Exception ex)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    GapError.Text = AppLocalization.Format("Status_LoadViewFailed", ex.Message);
+                    GapError.IsVisible = true;
+                    return;
+                }
+                if (ct.IsCancellationRequested) return;
+                if (fromBottom) (gap.TailLines ??= []).InsertRange(0, lines);
+                else (gap.HeadLines ??= []).AddRange(lines);
+            }
+            if (fromBottom) gap.TailExpanded += count;
+            else gap.HeadExpanded += count;
+            if (_deferredContext is not null && _fileDiff is not null) RefreshSyntax(_fileDiff);
             RebuildRows();
-        }
+        });
     }
 
     private string GetNewLineText(int oneBasedLine)
@@ -1246,9 +1346,11 @@ public partial class DiffViewerControl : UserControl
         return idx >= 0 && idx < _newLines.Count ? _newLines[idx] : string.Empty;
     }
 
-    private LineSyntax GetOldSyntax(int? line) => new(_oldSyntax, line.GetValueOrDefault() - 1);
+    private LineSyntax GetOldSyntax(int? line) =>
+        new(_oldSyntax, _oldSyntaxNumbers?.BinarySearch(line.GetValueOrDefault()) ?? line.GetValueOrDefault() - 1);
 
-    private LineSyntax GetNewSyntax(int? line) => new(_newSyntax, line.GetValueOrDefault() - 1);
+    private LineSyntax GetNewSyntax(int? line) =>
+        new(_newSyntax, _newSyntaxNumbers?.BinarySearch(line.GetValueOrDefault()) ?? line.GetValueOrDefault() - 1);
 
     private DiffPalette ResolvePalette()
     {
@@ -1346,12 +1448,13 @@ public partial class DiffViewerControl : UserControl
 
     public void Clear()
     {
+        ClearGaps();
+        _deferredContext = null;
         _fileDiff = null;
         _oldLines = [];
         _newLines = [];
         ReleaseSyntax();
         _comments = [];
-        _gaps.Clear();
         _gaps.TrimExcess();
         _rows = [];
         _selection = null;

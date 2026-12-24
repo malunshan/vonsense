@@ -86,7 +86,15 @@ public sealed record FileDiff(
     IReadOnlyList<string> RawFileHeaders);
 
 public sealed record FilePreview(
-    FileDiff Diff, string SourceContent, IReadOnlyList<string> OldLines, IReadOnlyList<string> NewLines);
+    FileDiff Diff, string SourceContent, IReadOnlyList<string> OldLines, IReadOnlyList<string> NewLines,
+    DeferredDiffContext? DeferredContext = null);
+
+// 未忽略空白时，折叠区两侧内容相同。用旧版行号从补丁绑定的 Git 对象中取回。
+public sealed record DeferredDiffContext(
+    int OldLineCount, int NewLineCount, Func<int, int, CancellationToken, Task<string[]>> ReadOldLinesAsync)
+{
+    public IReadOnlyList<string> SyntaxPrefix { get; init; } = [];
+}
 
 public sealed record TextSearchMatch(
     string FilePath,

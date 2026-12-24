@@ -6,7 +6,6 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
-using AvaloniaEdit.TextMate;
 using VonSense.App.Services;
 using VonSense.Core.Helpers;
 using VonSense.Core.Localization;
@@ -21,7 +20,7 @@ public partial class BlameViewerControl : UserControl
     private readonly BlameGutterMargin _blameMargin;
     private readonly Dictionary<int, BlameLine> _linesByNumber = [];
     private SyntaxHighlightService? _syntaxService;
-    private TextMate.Installation? _textMateInstallation;
+    private SyntaxHighlightService.EditorHighlightSession? _editorHighlight;
     private string? _currentFilePath;
     private IReadOnlyList<BlameTrailEntry> _lastTrail = [];
     private string? _lastRevision;
@@ -36,7 +35,12 @@ public partial class BlameViewerControl : UserControl
         Editor.Options.HighlightCurrentLine = true;
         Editor.SizeChanged += (_, e) => _blameMargin.Width = WindowBoundsHelper.BlameGutterWidth(e.NewSize.Width);
         ActualThemeVariantChanged += (_, _) =>
-            _syntaxService?.UpdateEditorLanguage(_textMateInstallation, _currentFilePath);
+        {
+            if (_syntaxService is not null && !string.IsNullOrEmpty(_currentFilePath) && !string.IsNullOrEmpty(Editor.Text))
+            {
+                _syntaxService.ApplyEditorLanguage(Editor, ref _editorHighlight, _currentFilePath);
+            }
+        };
     }
 
     public event EventHandler<BlameLine>? CommitClicked;
@@ -53,13 +57,9 @@ public partial class BlameViewerControl : UserControl
         Editor.FontFamily = CodeFontService.Parse(fontFamily);
         Editor.FontSize = fontSize;
 
-        if (_textMateInstallation is not null)
+        if (!string.IsNullOrEmpty(_currentFilePath) && !string.IsNullOrEmpty(Editor.Text))
         {
-            syntaxService.UpdateEditorLanguage(_textMateInstallation, _currentFilePath);
-        }
-        else if (!string.IsNullOrEmpty(_currentFilePath))
-        {
-            _textMateInstallation = syntaxService.InstallOnEditor(Editor, _currentFilePath);
+            syntaxService.ApplyEditorLanguage(Editor, ref _editorHighlight, _currentFilePath);
         }
     }
 
@@ -70,6 +70,7 @@ public partial class BlameViewerControl : UserControl
         {
             _currentFilePath = null;
             EmptyOverlay.IsVisible = true;
+            SyntaxHighlightService.UninstallFromEditor(Editor, ref _editorHighlight);
             Editor.Text = string.Empty;
             Editor.Document.UndoStack.ClearAll();
             _blameMargin.ResetHover();
@@ -83,20 +84,14 @@ public partial class BlameViewerControl : UserControl
         }
 
         EmptyOverlay.IsVisible = false;
+        _syntaxService?.PrepareEditorForLoad(Editor, ref _editorHighlight, document.FilePath);
         Editor.Text = string.Join('\n', document.Lines.Select(l => l.Content));
         Editor.Document.UndoStack.ClearAll();
         _blameMargin.ResetHover();
 
         if (_syntaxService is not null)
         {
-            if (_textMateInstallation is null)
-            {
-                _textMateInstallation = _syntaxService.InstallOnEditor(Editor, document.FilePath);
-            }
-            else
-            {
-                _syntaxService.UpdateEditorLanguage(_textMateInstallation, document.FilePath);
-            }
+            _syntaxService.ApplyEditorLanguage(Editor, ref _editorHighlight, document.FilePath);
         }
 
         if (jumpToLine is > 0)
@@ -465,6 +460,7 @@ public partial class BlameViewerControl : UserControl
         ReblameBar.IsVisible = false;
         ReblameBreadcrumbText.Text = string.Empty;
         EmptyOverlay.IsVisible = true;
+        SyntaxHighlightService.UninstallFromEditor(Editor, ref _editorHighlight);
         if (!string.IsNullOrEmpty(Editor.Text))
         {
             Editor.Text = string.Empty;
@@ -476,6 +472,5 @@ public partial class BlameViewerControl : UserControl
     public void DisposeResources()
     {
         Clear();
-        SyntaxHighlightService.UninstallFromEditor(Editor, ref _textMateInstallation);
     }
 }

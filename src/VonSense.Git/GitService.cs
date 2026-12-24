@@ -146,7 +146,8 @@ public sealed class GitService : IGitService
         FileChangeItem file,
         bool ignoreWhitespace = false,
         DiffSide? sourceSide = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowDeferredContext = false)
     {
         if (file.Status == FileChangeStatus.Untracked && target is WorkingTreeTarget or StashTarget)
         {
@@ -169,7 +170,8 @@ public sealed class GitService : IGitService
             return new FilePreview(diff, content, [], []);
         }
 
-        if (diff.IsBinary) return new FilePreview(diff, string.Empty, [], []);
+        if (diff.IsBinary || (allowDeferredContext && diff.Hunks.Count == 0))
+            return new FilePreview(diff, string.Empty, [], []);
 
         // 单侧为空时，完整的另一侧已在补丁中。复用行字符串，避免再次读取整个文件。
         if (!ignoreWhitespace && diff.Hunks is [var hunk])
@@ -178,6 +180,12 @@ public sealed class GitService : IGitService
                 return new FilePreview(diff, string.Empty, [], HunkText(hunk));
             if (hunk.NewStart == 0 && hunk.NewCount == 0 && hunk.OldStart == 1 && hunk.OldCount == hunk.Lines.Count)
                 return new FilePreview(diff, string.Empty, HunkText(hunk), []);
+        }
+
+        if (allowDeferredContext && !ignoreWhitespace && TryGetBaseBlob(diff) is { } blob)
+        {
+            var preview = await TryReadContextAsync(repoPath, diff, blob, ct).ConfigureAwait(false);
+            if (preview is not null) return preview;
         }
 
         var left = GetDiffLinesAsync(repoPath, target, oldPath, DiffSide.Left, ct);
@@ -222,7 +230,7 @@ public sealed class GitService : IGitService
             return (await ReadUntrackedPreviewAsync(repoPath, target, file, DiffSide.Right, ct).ConfigureAwait(false)).Diff;
         }
 
-        var args = new List<string> { "diff", "--unified=3", "--no-ext-diff", "--submodule=short", "-M" };
+        var args = new List<string> { "diff", "--unified=3", "--full-index", "--no-ext-diff", "--submodule=short", "-M" };
         if (ignoreWhitespace)
         {
             args.Add("-w");
@@ -274,6 +282,65 @@ public sealed class GitService : IGitService
             if (!blob.Found) return null;
             return blob.Text ?? AppLocalization.GetString("Git_BinaryPreviewUnavailable");
         }
+    }
+
+    private static string? TryGetBaseBlob(FileDiff diff)
+    {
+        if (diff.Status == FileChangeStatus.Submodule) return null;
+        var header = diff.RawFileHeaders.FirstOrDefault(h => h.StartsWith("index ", StringComparison.Ordinal));
+        if (header is null || header.EndsWith(" 160000", StringComparison.Ordinal)) return null;
+        var separator = header.IndexOf("..", StringComparison.Ordinal);
+        if (separator - 6 is not (40 or 64)) return null;
+        var id = header[6..separator];
+        return id.All(char.IsAsciiHexDigit) && id.Any(c => c != '0') ? id : null;
+    }
+
+    private async Task<FilePreview?> TryReadContextAsync(
+        string repoPath, FileDiff diff, string blob, CancellationToken ct)
+    {
+        if (diff.Hunks.Any(h => h.OldCount == 0 || h.NewCount == 0 ||
+            h.OldStart < 1 || h.NewStart < 1 || h.Lines.Count(l => l.NewLineNumber.HasValue) != h.NewCount))
+            return null;
+        // 补丁只给出最后一块的位置。流式统计旧版行数即可算出两侧尾部折叠区大小。
+        (DiffLineSource? Snapshot, int LineCount, IReadOnlyList<string> SyntaxPrefix) baseline = (null, 0, []);
+        var result = await _runner.RunStreamingAsync(repoPath, ["cat-file", "blob", blob], async (reader, token) =>
+        {
+            baseline = await DiffLineSource.ReadForPreviewAsync(reader.BaseStream, token).ConfigureAwait(false);
+            return false;
+        }, ct).ConfigureAwait(false);
+        if (!result.IsSuccess) return null;
+        var last = diff.Hunks[^1];
+        var trailing = baseline.LineCount - (last.OldStart + last.OldCount - 1);
+        if (trailing < 0) return null;
+        var newCount = checked(last.NewStart + last.NewCount - 1 + trailing);
+        if (baseline.Snapshot is { } small)
+        {
+            var endsWithLf = trailing > 0
+                ? small.Count > baseline.LineCount
+                : !last.Lines.Last(l => l.NewLineNumber.HasValue).NoNewlineAtEndOfFile;
+            var current = DiffContextHelper.ApplyHunks(small, diff.Hunks, newCount, endsWithLf);
+            return new FilePreview(diff, string.Empty, small, current);
+        }
+
+        var context = new DeferredDiffContext(baseline.LineCount, newCount,
+            (first, count, token) => ReadBlobRangeAsync(repoPath, blob, first, count, token))
+        {
+            SyntaxPrefix = baseline.SyntaxPrefix
+        };
+        return new FilePreview(diff, string.Empty, [], [], context);
+    }
+
+    private async Task<string[]> ReadBlobRangeAsync(
+        string repoPath, string blob, int first, int count, CancellationToken ct)
+    {
+        string[] lines = [];
+        var result = await _runner.RunStreamingAsync(repoPath, ["cat-file", "blob", blob], async (reader, token) =>
+        {
+            lines = await DiffLineSource.ReadRangeAsync(reader.BaseStream, first, count, token).ConfigureAwait(false);
+            return true;
+        }, ct).ConfigureAwait(false);
+        result.EnsureSuccess();
+        return lines;
     }
 
     private Task<IReadOnlyList<string>> GetDiffLinesAsync(

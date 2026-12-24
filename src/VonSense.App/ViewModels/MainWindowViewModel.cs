@@ -1041,11 +1041,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 case CodeViewMode.Diff:
                 {
-                    var previewTask = _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace, ct: ct);
-                    var commentsTask = _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(tab.Target), tab.File.Path, ct);
-                    await Task.WhenAll(previewTask, commentsTask);
+                    var comments = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(tab.Target), tab.File.Path, ct);
                     if (!IsCurrent()) return;
-                    var preview = previewTask.Result;
+                    // 带批注的文件需要双侧原文来校验精确选区。
+                    var preview = await _git.GetFilePreviewAsync(RepoPath, tab.Target, tab.File, IgnoreWhitespace,
+                        allowDeferredContext: comments.Count == 0, ct: ct);
+                    if (!IsCurrent()) return;
                     var submodule = await _git.GetSubmoduleDiffSummaryAsync(RepoPath, preview.Diff, ct);
 
                     if (!IsCurrent()) return;
@@ -1057,7 +1058,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                         DiffLayout,
                         tab.Target is WorkingTreeTarget,
                         line,
-                        commentsTask.Result,
+                        comments,
                         submodule);
                     break;
                 }
