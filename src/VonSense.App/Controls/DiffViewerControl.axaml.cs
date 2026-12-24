@@ -36,7 +36,6 @@ public partial class DiffViewerControl : UserControl
     private DiffLayoutMode _layoutMode = DiffLayoutMode.Split;
     private bool _isWorkingTree;
     private readonly List<GapExpansionState> _gaps = [];
-    private readonly Dictionary<DiffDisplayRow, int> _rowIndexMap = new(ReferenceEqualityComparer.Instance);
     private List<DiffDisplayRow> _rows = [];
     private DiffSelectionRange? _selection;
     private ReviewComment? _focusedComment;
@@ -400,7 +399,6 @@ public partial class DiffViewerControl : UserControl
         _selection = null;
         _isDraggingSelection = false;
         _lastCaretLocation = null;
-        _rowIndexMap.Clear();
 
         if (_fileDiff is null)
         {
@@ -409,7 +407,6 @@ public partial class DiffViewerControl : UserControl
             DiffList.SelectedItem = null;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
-            _rowIndexMap.TrimExcess();
             return;
         }
 
@@ -420,7 +417,6 @@ public partial class DiffViewerControl : UserControl
             DiffList.SelectedItem = null;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
-            _rowIndexMap.TrimExcess();
             return;
         }
 
@@ -431,7 +427,6 @@ public partial class DiffViewerControl : UserControl
             DiffList.SelectedItem = null;
             DiffList.ItemsSource = Array.Empty<DiffDisplayRow>();
             _rows = [];
-            _rowIndexMap.TrimExcess();
             return;
         }
 
@@ -505,11 +500,6 @@ public partial class DiffViewerControl : UserControl
         }
 
         _rows = rows;
-        for (var i = 0; i < _rows.Count; i++)
-        {
-            _rowIndexMap[_rows[i]] = i;
-        }
-
         DiffList.ItemsSource = _rows;
     }
 
@@ -578,25 +568,15 @@ public partial class DiffViewerControl : UserControl
                 continue;
             }
 
-            var dels = new List<DiffLine>();
-            while (i < lines.Count && lines[i].Kind == DiffLineKind.Deleted)
-            {
-                dels.Add(lines[i]);
-                i++;
-            }
-
-            var adds = new List<DiffLine>();
-            while (i < lines.Count && lines[i].Kind == DiffLineKind.Added)
-            {
-                adds.Add(lines[i]);
-                i++;
-            }
-
-            var pairCount = Math.Max(dels.Count, adds.Count);
+            var deleted = i;
+            while (i < lines.Count && lines[i].Kind == DiffLineKind.Deleted) i++;
+            var added = i;
+            while (i < lines.Count && lines[i].Kind == DiffLineKind.Added) i++;
+            var pairCount = Math.Max(added - deleted, i - added);
             for (var p = 0; p < pairCount; p++)
             {
-                var leftLine = p < dels.Count ? dels[p] : null;
-                var rightLine = p < adds.Count ? adds[p] : null;
+                var leftLine = deleted + p < added ? lines[deleted + p] : null;
+                var rightLine = added + p < i ? lines[added + p] : null;
                 rows.Add(new DiffSplitLineRow(
                     CreateSplitCell(leftLine, DiffSide.Left, palette),
                     CreateSplitCell(rightLine, DiffSide.Right, palette)));
@@ -625,16 +605,19 @@ public partial class DiffViewerControl : UserControl
 
     private DiffSplitLineRow CreateSplitContextRow(DiffLine line, DiffPalette palette)
     {
-        return new DiffSplitLineRow(
-            CreateSplitCell(line, DiffSide.Left, palette),
-            CreateSplitCell(line, DiffSide.Right, palette));
+        var left = CreateSplitCell(line, DiffSide.Left, palette);
+        // 没有语法高亮时，左右上下文的文本和样式完全相同。
+        var right = _oldSyntax.Count == 0 && _newSyntax.Count == 0
+            ? left with { Side = DiffSide.Right, LineNumber = line.NewLineNumber }
+            : CreateSplitCell(line, DiffSide.Right, palette);
+        return new DiffSplitLineRow(left, right);
     }
 
     private DiffSplitCell CreateSplitCell(DiffLine? line, DiffSide side, DiffPalette palette)
     {
         if (line is null)
         {
-            return new DiffSplitCell(string.Empty, string.Empty, palette.GhostBg, palette.GhostBg, palette.MutedFg, null, null, side);
+            return new DiffSplitCell(string.Empty, palette.GhostBg, palette.GhostBg, palette.MutedFg, null, null, side);
         }
 
         var lineNum = side == DiffSide.Left ? line.OldLineNumber : line.NewLineNumber;
@@ -648,7 +631,6 @@ public partial class DiffViewerControl : UserControl
         };
 
         return new DiffSplitCell(
-            lineNum?.ToString() ?? string.Empty,
             marker,
             bg,
             gutter,
@@ -759,7 +741,7 @@ public partial class DiffViewerControl : UserControl
             if (scb is not null)
             {
                 var rowItem = scb.FindAncestorOfType<ListBoxItem>();
-                if (rowItem?.DataContext is DiffDisplayRow row && _rowIndexMap.TryGetValue(row, out var rowIdx))
+                if (rowItem?.DataContext is DiffDisplayRow row && TryGetRowIndex(rowItem, out var rowIdx))
                 {
                     var charOffset = scb.HitTestCharOffset(e.GetPosition(scb));
                     _lastCaretLocation = (rowIdx, charOffset, scb.Side);
@@ -792,7 +774,7 @@ public partial class DiffViewerControl : UserControl
 
         var listItem = scb.FindAncestorOfType<ListBoxItem>();
         if (listItem?.DataContext is not DiffDisplayRow targetRow ||
-            !_rowIndexMap.TryGetValue(targetRow, out var rowIndex))
+            !TryGetRowIndex(listItem, out var rowIndex))
         {
             return;
         }
@@ -916,7 +898,7 @@ public partial class DiffViewerControl : UserControl
 
     private void OnDiffContainerPrepared(object? sender, ContainerPreparedEventArgs e)
     {
-        if (_selectionSyncPending)
+        if (_selectionSyncPending || (_selection is null && _focusedComment is null))
         {
             return;
         }
@@ -950,13 +932,19 @@ public partial class DiffViewerControl : UserControl
         ApplySelectionToRealizedContainers();
     }
 
+    private bool TryGetRowIndex(ListBoxItem container, out int index)
+    {
+        index = DiffList.IndexFromContainer(container);
+        return (uint)index < (uint)_rows.Count && ReferenceEquals(_rows[index], container.DataContext);
+    }
+
     private void ApplySelectionToRealizedContainers()
     {
         var matchSide = _layoutMode == DiffLayoutMode.Split;
         foreach (var container in DiffList.GetRealizedContainers().OfType<ListBoxItem>())
         {
             if (container.DataContext is not DiffDisplayRow row ||
-                !_rowIndexMap.TryGetValue(row, out var rowIndex))
+                !TryGetRowIndex(container, out var rowIndex))
             {
                 continue;
             }
@@ -983,8 +971,7 @@ public partial class DiffViewerControl : UserControl
         foreach (var item in DiffList.GetRealizedContainers().OfType<ListBoxItem>())
         {
             if (!item.IsVisible || item.Bounds.Height <= 0 ||
-                item.DataContext is not DiffDisplayRow row ||
-                !_rowIndexMap.TryGetValue(row, out var idx))
+                !TryGetRowIndex(item, out var idx))
             {
                 continue;
             }
@@ -1017,7 +1004,7 @@ public partial class DiffViewerControl : UserControl
         }
 
         var fallback = listY < topY ? topMost : bottomMost;
-        if (fallback?.DataContext is DiffDisplayRow fbRow && _rowIndexMap.TryGetValue(fbRow, out var fbIdx))
+        if (fallback is not null && TryGetRowIndex(fallback, out var fbIdx))
         {
             rowIndex = fbIdx;
         }
@@ -1367,8 +1354,6 @@ public partial class DiffViewerControl : UserControl
         _gaps.Clear();
         _gaps.TrimExcess();
         _rows = [];
-        _rowIndexMap.Clear();
-        _rowIndexMap.TrimExcess();
         _selection = null;
         _isDraggingSelection = false;
         _lastCaretLocation = null;

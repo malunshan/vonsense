@@ -18,6 +18,10 @@
       <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="SelectableTextBlock.diff-code">
+      <Setter Property="FontFamily" Value="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}" />
+      <Setter Property="FontSize" Value="{Binding $parent[controls:DiffViewerControl].CodeFontSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource FgPrimary}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="SelectionBrush" Value="{DynamicResource DiffSelectionBg}" />
       <Setter Property="ContextFlyout" Value="{x:Null}" />
       <Setter Property="Cursor" Value="Ibeam" />
@@ -163,101 +167,11 @@
         </DataTemplate>
 
         <DataTemplate DataType="controls:DiffUnifiedLineRow" x:DataType="controls:DiffUnifiedLineRow">
-          <Grid ColumnDefinitions="48,48,20,*" Background="{Binding RowBackground}">
-            <Border Grid.Column="0" Background="{Binding GutterBackground}" Padding="4,1">
-              <TextBlock FontFamily="{StaticResource CodeMonoFont}"
-                         FontSize="12"
-                         HorizontalAlignment="Right"
-                         Foreground="{DynamicResource FgMuted}"
-                         Text="{Binding OldNumberText}" />
-            </Border>
-            <Border Grid.Column="1" Background="{Binding GutterBackground}" Padding="4,1"
-                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
-              <TextBlock FontFamily="{StaticResource CodeMonoFont}"
-                         FontSize="12"
-                         HorizontalAlignment="Right"
-                         Foreground="{DynamicResource FgMuted}"
-                         Text="{Binding NewNumberText}" />
-            </Border>
-            <TextBlock Grid.Column="2"
-                       FontFamily="{StaticResource CodeMonoFont}"
-                       FontSize="13"
-                       HorizontalAlignment="Center"
-                       Foreground="{Binding MarkerForeground}"
-                       Text="{Binding Marker}" />
-            <controls:SyntaxCodeBlock Grid.Column="3"
-                                      Classes="diff-code"
-                                      Margin="4,1,8,1"
-                                      FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
-                                      FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
-                                      Foreground="{DynamicResource FgPrimary}"
-                                      TextWrapping="Wrap"
-                                      LineNumber="{Binding TargetLine}"
-                                      Side="{Binding TargetSide}"
-                                      Payload="{Binding CodePayload}" />
-          </Grid>
+          <controls:DiffLinePanel />
         </DataTemplate>
 
         <DataTemplate DataType="controls:DiffSplitLineRow" x:DataType="controls:DiffSplitLineRow">
-          <Grid ColumnDefinitions="*,1,*">
-            <!-- 左侧旧版 -->
-            <Grid Grid.Column="0" ColumnDefinitions="42,16,*" Background="{Binding Left.Background}">
-              <Border Grid.Column="0" Background="{Binding Left.GutterBackground}" Padding="4,1"
-                      BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
-                <TextBlock FontFamily="{StaticResource CodeMonoFont}"
-                           FontSize="12"
-                           HorizontalAlignment="Right"
-                           Foreground="{DynamicResource FgMuted}"
-                           Text="{Binding Left.NumberText}" />
-              </Border>
-              <TextBlock Grid.Column="1"
-                         FontFamily="{StaticResource CodeMonoFont}"
-                         FontSize="13"
-                         HorizontalAlignment="Center"
-                         Foreground="{Binding Left.MarkerForeground}"
-                         Text="{Binding Left.Marker}" />
-              <controls:SyntaxCodeBlock Grid.Column="2"
-                                        Classes="diff-code"
-                                        Margin="4,1,6,1"
-                                        FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
-                                        FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
-                                        Foreground="{DynamicResource FgPrimary}"
-                                        TextWrapping="Wrap"
-                                        LineNumber="{Binding Left.LineNumber}"
-                                        Side="Left"
-                                        Payload="{Binding Left.CodePayload}" />
-            </Grid>
-
-            <Border Grid.Column="1" Background="{DynamicResource BorderSubtle}" />
-
-            <!-- 右侧新版 -->
-            <Grid Grid.Column="2" ColumnDefinitions="42,16,*" Background="{Binding Right.Background}">
-              <Border Grid.Column="0" Background="{Binding Right.GutterBackground}" Padding="4,1"
-                      BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
-                <TextBlock FontFamily="{StaticResource CodeMonoFont}"
-                           FontSize="12"
-                           HorizontalAlignment="Right"
-                           Foreground="{DynamicResource FgMuted}"
-                           Text="{Binding Right.NumberText}" />
-              </Border>
-              <TextBlock Grid.Column="1"
-                         FontFamily="{StaticResource CodeMonoFont}"
-                         FontSize="13"
-                         HorizontalAlignment="Center"
-                         Foreground="{Binding Right.MarkerForeground}"
-                         Text="{Binding Right.Marker}" />
-              <controls:SyntaxCodeBlock Grid.Column="2"
-                                        Classes="diff-code"
-                                        Margin="4,1,6,1"
-                                        FontFamily="{Binding $parent[controls:DiffViewerControl].CodeFontFamily}"
-                                        FontSize="{Binding $parent[controls:DiffViewerControl].CodeFontSize}"
-                                        Foreground="{DynamicResource FgPrimary}"
-                                        TextWrapping="Wrap"
-                                        LineNumber="{Binding Right.LineNumber}"
-                                        Side="Right"
-                                        Payload="{Binding Right.CodePayload}" />
-            </Grid>
-          </Grid>
+          <controls:DiffLinePanel Split="True" />
         </DataTemplate>
 
         <DataTemplate DataType="controls:DiffInlineCommentRow" x:DataType="controls:DiffInlineCommentRow">

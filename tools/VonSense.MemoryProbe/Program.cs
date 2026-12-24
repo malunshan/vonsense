@@ -2,7 +2,9 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.TextMate;
 using Microsoft.Data.Sqlite;
@@ -175,12 +177,55 @@ internal static class Program
             }
 
             await CheckWorkspaceReopenAsync(vm, host, repo);
+            await CheckDiffRowsAsync(vm, host);
             await CheckDefinitionNavigationAsync(vm);
         }
         finally
         {
             window.Close();
         }
+    }
+
+    private static async Task CheckDiffRowsAsync(MainWindowViewModel vm, Border host)
+    {
+        var file = vm.UnstagedFiles.Single(f => f.Path == "Sample01.cs").Model;
+        await vm.OpenFileAsync(Target, file, CodeViewMode.Diff);
+        var viewer = (DiffViewerControl)((Grid)host.Child!).GetControl<Decorator>("DiffHost").Child!;
+        var list = viewer.GetControl<ListBox>("DiffList");
+        await Task.Delay(200);
+        var split = list.GetVisualDescendants().OfType<DiffLinePanel>()
+            .First(p => p.DataContext is DiffSplitLineRow { Right.LineNumber: 3001 });
+        var blocks = split.GetVisualChildren().OfType<SyntaxCodeBlock>().ToArray();
+        if (blocks.Length != 2 || blocks[0].Side != DiffSide.Left || blocks[1].Side != DiffSide.Right ||
+            blocks[1].Payload?.Text != "public class Changed {}" || blocks[0].Bounds.Right >= blocks[1].Bounds.Left ||
+            blocks.Any(c => c.Bounds.Width <= 0 || c.SelectionBrush is null || c.FontSize != viewer.CodeFontSize))
+            throw new InvalidDataException($"Split cells at {viewer.CodeFontSize}: " + string.Join(", ",
+                blocks.Select(c => $"{c.Side} {c.Bounds} font={c.FontSize} brush={c.SelectionBrush} payload={c.Payload?.Text}")));
+
+        var gap = list.Items.OfType<DiffExpandGapRow>().First();
+        var top = list.GetVisualDescendants().OfType<Button>().First(b =>
+            ReferenceEquals(b.DataContext, gap) && Equals(b.Content, AppLocalization.GetString("Diff_ExpandTop20")));
+        top.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var timeout = Stopwatch.StartNew();
+        while (!list.Items.OfType<DiffSplitLineRow>().Any(row => row.Right.LineNumber == 20))
+        {
+            if (timeout.Elapsed > TimeSpan.FromSeconds(5)) throw new InvalidDataException("Gap expansion timed out");
+            await Task.Delay(30);
+        }
+        var expanded = list.Items.OfType<DiffSplitLineRow>().Single(r => r.Right.LineNumber == 20);
+        if (expanded.Right.CodePayload?.Text != "// example line 19" ||
+            list.Items.OfType<DiffExpandGapRow>().First().HiddenCount != gap.HiddenCount - 20)
+            throw new InvalidDataException("Wrong expanded range");
+
+        viewer.SetLayoutMode(DiffLayoutMode.Unified);
+        viewer.ScrollToLine(3001);
+        await Task.Delay(200);
+        var unified = list.GetVisualDescendants().OfType<DiffLinePanel>()
+            .First(p => p.DataContext is DiffUnifiedLineRow { NewLineNumber: 3001 });
+        var block = unified.GetVisualChildren().OfType<SyntaxCodeBlock>().Single();
+        if (block.Payload?.Text != "public class Changed {}" || block.Bounds.Width <= 0)
+            throw new InvalidDataException("Wrong unified code cell");
+        viewer.SetLayoutMode(DiffLayoutMode.Split);
     }
 
     private static async Task CheckDefinitionNavigationAsync(MainWindowViewModel vm)

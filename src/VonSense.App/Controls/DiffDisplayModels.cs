@@ -248,7 +248,8 @@ public sealed class SyntaxCodeBlock : SelectableTextBlock
         var syntax = payload.Syntax.Spans;
         var words = payload.WordSpans;
 
-        if ((syntax is null || syntax.Count == 0) && words.Count == 0)
+        // 词级背景由 RenderTextLayout 绘制。没有语法前景时，整行共用一个 Run。
+        if (syntax is null || syntax.Count == 0)
         {
             Inlines?.Add(new Run(text));
             return;
@@ -386,16 +387,13 @@ public sealed record DiffUnifiedLineRow(
     IBrush MarkerForeground,
     FormattedCodePayload CodePayload) : DiffDisplayRow
 {
-    public string OldNumberText => OldLineNumber?.ToString() ?? string.Empty;
-    public string NewNumberText => NewLineNumber?.ToString() ?? string.Empty;
     public int? TargetLine => NewLineNumber ?? OldLineNumber;
     public DiffSide TargetSide => NewLineNumber.HasValue ? DiffSide.Right : DiffSide.Left;
     public override int? AnchorLine => TargetLine;
     public override DiffSide AnchorSide => TargetSide;
 }
 
-public sealed record DiffSplitCell(
-    string NumberText,
+public readonly record struct DiffSplitCell(
     string Marker,
     IBrush Background,
     IBrush GutterBackground,
