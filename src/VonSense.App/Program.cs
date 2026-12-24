@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Media;
+using VonSense.Core.Models;
+using VonSense.Storage;
 
 namespace VonSense.App;
 
@@ -20,19 +22,34 @@ public static class Program
 #endif
         InitialRepositoryArgs = args.Where(a => !string.IsNullOrWhiteSpace(a)).ToList();
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        // Avalonia 在创建 Application 之前就会选择渲染后端。
+        var storage = new SqliteStorage(new AppPaths());
+        AppSettings? settings;
+        try
+        {
+            settings = storage.GetSettingsAsync().GetAwaiter().GetResult();
+        }
+        catch
+        {
+            settings = null;
+        }
+        BuildAvaloniaApp(storage, settings).StartWithClassicDesktopLifetime(args);
     }
 
-    public static AppBuilder BuildAvaloniaApp()
+    public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(null, null);
+
+    private static AppBuilder BuildAvaloniaApp(SqliteStorage? storage, AppSettings? settings)
     {
-        var builder = AppBuilder.Configure<App>()
+        var builder = AppBuilder.Configure(() => new App { StartupStorage = storage, StartupSettings = settings })
             .UsePlatformDetect()
             .WithInterFont()
             .ConfigureFonts(fontManager => fontManager.AddFontCollection(new Services.JetBrainsMonoFontCollection()))
             .With(CreateFontManagerOptions())
+            .With(new SkiaOptions { MaxGpuResourceSizeBytes = 48L * 1024 * 1024 })
             .LogToTrace();
 
-        if (Services.Win32GraphicsHelper.TryCreatePlatformOptions() is { } win32Options)
+        var hardwareAcceleration = (settings ?? AppSettings.Default).WindowsHardwareAcceleration;
+        if (Services.Win32GraphicsHelper.TryCreatePlatformOptions(hardwareAcceleration) is { } win32Options)
         {
             builder = builder.With(win32Options);
         }

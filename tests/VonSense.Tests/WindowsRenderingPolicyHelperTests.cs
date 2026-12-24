@@ -6,6 +6,18 @@ namespace VonSense.Tests;
 public sealed class WindowsRenderingPolicyHelperTests
 {
     [Theory]
+    [InlineData(null, false, WindowsRenderingPreference.Software)]
+    [InlineData(null, true, WindowsRenderingPreference.Hardware)]
+    [InlineData("invalid", false, WindowsRenderingPreference.Software)]
+    [InlineData("gpu", false, WindowsRenderingPreference.Hardware)]
+    [InlineData("sw", true, WindowsRenderingPreference.Software)]
+    [InlineData(" AUTO ", false, WindowsRenderingPreference.Auto)]
+    public void ResolvePreference_OverridesOnlyWithExplicitMode(string? value, bool enabled, WindowsRenderingPreference expected)
+    {
+        Assert.Equal(expected, WindowsRenderingPolicyHelper.ResolvePreference(value, enabled));
+    }
+
+    [Theory]
     [InlineData(null, WindowsRenderingPreference.Auto)]
     [InlineData("", WindowsRenderingPreference.Auto)]
     [InlineData("   ", WindowsRenderingPreference.Auto)]

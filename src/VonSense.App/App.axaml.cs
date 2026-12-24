@@ -14,6 +14,9 @@ namespace VonSense.App;
 
 public partial class App : Application
 {
+    internal SqliteStorage? StartupStorage { get; init; }
+    internal AppSettings? StartupSettings { get; init; }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -24,18 +27,9 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var paths = new AppPaths();
-            var storage = new SqliteStorage(paths);
-
-            AppSettings initialSettings;
+            var storage = StartupStorage ?? new SqliteStorage(paths);
+            var initialSettings = StartupSettings ?? AppSettings.Default;
             WindowBoundsState? initialBounds = null;
-            try
-            {
-                initialSettings = Task.Run(() => storage.GetSettingsAsync()).GetAwaiter().GetResult();
-            }
-            catch
-            {
-                initialSettings = AppSettings.Default;
-            }
 
             try
             {
@@ -61,7 +55,7 @@ public partial class App : Application
 
             mainWindow.Opened += async (_, _) =>
             {
-                await mainVm.InitializeAsync(Program.InitialRepositoryArgs);
+                await mainVm.InitializeAsync(Program.InitialRepositoryArgs, StartupSettings);
             };
         }
 

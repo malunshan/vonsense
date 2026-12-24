@@ -105,6 +105,13 @@
                             SelectedItem="{Binding SelectedDiffLayoutOption}" />
                 </Grid>
               </Border>
+              <Border Classes="group" IsVisible="{Binding IsWindows}">
+                <StackPanel Spacing="4">
+                  <CheckBox IsChecked="{Binding WindowsHardwareAcceleration}" MinWidth="0"
+                            Content="{loc:Tr Settings_HardwareAcceleration}" />
+                  <TextBlock Classes="hint" TextWrapping="Wrap" Text="{loc:Tr Settings_HardwareAccelerationHint}" />
+                </StackPanel>
+              </Border>
               <Border Classes="group">
                 <StackPanel Spacing="8">
                   <TextBlock Classes="label" Text="{loc:Tr Settings_CustomGitPath}" />

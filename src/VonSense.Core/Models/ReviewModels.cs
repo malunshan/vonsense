@@ -59,7 +59,8 @@ public sealed record AppSettings(
     DiffColorPaletteConfig? DiffColors = null,
     LspSettings? Lsp = null,
     AppLanguageMode Language = AppLanguageMode.System,
-    bool PreindexSymbols = false)
+    bool PreindexSymbols = false,
+    bool WindowsHardwareAcceleration = true)
 {
     public DiffColorPaletteConfig EffectiveDiffColors => DiffColors ?? DiffColorPaletteConfig.DefaultSoft;
 

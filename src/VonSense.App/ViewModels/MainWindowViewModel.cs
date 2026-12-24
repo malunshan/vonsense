@@ -256,10 +256,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Action? ReleaseHighlightingCaches { get; set; }
     public Action? RequestMemoryTrim { get; set; }
 
-    public async Task InitializeAsync(IReadOnlyList<string> initialRepoPaths)
+    public async Task InitializeAsync(IReadOnlyList<string> initialRepoPaths, AppSettings? initialSettings = null)
     {
         await _storage.InitializeAsync();
-        var loadedSettings = await _storage.GetSettingsAsync();
+        var loadedSettings = initialSettings ?? await _storage.GetSettingsAsync();
         ApplySettings(loadedSettings);
 
         await ReloadRecentReposAsync();

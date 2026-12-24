@@ -515,4 +515,6 @@
   <data name="Keybinding_CmdCloseTabsToLeft" xml:space="preserve"><value>Close code tabs to the left</value></data>
   <data name="Keybinding_CmdCloseTabsToRight" xml:space="preserve"><value>Close code tabs to the right</value></data>
   <data name="Keybinding_CmdCloseAllTabs" xml:space="preserve"><value>Close all code tabs</value></data>
+  <data name="Settings_HardwareAcceleration" xml:space="preserve"><value>Use hardware acceleration</value></data>
+  <data name="Settings_HardwareAccelerationHint" xml:space="preserve"><value>VonSense uses the GPU by default when available. If you notice display issues or high memory use, try turning off hardware acceleration. Save and restart VonSense to apply this change.</value></data>
 </root>

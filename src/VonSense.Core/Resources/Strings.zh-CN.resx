@@ -515,4 +515,6 @@
   <data name="Keybinding_CmdCloseTabsToLeft" xml:space="preserve"><value>关闭左侧代码标签页</value></data>
   <data name="Keybinding_CmdCloseTabsToRight" xml:space="preserve"><value>关闭右侧代码标签页</value></data>
   <data name="Keybinding_CmdCloseAllTabs" xml:space="preserve"><value>关闭全部代码标签页</value></data>
+  <data name="Settings_HardwareAcceleration" xml:space="preserve"><value>启用硬件加速</value></data>
+  <data name="Settings_HardwareAccelerationHint" xml:space="preserve"><value>默认优先使用 GPU 渲染。若出现显示异常或内存占用过高，可关闭硬件加速。保存并重启 VonSense 后生效。</value></data>
 </root>

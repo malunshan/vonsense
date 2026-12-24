@@ -197,6 +197,19 @@ public sealed class ReviewStorageAndExportTests : IDisposable
         Assert.False(updated.EffectiveLsp.Enabled);
     }
 
+    [Fact]
+    public async Task WindowsHardwareAcceleration_DefaultsToHardwareAndPersistsAcrossRestarts()
+    {
+        var paths = new AppPaths(_tempDir);
+        var storage = new SqliteStorage(paths);
+        var settings = await storage.GetSettingsAsync();
+        Assert.True(settings.WindowsHardwareAcceleration);
+        await storage.SaveSettingsAsync(settings with { WindowsHardwareAcceleration = false });
+        Assert.False((await new SqliteStorage(paths).GetSettingsAsync()).WindowsHardwareAcceleration);
+        await storage.SaveSettingsAsync(settings);
+        Assert.True((await new SqliteStorage(paths).GetSettingsAsync()).WindowsHardwareAcceleration);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

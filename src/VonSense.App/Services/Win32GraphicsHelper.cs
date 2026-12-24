@@ -19,15 +19,15 @@ internal static class Win32GraphicsHelper
 
     private static readonly Guid IdxgiFactory1Iid = new("770aae78-f26f-4dba-a829-253c83d1b387");
 
-    public static Win32PlatformOptions? TryCreatePlatformOptions()
+    public static Win32PlatformOptions? TryCreatePlatformOptions(bool hardwareAcceleration)
     {
         if (!OperatingSystem.IsWindows())
         {
             return null;
         }
 
-        var preference = WindowsRenderingPolicyHelper.ParseOverride(
-            Environment.GetEnvironmentVariable(WindowsRenderingPolicyHelper.RenderingModeEnvVar));
+        var preference = WindowsRenderingPolicyHelper.ResolvePreference(
+            Environment.GetEnvironmentVariable(WindowsRenderingPolicyHelper.RenderingModeEnvVar), hardwareAcceleration);
 
         WindowsGraphicsAdapterInfo? primaryAdapter = null;
         if (preference == WindowsRenderingPreference.Auto)

@@ -22,6 +22,16 @@ public static class WindowsRenderingPolicyHelper
 {
     public const string RenderingModeEnvVar = "VONSENSE_RENDERING_MODE";
 
+    // 只有显式指定 auto 才探测显卡。未设置或拼写错误时遵循用户保存的开关。
+    public static WindowsRenderingPreference ResolvePreference(string? rawValue, bool hardwareAcceleration)
+    {
+        var mode = ParseOverride(rawValue);
+        if (mode != WindowsRenderingPreference.Auto ||
+            string.Equals(rawValue?.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+            return mode;
+        return hardwareAcceleration ? WindowsRenderingPreference.Hardware : WindowsRenderingPreference.Software;
+    }
+
     /// <summary>
     /// 专用显存低于 1 GiB 的主适配器通常为集成显卡（如 Intel UHD/Iris Xe 128 MiB、AMD APU 256~512 MiB）
     /// 或虚拟适配器；现代独立显卡专用显存通常 >= 2 GiB。
