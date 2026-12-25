@@ -116,7 +116,7 @@
                 <StackPanel Spacing="8">
                   <TextBlock Classes="label" Text="{loc:Tr Settings_CustomGitPath}" />
                   <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                    <TextBox Text="{Binding CustomGitPath}" Watermark="{loc:Tr Settings_CustomGitWatermark}" />
+                    <TextBox Text="{Binding CustomGitPath}" PlaceholderText="{loc:Tr Settings_CustomGitWatermark}" />
                     <Button Grid.Column="1" Classes="pill" Content="{loc:Tr Settings_Browse}" Click="OnBrowseGitClick" />
                     <Button Grid.Column="2" Classes="pill" Content="{loc:Tr Settings_CheckPath}" Command="{Binding CheckGitCommand}" />
                   </Grid>
@@ -225,7 +225,7 @@
               </StackPanel>
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-              <TextBox Watermark="{loc:Tr Settings_SearchKeybindingsWatermark}" Text="{Binding KeybindingSearchQuery}" />
+              <TextBox PlaceholderText="{loc:Tr Settings_SearchKeybindingsWatermark}" Text="{Binding KeybindingSearchQuery}" />
               <CheckBox Grid.Column="1" MinWidth="0" FontSize="12" Content="{loc:Tr Settings_ModifiedOnly}" IsChecked="{Binding OnlyCustomized}" />
             </Grid>
             <Border Grid.Row="2" IsVisible="{Binding HasConflict}" Background="{DynamicResource BgElevated}"
@@ -291,7 +291,7 @@
                         <TextBlock Grid.Row="1" Classes="hint" VerticalAlignment="Center" Text="{loc:Tr Settings_LspHeaderCmd}" />
                         <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Command}" ToolTip.Tip="{Binding Command}" />
                         <TextBlock Grid.Row="2" Classes="hint" VerticalAlignment="Center" Text="{loc:Tr Settings_LspHeaderArgs}" />
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Arguments}" Watermark="{loc:Tr Settings_LspOptionalArgsWatermark}" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Arguments}" PlaceholderText="{loc:Tr Settings_LspOptionalArgsWatermark}" />
                       </Grid>
                     </Border>
                   </DataTemplate>

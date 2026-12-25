@@ -4,7 +4,7 @@
 
 > **A native desktop app for Git code review on Windows, macOS, and Linux**
 
-VonSense uses **.NET 9** and **Avalonia UI 11.3** to deliver a lightweight, responsive desktop experience without an embedded browser.
+VonSense uses **.NET 10** and **Avalonia UI 12.2.2** to deliver a lightweight, responsive desktop experience without an embedded browser.
 
 ---
 
@@ -46,7 +46,7 @@ VonSense uses **.NET 9** and **Avalonia UI 11.3** to deliver a lightweight, resp
 
 ## Requirements
 
-- [.NET 9.0 SDK](https://dotnet.microsoft.com/) (`net9.0`)
+- [.NET 10 SDK](https://dotnet.microsoft.com/) (`net10.0`)
 - Git 2.23 or later is recommended for `git switch`.
 
 ---
@@ -73,7 +73,7 @@ dotnet run --project src/VonSense.App -- "path/to/repo1" "path/to/repo2"
 
 ### Publish a single-file Native AOT build
 
-Install the .NET 9 SDK and build tools on the target operating system. Build on the target CPU architecture when possible. To build for a different architecture on the same OS, see the [Native AOT cross-compilation guide](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/cross-compile).
+Install the .NET 10 SDK and build tools on the target operating system. Build on the target CPU architecture when possible. To build for a different architecture on the same OS, see the [Native AOT cross-compilation guide](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/cross-compile).
 
 - **Windows** requires Visual Studio 2022 or later with the **Desktop development with C++** workload, MSVC tools for the target architecture, and the Windows SDK.
 - **Linux** builds target glibc. On Ubuntu, run `sudo apt-get install clang binutils zlib1g-dev libfontconfig1`. The desktop UI requires X11 or XWayland.
@@ -172,7 +172,7 @@ Open **⚙ Settings / Shortcuts** in the upper-right corner to search for a comm
 | **VonSense.Git** | `src/VonSense.Git/` | Git CLI process management, streaming parsers for `-z` output, and a debounced working tree watcher |
 | **VonSense.Storage** | `src/VonSense.Storage/` | SQLite storage in WAL mode, shortcut settings, and exporters for Markdown reports and AI prompts |
 | **VonSense.Intelligence** | `src/VonSense.Intelligence/` | Tree-sitter symbol indexing across languages, an LSP JSON-RPC client over stdio, and a hybrid symbol service |
-| **VonSense.App** | `src/VonSense.App/` | Native Avalonia 11.3 desktop UI, custom source, diff, and blame controls, and theme styles |
+| **VonSense.App** | `src/VonSense.App/` | Native Avalonia 12.2.2 desktop UI, custom source, diff, and blame controls, and theme styles |
 | **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit tests and integration tests with Git, SQLite, and LSP communication over pipes |
 | **VonSense.MemoryProbe** | `tools/VonSense.MemoryProbe/` | Measures allocations during Git operations and memory use when switching repositories in the desktop app |
 

@@ -1,8 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ae="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
+             xmlns:controls="clr-namespace:VonSense.App.Controls"
              xmlns:loc="clr-namespace:VonSense.App.Localization"
-             x:Class="VonSense.App.Controls.SourceViewerControl">
+             x:Class="VonSense.App.Controls.SourceViewerControl"
+             x:DataType="controls:SourceViewerControl">
   <Grid Background="{DynamicResource BgCanvas}">
     <ae:TextEditor x:Name="Editor"
                    IsReadOnly="True"
@@ -40,7 +42,7 @@
       <StackPanel Orientation="Horizontal" Spacing="4">
         <TextBox x:Name="FindInput"
                  Width="168"
-                 Watermark="{loc:Tr Source_FindWatermark}"
+                 PlaceholderText="{loc:Tr Source_FindWatermark}"
                  KeyDown="OnFindInputKeyDown"
                  TextChanged="OnFindInputTextChanged" />
         <TextBlock x:Name="FindCountText"

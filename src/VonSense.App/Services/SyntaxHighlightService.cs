@@ -499,6 +499,26 @@ public sealed class SyntaxHighlightService
         {
             lock (sync) return inner.TokenizeLine2(lineText, prevState, timeLimit);
         }
+
+        public ITokenizeLineResult TokenizeLine(LineText lineText)
+        {
+            lock (sync) return inner.TokenizeLine(lineText);
+        }
+
+        public ITokenizeLineResult TokenizeLine(LineText lineText, IStateStack prevState, TimeSpan timeLimit)
+        {
+            lock (sync) return inner.TokenizeLine(lineText, prevState, timeLimit);
+        }
+
+        public ITokenizeLineResult2 TokenizeLine2(LineText lineText)
+        {
+            lock (sync) return inner.TokenizeLine2(lineText);
+        }
+
+        public ITokenizeLineResult2 TokenizeLine2(LineText lineText, IStateStack prevState, TimeSpan timeLimit)
+        {
+            lock (sync) return inner.TokenizeLine2(lineText, prevState, timeLimit);
+        }
     }
 
     /// <summary>让 TextEditor 直接共享全局唯一的 TextMate 注册表与主题，避免每个编辑器重复实例化整套语法树。</summary>

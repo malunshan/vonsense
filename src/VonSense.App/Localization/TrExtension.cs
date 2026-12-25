@@ -18,7 +18,7 @@ public sealed class TrExtension
 
     public string Key { get; set; } = string.Empty;
 
-    public IBinding ProvideValue(IServiceProvider serviceProvider) =>
+    public BindingBase ProvideValue(IServiceProvider serviceProvider) =>
         new LocalizedStringObservable(Key).ToBinding();
 
     private sealed class LocalizedStringObservable(string key) : IObservable<string>

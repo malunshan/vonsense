@@ -75,7 +75,7 @@
                  Height="110"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
-                 Watermark="{loc:Tr Comment_BodyWatermark}" />
+                 PlaceholderText="{loc:Tr Comment_BodyWatermark}" />
       </StackPanel>
 
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">

@@ -3,6 +3,7 @@
              xmlns:controls="clr-namespace:VonSense.App.Controls"
              xmlns:loc="clr-namespace:VonSense.App.Localization"
              x:Class="VonSense.App.Controls.QuickOpenOverlay"
+             x:DataType="controls:QuickOpenOverlay"
              IsVisible="False">
   <Grid Background="#78000000" PointerPressed="OnBackdropPointerPressed">
     <Border MaxWidth="640"
@@ -36,7 +37,7 @@
                      Grid.Column="1"
                      Background="Transparent"
                      BorderThickness="0"
-                     Watermark="{loc:Tr QuickOpen_Watermark}"
+                     PlaceholderText="{loc:Tr QuickOpen_Watermark}"
                      KeyDown="OnQueryBoxKeyDown"
                      TextChanged="OnQueryBoxTextChanged" />
             <Button Grid.Column="2"

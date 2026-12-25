@@ -7,14 +7,14 @@
 ## 1. 项目定位与技术栈
 
 - **项目名称**：VonSense（跨平台、非 Web 的原生桌面 Git 代码审查软件）
-- **运行时与语言**：`.NET 9`（`net9.0`、`Nullable=enable`、`ImplicitUsings=enable`、`LangVersion=latest`，配置见 `Directory.Build.props`）
-- **GUI 技术栈**：`Avalonia 11.3.0` + `Avalonia.Themes.Fluent` + `Avalonia.AvaloniaEdit 11.3.0` + `AvaloniaEdit.TextMate 11.3.0`
+- **运行时与语言**：`.NET 10`（`net10.0`、`Nullable=enable`、`ImplicitUsings=enable`、`LangVersion=latest`，配置见 `Directory.Build.props`）
+- **GUI 技术栈**：`Avalonia 12.2.2` + `Avalonia.Themes.Fluent` + `Avalonia.AvaloniaEdit 12.0.0` + `AvaloniaEdit.TextMate 12.0.0`
 - **其他核心依赖**（由 `Directory.Packages.props` 集中管理版本）：
   - MVVM：`CommunityToolkit.Mvvm 8.4.0`
   - 文本差异：`DiffPlex 1.7.2`
-  - 本地存储：`Microsoft.Data.Sqlite 9.0.4`（WAL 模式跨平台存储）
+  - 本地存储：`Microsoft.Data.Sqlite 10.0.16`（WAL 模式跨平台存储）
   - 多语言符号解析：`TreeSitter.DotNet 1.3.0`
-  - 测试框架：`xunit 2.9.3`、`Microsoft.NET.Test.Sdk 17.13.0`、`xunit.runner.visualstudio 3.0.2`
+  - 测试框架：`xunit 2.9.3`、`Microsoft.NET.Test.Sdk 18.7.1`、`xunit.runner.visualstudio 3.0.2`
 
 ---
 

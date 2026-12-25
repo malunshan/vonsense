@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <RuntimeIdentifier>$(VonSenseRid)</RuntimeIdentifier>
-    <RuntimeFrameworkVersion>9.0.23</RuntimeFrameworkVersion>
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
     <PublishAot>true</PublishAot>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <OptimizationPreference>Size</OptimizationPreference>

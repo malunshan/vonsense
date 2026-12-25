@@ -206,10 +206,32 @@ internal static partial class Program
             await CheckMultiRepoAndVirtualizationAsync(vm, host, storage, repo);
             await CheckSidebarRacesAsync(Path.GetDirectoryName(repo)!, storage, keys);
             CheckGrammarBudget();
+            CheckLocalizedBindings(window);
         }
         finally
         {
             window.Close();
+        }
+    }
+
+    private static void CheckLocalizedBindings(MainWindow window)
+    {
+        var caption = window.GetControl<TextBlock>("SearchCaption");
+        var query = window.GetControl<QuickOpenOverlay>("QuickOpenOverlay").GetControl<TextBox>("QueryBox");
+        var initialMode = AppLocalization.CurrentMode;
+        try
+        {
+            foreach (var mode in new[] { AppLanguageMode.EnUs, AppLanguageMode.ZhCn, AppLanguageMode.EnUs })
+            {
+                AppLocalization.SetLanguage(mode);
+                if (caption.Text != AppLocalization.GetString("Main_CommandBarPlaceholder") ||
+                    query.PlaceholderText != AppLocalization.GetString("QuickOpen_Watermark"))
+                    throw new InvalidDataException($"Stale localized search text after switching to {mode}");
+            }
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(initialMode);
         }
     }
 

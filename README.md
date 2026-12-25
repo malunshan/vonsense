@@ -4,7 +4,7 @@
 
 > **跨平台、无 Web 容器的原生桌面 Git 代码审查（Code Review）工具**
 
-基于 **.NET 9** 与 **Avalonia UI 11.3** 构建，兼顾原生桌面响应速度与轻量体验，适用于 Windows、macOS 与 Linux。
+基于 **.NET 10** 与 **Avalonia UI 12.2.2** 构建，兼顾原生桌面响应速度与轻量体验，适用于 Windows、macOS 与 Linux。
 
 ---
 
@@ -42,7 +42,7 @@
 
 ## 环境要求
 
-- [.NET 9.0 SDK](https://dotnet.microsoft.com/)（`net9.0`）
+- [.NET 10 SDK](https://dotnet.microsoft.com/)（`net10.0`）
 - `Git`（建议 2.23 及以上版本，以支持 `git switch`）
 
 ---
@@ -68,7 +68,7 @@ dotnet run --project src/VonSense.App -- <仓库路径1> <仓库路径2>
 
 ### 发布 Native AOT 单文件版
 
-在目标系统安装 .NET 9 SDK 和对应的编译工具。建议直接在目标 CPU 架构上编译，同一系统需要跨架构编译时请参阅 [Native AOT 交叉编译说明](https://learn.microsoft.com/zh-cn/dotnet/core/deploying/native-aot/cross-compile)。
+在目标系统安装 .NET 10 SDK 和对应的编译工具。建议直接在目标 CPU 架构上编译，同一系统需要跨架构编译时请参阅 [Native AOT 交叉编译说明](https://learn.microsoft.com/zh-cn/dotnet/core/deploying/native-aot/cross-compile)。
 
 - **Windows** 需要 Visual Studio 2022 或更高版本的「使用 C++ 的桌面开发」工作负载、目标架构的 MSVC 工具和 Windows SDK。
 - **Linux** 使用 glibc 版本。在 Ubuntu 上可执行 `sudo apt-get install clang binutils zlib1g-dev libfontconfig1`。运行桌面界面需要 X11 或 XWayland。
@@ -167,7 +167,7 @@ dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop
 | **VonSense.Git** | `src/VonSense.Git/` | Git CLI 进程调度、`-z` 流式解析器与防抖工作区文件监听器 |
 | **VonSense.Storage** | `src/VonSense.Storage/` | SQLite WAL 持久化、快捷键配置存储与 Markdown / AI Prompt 导出器 |
 | **VonSense.Intelligence** | `src/VonSense.Intelligence/` | Tree-sitter 多语言符号索引、stdio LSP JSON-RPC 客户端与混合符号服务 |
-| **VonSense.App** | `src/VonSense.App/` | Avalonia 11.3 原生桌面 UI、自定义源码/Diff/Blame 视图控件与主题样式 |
+| **VonSense.App** | `src/VonSense.App/` | Avalonia 12.2.2 原生桌面 UI、自定义源码/Diff/Blame 视图控件与主题样式 |
 | **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit 单元测试与真实 Git / SQLite / LSP 管道集成测试 |
 | **VonSense.MemoryProbe** | `tools/VonSense.MemoryProbe/` | 测量 Git 操作的内存分配量和桌面端切换仓库时的内存占用 |
 
