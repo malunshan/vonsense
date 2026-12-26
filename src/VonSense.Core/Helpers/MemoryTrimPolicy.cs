@@ -31,4 +31,11 @@ public readonly record struct MemoryTrimPolicy(GCCollectionMode Mode, bool Drain
         return new(highPressure || largeHeap ? GCCollectionMode.Aggressive : GCCollectionMode.Forced,
             DrainFinalizers: true);
     }
+
+    // GC.GetTotalMemory(false) 在存在堆碎片时可能低估甚至返回负数，与最近一次 GC 净堆大小取最大值以防误判大堆阈值。
+    public static long EstimateHeapBytes(long totalMemoryBytes, long heapSizeBytes, long fragmentedBytes)
+    {
+        var liveHeapBytes = Math.Max(0L, heapSizeBytes) - Math.Max(0L, fragmentedBytes);
+        return Math.Max(totalMemoryBytes, Math.Max(0L, liveHeapBytes));
+    }
 }

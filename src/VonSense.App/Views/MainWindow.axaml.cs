@@ -1084,7 +1084,9 @@ public partial class MainWindow : Window
             _pendingRepoSwitchTrim = false;
             var hasActiveTab = _vm.HasActiveTab;
             var info = GC.GetGCMemoryInfo();
-            var policy = MemoryTrimPolicy.Select(hasActiveTab, GC.GetTotalMemory(false),
+            var heapBytes = MemoryTrimPolicy.EstimateHeapBytes(
+                GC.GetTotalMemory(false), info.HeapSizeBytes, info.FragmentedBytes);
+            var policy = MemoryTrimPolicy.Select(hasActiveTab, heapBytes,
                 info.MemoryLoadBytes, info.HighMemoryLoadThresholdBytes, isRepoSwitch);
 
             if (!hasActiveTab || isRepoSwitch) PurgeGraphicsCaches();

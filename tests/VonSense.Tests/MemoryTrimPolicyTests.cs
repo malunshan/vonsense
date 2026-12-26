@@ -41,4 +41,34 @@ public class MemoryTrimPolicyTests
         Assert.Equal(expected, policy.Mode);
         Assert.True(policy.DrainFinalizers);
     }
+
+    [Theory]
+    [InlineData(-13, 135, 6, 129)]
+    [InlineData(47, 50, 1, 49)]
+    [InlineData(127, 135, 6, 129)]
+    [InlineData(60, 20, 2, 60)]
+    [InlineData(-5, 0, 0, 0)]
+    [InlineData(-2, 10, 12, 0)]
+    public void EstimateHeapBytes_GuardsAgainstNegativeOrUnderestimatedTotalMemory(
+        int totalMiB, int heapMiB, int fragmentedMiB, int expectedMiB)
+    {
+        const long MiB = 1024L * 1024;
+        var estimated = MemoryTrimPolicy.EstimateHeapBytes(totalMiB * MiB, heapMiB * MiB, fragmentedMiB * MiB);
+        Assert.Equal(expectedMiB * MiB, estimated);
+    }
+
+    [Fact]
+    public void Select_WithEstimatedHeapBytes_PreservesAggressiveModeWhenTotalMemoryUnderestimates()
+    {
+        const long MiB = 1024L * 1024;
+        var repoSwitchHeap = MemoryTrimPolicy.EstimateHeapBytes(47 * MiB, 50 * MiB, 1 * MiB);
+        var repoSwitchPolicy = MemoryTrimPolicy.Select(true, repoSwitchHeap, 50, 100, repoSwitched: true);
+        Assert.Equal(GCCollectionMode.Aggressive, repoSwitchPolicy.Mode);
+        Assert.True(repoSwitchPolicy.DrainFinalizers);
+
+        var tabCloseHeap = MemoryTrimPolicy.EstimateHeapBytes(-13 * MiB, 135 * MiB, 6 * MiB);
+        var tabClosePolicy = MemoryTrimPolicy.Select(true, tabCloseHeap, 50, 100, repoSwitched: false);
+        Assert.Equal(GCCollectionMode.Aggressive, tabClosePolicy.Mode);
+        Assert.False(tabClosePolicy.DrainFinalizers);
+    }
 }
