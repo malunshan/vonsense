@@ -18,7 +18,7 @@ using VonSense.Git;
 using VonSense.Intelligence;
 using VonSense.Storage;
 
-internal static class Program
+internal static partial class Program
 {
     private const double MiB = 1024 * 1024;
     private static readonly WorkingTreeTarget Target = new();
@@ -203,6 +203,8 @@ internal static class Program
             await CheckWorkspaceReopenAsync(vm, host, repo);
             await CheckDiffRowsAsync(vm, host);
             await CheckDefinitionNavigationAsync(vm);
+            await CheckMultiRepoAndVirtualizationAsync(vm, host, storage, repo);
+            await CheckSidebarRacesAsync(Path.GetDirectoryName(repo)!, storage, keys);
             CheckGrammarBudget();
         }
         finally
@@ -492,6 +494,114 @@ internal static class Program
     {
         if (editor.TextArea.TextView.LineTransformers.OfType<TextMateColoringTransformer>().Count() != expected)
             throw new InvalidDataException($"Expected {expected} TextMate transformer(s) on editor");
+    }
+
+    private static async Task CheckMultiRepoAndVirtualizationAsync(
+        MainWindowViewModel vm, Border host, SqliteStorage storage, string firstRepo)
+    {
+        var rootDir = Path.GetDirectoryName(firstRepo)!;
+        var cppRepo = Directory.CreateDirectory(Path.Combine(rootDir, "multi-cpp")).FullName;
+        var pyRepo = Directory.CreateDirectory(Path.Combine(rootDir, "multi-py")).FullName;
+        RunGit(cppRepo, "init", "-q");
+        RunGit(pyRepo, "init", "-q");
+
+        File.WriteAllText(Path.Combine(cppRepo, "main.cpp"), "int main() { return 0; }\n");
+        File.WriteAllText(Path.Combine(cppRepo, "app.ts"), "export const answer = 42;\n");
+        File.WriteAllText(Path.Combine(cppRepo, "notes.plainext"), "plain text\n");
+        RunGit(cppRepo, "add", "--", ".");
+        RunGit(cppRepo, "-c", "user.name=Probe", "-c", "user.email=probe@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "init cpp");
+        File.WriteAllText(Path.Combine(cppRepo, "main.cpp"), "int main() { return 1; }\n");
+        File.WriteAllText(Path.Combine(cppRepo, "app.ts"), "export const answer = 43;\n");
+        File.WriteAllText(Path.Combine(cppRepo, "notes.plainext"), "plain text updated\n");
+        for (var i = 0; i < 200; i++)
+            File.WriteAllText(Path.Combine(cppRepo, $"Extra{i:D3}.cpp"), $"int fn_{i}() {{ return {i}; }}\n");
+
+        File.WriteAllText(Path.Combine(pyRepo, "app.py"), "def run():\n    return 1\n");
+        RunGit(pyRepo, "add", "--", ".");
+        RunGit(pyRepo, "-c", "user.name=Probe", "-c", "user.email=probe@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "init py");
+        File.WriteAllText(Path.Combine(pyRepo, "app.py"), "def run():\n    return 2\n");
+
+        await vm.OpenRepositoryAsync(cppRepo);
+        if (vm.Commits.Count != 0 || vm.AllBranches.Count != 0 || vm.Stashes.Count != 0)
+            throw new InvalidDataException("Eagerly loaded hidden sidebar data in WorkingTree mode");
+        if (vm.UnstagedFiles.Count < 200)
+            throw new InvalidDataException($"Expected >= 200 unstaged files, got {vm.UnstagedFiles.Count}");
+
+        await Task.Delay(200);
+        var unstagedList = ((Grid)host.Child!).GetControl<ListBox>("UnstagedList");
+        var realized = unstagedList.GetRealizedContainers().Count();
+        if (realized == 0 || realized >= 80)
+            throw new InvalidDataException($"UnstagedList virtualization failed: realized {realized} / {vm.UnstagedFiles.Count}");
+
+        await vm.OpenRepositoryAsync(pyRepo);
+        if (vm.RepoTabs.Count < 3) throw new InvalidDataException("Expected 3 open repository tabs");
+
+        var fullBeforeSwitch = GC.CollectionCount(GC.MaxGeneration);
+        await vm.SelectRepoTabAsync(vm.RepoTabs[0]);
+        await vm.SelectRepoTabAsync(vm.RepoTabs[1]);
+        await vm.SelectRepoTabAsync(vm.RepoTabs[2]);
+
+        var timeout = Stopwatch.StartNew();
+        while (GC.CollectionCount(GC.MaxGeneration) == fullBeforeSwitch)
+        {
+            if (timeout.Elapsed > TimeSpan.FromSeconds(5))
+                throw new InvalidDataException("Missing repo-switch memory trim collection");
+            await Task.Delay(50);
+        }
+
+        // 验证切到历史模式与分支菜单时按需加载正常。
+        vm.Mode = SidebarMode.HistoryLog;
+        timeout.Restart();
+        while (vm.Commits.Count == 0)
+        {
+            if (timeout.Elapsed > TimeSpan.FromSeconds(5))
+                throw new InvalidDataException("Lazy history log load timed out");
+            await Task.Delay(30);
+        }
+        await vm.EnsureBranchesLoadedAsync();
+        if (vm.LocalBranches.Count == 0)
+            throw new InvalidDataException("Lazy branch load returned no branches");
+
+        // 验证切仓后不串台分支引用与提交草稿，且切回无活动页仓库仍加载批注。
+        vm.CommitMessage = "py draft";
+        vm.IsAmend = true;
+        var pyTab = vm.ActiveRepoTab!;
+        var cppTab = vm.RepoTabs.Single(t => string.Equals(t.RepoPath, cppRepo, StringComparison.OrdinalIgnoreCase));
+        var now = DateTimeOffset.UtcNow;
+        await storage.UpsertReviewCommentAsync(new ReviewComment(
+            "probe-comment-1", pyRepo, "working-tree", "app.py",
+            1, 1, DiffSide.Right, ReviewSeverity.Suggestion, "check return", now, now));
+        await vm.CloseTabCommand.ExecuteAsync(vm.ActiveTab);
+        if (vm.ActiveTab is not null) throw new InvalidDataException("Expected no active tab on pyRepo");
+
+        await vm.SelectRepoTabAsync(cppTab);
+        if (vm.CompareBaseBranch is not null || vm.CompareTargetBranch is not null ||
+            !string.IsNullOrEmpty(vm.CommitMessage) || vm.IsAmend)
+            throw new InvalidDataException("Leaked branch selection or commit draft across repositories");
+
+        // 验证源码视图内直接跨语言切换（.cpp -> .ts -> 无语法）正常切换与卸载。
+        var cppFile = vm.UnstagedFiles.Single(f => f.Path == "main.cpp").Model;
+        var tsFile = vm.UnstagedFiles.Single(f => f.Path == "app.ts").Model;
+        var plainFile = vm.UnstagedFiles.Single(f => f.Path == "notes.plainext").Model;
+        await vm.OpenFileAsync(Target, cppFile, CodeViewMode.Source);
+        var sourceEditor = ((Grid)host.Child!).GetControl<Decorator>("SourceHost").Child!.FindControl<TextEditor>("Editor")!;
+        CheckHighlighting(sourceEditor, 1);
+        await vm.OpenFileAsync(Target, tsFile, CodeViewMode.Source);
+        CheckHighlighting(sourceEditor, 1);
+        await vm.OpenFileAsync(Target, plainFile, CodeViewMode.Source);
+        CheckHighlighting(sourceEditor, 0);
+
+        await vm.SelectRepoTabAsync(pyTab);
+        if (vm.CommitMessage != "py draft" || !vm.IsAmend)
+            throw new InvalidDataException("Lost commit draft after switching back to repository");
+        if (vm.TargetComments.Count != 1)
+            throw new InvalidDataException($"Expected 1 working-tree comment on tabless repo, got {vm.TargetComments.Count}");
+
+        await SnapshotAsync("multi-repo");
+        await vm.CloseAllRepoTabsAsync();
+        await SnapshotAsync("multi-close");
     }
 
     private static void CheckGrammarBudget()

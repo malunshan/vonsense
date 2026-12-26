@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     private int _lastSettingsSection;
     private double _savedSidebarWidth = 256;
     private readonly LatestOperation _memoryTrim = new();
+    private bool _pendingRepoSwitchTrim;
+    private bool _workingTreeBothPopulated;
     private CodeTabViewModel? _contextMenuCodeTab;
     private RepoTabViewModel? _contextMenuRepoTab;
     private int _contextMenuVersion;
@@ -104,6 +106,8 @@ public partial class MainWindow : Window
             _keybindings.BindingsChanged -= OnBindingsOrLanguageChanged;
             AppLocalization.LanguageChanged -= OnBindingsOrLanguageChanged;
             _vm.RequestMemoryTrim = null;
+            _vm.RequestRepoSwitchMemoryTrim = null;
+            _vm.TrimHighlightingCaches = null;
             _memoryTrim.Cancel();
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _vm.OpenTabs.CollectionChanged -= OnTabsChanged;
@@ -192,7 +196,9 @@ public partial class MainWindow : Window
         _vm.ClearViewers = ClearViewerControls;
         _vm.ClearQuickOpen = QuickOpenOverlay.Dismiss;
         _vm.ReleaseHighlightingCaches = _syntaxService.ResetCaches;
-        _vm.RequestMemoryTrim = ScheduleMemoryTrim;
+        _vm.TrimHighlightingCaches = () => _syntaxService.TrimRegistryCaches();
+        _vm.RequestMemoryTrim = () => ScheduleMemoryTrim(repoSwitched: false);
+        _vm.RequestRepoSwitchMemoryTrim = () => ScheduleMemoryTrim(repoSwitched: true);
 
         QuickOpenOverlay.EntryActivated += async (_, entry) =>
             await _vm.OpenQuickOpenSelectionAsync(entry.FilePath, entry.LineNumber);
@@ -238,6 +244,7 @@ public partial class MainWindow : Window
         grid.SizeChanged += (_, _) => ClampSidebarOnResize();
 
         SyncSidebarColumnWidth();
+        SyncWorkingTreeListRows();
         UpdateCommentsDrawerPresentation();
         UpdateShortcutTooltips();
     }
@@ -245,6 +252,7 @@ public partial class MainWindow : Window
     private void ReleaseWorkspace()
     {
         if (WorkspaceGrid is not { } grid) return;
+        _workingTreeBothPopulated = false;
         var width = grid.ColumnDefinitions[0].Width;
         if (width.IsAbsolute && width.Value >= 180) _savedSidebarWidth = width.Value;
         _contextMenuCodeTab = null;
@@ -673,8 +681,7 @@ public partial class MainWindow : Window
     {
         if (sender is ListBox { SelectedItem: FileChangeItemViewModel item } && _vm.SelectedStash is not null)
         {
-            var target = new StashTarget(_vm.SelectedStash.RefName, _vm.SelectedStash.Message);
-            await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
+            await _vm.OpenFileAsync(_vm.SelectedStash.Target, item.Model, CodeViewMode.Diff);
         }
     }
 
@@ -918,8 +925,9 @@ public partial class MainWindow : Window
             else ReleaseWorkspace();
         }
         else if (e.PropertyName is nameof(MainWindowViewModel.ActiveTab) or nameof(MainWindowViewModel.StagedHeader)
-            or nameof(MainWindowViewModel.UnstagedHeader))
+            or nameof(MainWindowViewModel.UnstagedHeader) or nameof(MainWindowViewModel.WorkingTreeClean))
         {
+            SyncWorkingTreeListRows();
             SyncWorkingFileSelection();
         }
         else if (e.PropertyName == nameof(MainWindowViewModel.IsSidebarVisible))
@@ -1063,19 +1071,22 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ScheduleMemoryTrim()
+    private void ScheduleMemoryTrim(bool repoSwitched = false)
     {
-        // 合并连续关页请求，延迟结束时重新检查用户是否已打开文件。
+        _pendingRepoSwitchTrim |= repoSwitched;
+        // 合并连续关页与切仓请求，延迟结束时重新检查用户是否已打开文件。
         _ = _memoryTrim.RunAsync(async ct =>
         {
             await Task.Delay(MemoryTrimPolicy.DelayMilliseconds(_vm.HasActiveTab), ct);
             if (ct.IsCancellationRequested) return;
+            var isRepoSwitch = _pendingRepoSwitchTrim;
+            _pendingRepoSwitchTrim = false;
             var hasActiveTab = _vm.HasActiveTab;
             var info = GC.GetGCMemoryInfo();
             var policy = MemoryTrimPolicy.Select(hasActiveTab, GC.GetTotalMemory(false),
-                info.MemoryLoadBytes, info.HighMemoryLoadThresholdBytes);
+                info.MemoryLoadBytes, info.HighMemoryLoadThresholdBytes, isRepoSwitch);
 
-            if (!hasActiveTab) PurgeGraphicsCaches();
+            if (!hasActiveTab || isRepoSwitch) PurgeGraphicsCaches();
 
             await Task.Run(() =>
             {
@@ -1088,7 +1099,8 @@ public partial class MainWindow : Window
                 if (!ct.IsCancellationRequested) CollectMemory(policy.Mode);
             }, ct);
 
-            if (!ct.IsCancellationRequested && !hasActiveTab && !_vm.HasActiveTab) PurgeGraphicsCaches();
+            if (!ct.IsCancellationRequested && !hasActiveTab && !_vm.HasActiveTab)
+                PurgeGraphicsCaches();
         });
     }
 
@@ -1258,5 +1270,68 @@ public partial class MainWindow : Window
     {
         if (_contextMenuCodeTab is { } code && !_vm.OpenTabs.Contains(code)) _contextMenuCodeTab = null;
         if (_contextMenuRepoTab is { } repo && !_vm.RepoTabs.Contains(repo)) _contextMenuRepoTab = null;
+    }
+
+    private void OnBranchFlyoutOpening(object? sender, EventArgs e)
+    {
+        _ = _vm.EnsureBranchesLoadedAsync();
+    }
+
+    private void SyncWorkingTreeListRows()
+    {
+        if (WorkspaceGrid is null) return;
+        var listsGrid = WorkspaceGrid.GetControl<Grid>("WorkingTreeListsGrid");
+        var splitter = WorkspaceGrid.GetControl<GridSplitter>("WorkingTreeSplitter");
+        var hasStaged = _vm.StagedFiles.Count > 0;
+        var hasUnstaged = _vm.UnstagedFiles.Count > 0;
+
+        if (hasStaged && hasUnstaged)
+        {
+            StagedList.IsVisible = true;
+            UnstagedList.IsVisible = true;
+            splitter.IsVisible = true;
+            if (!_workingTreeBothPopulated)
+            {
+                listsGrid.RowDefinitions[0].MinHeight = 68;
+                listsGrid.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+                listsGrid.RowDefinitions[1].Height = GridLength.Auto;
+                listsGrid.RowDefinitions[2].MinHeight = 68;
+                listsGrid.RowDefinitions[2].Height = new GridLength(1.6, GridUnitType.Star);
+                _workingTreeBothPopulated = true;
+            }
+            return;
+        }
+
+        _workingTreeBothPopulated = false;
+        splitter.IsVisible = false;
+        listsGrid.RowDefinitions[1].Height = new GridLength(0);
+
+        if (hasStaged)
+        {
+            StagedList.IsVisible = true;
+            UnstagedList.IsVisible = false;
+            listsGrid.RowDefinitions[0].MinHeight = 0;
+            listsGrid.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+            listsGrid.RowDefinitions[2].MinHeight = 0;
+            listsGrid.RowDefinitions[2].Height = GridLength.Auto;
+        }
+        else if (hasUnstaged)
+        {
+            StagedList.IsVisible = false;
+            UnstagedList.IsVisible = true;
+            listsGrid.RowDefinitions[0].MinHeight = 0;
+            listsGrid.RowDefinitions[0].Height = GridLength.Auto;
+            listsGrid.RowDefinitions[2].MinHeight = 0;
+            listsGrid.RowDefinitions[2].Height = new GridLength(1, GridUnitType.Star);
+        }
+        else
+        {
+            StagedList.IsVisible = false;
+            UnstagedList.IsVisible = false;
+            listsGrid.RowDefinitions[0].MinHeight = 0;
+            listsGrid.RowDefinitions[0].Height = GridLength.Auto;
+            listsGrid.RowDefinitions[2].MinHeight = 0;
+            listsGrid.RowDefinitions[2].Height = GridLength.Auto;
+        }
     }
 }

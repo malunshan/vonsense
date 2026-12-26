@@ -223,7 +223,7 @@
                 </Grid>
               </Button.Content>
               <Button.Flyout>
-                <Flyout Placement="BottomEdgeAlignedLeft">
+                <Flyout Placement="BottomEdgeAlignedLeft" Opening="OnBranchFlyoutOpening">
                   <StackPanel Spacing="6" MinWidth="220" MaxHeight="360">
                     <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{loc:Tr Main_SwitchBranchHeader}" />
                     <ScrollViewer MaxHeight="300">
@@ -615,140 +615,169 @@
           <!-- 4 模式内容容器 -->
           <Grid Grid.Row="1">
             <!-- 工作区边栏 -->
-            <Grid IsVisible="{Binding IsWorkingTreeMode}" RowDefinitions="*,Auto">
-              <ScrollViewer Grid.Row="0">
-                <StackPanel Margin="6,2,2,6" Spacing="10">
-                  <TextBlock Margin="8,2"
-                             FontSize="11.5"
-                             FontWeight="Medium"
-                             Foreground="{DynamicResource FgSecondary}"
-                             IsVisible="{Binding WorkingTreeProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                             Text="{Binding WorkingTreeProgressText}" />
+            <Grid IsVisible="{Binding IsWorkingTreeMode}" RowDefinitions="Auto,*,Auto">
+              <StackPanel Grid.Row="0" Margin="6,2,2,2" Spacing="4">
+                <TextBlock Margin="8,2"
+                           FontSize="11.5"
+                           FontWeight="Medium"
+                           Foreground="{DynamicResource FgSecondary}"
+                           IsVisible="{Binding WorkingTreeProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           Text="{Binding WorkingTreeProgressText}" />
 
-                  <TextBlock Margin="8,4" IsVisible="{Binding WorkingTreeClean}" TextWrapping="Wrap"
-                             Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Main_Clean}" />
-                  <!-- 已暂存 -->
-                  <StackPanel Spacing="3" IsVisible="{Binding !WorkingTreeClean}">
-                    <TextBlock Margin="8,2"
-                               FontSize="11"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource FgMuted}"
-                               Text="{Binding StagedHeader}" />
-                    <ListBox x:Name="StagedList"
-                             Classes="compact-list"
-                             ItemsSource="{Binding StagedFiles}"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             SelectionChanged="OnWorkingFileSelectionChanged">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                          <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
-                            <CheckBox Grid.Column="0"
-                                      IsChecked="{Binding IsReviewed}"
-                                      VerticalAlignment="Center"
-                                      MinWidth="0"
-                                      MinHeight="0"
-                                      Padding="0"
-                                      Margin="0,0,1,0"
-                                      ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
-                            <Border Grid.Column="1" Classes="status-badge">
-                              <TextBlock FontFamily="{StaticResource CodeMonoFont}"
-                                         FontSize="11"
-                                         FontWeight="Bold"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Center"
-                                         Foreground="{DynamicResource SuccessBrush}"
-                                         Text="{Binding StatusBadge}" />
-                            </Border>
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}">
-                              <TextBlock FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
-                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
-                                <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
-                                           TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
-                                <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource FgMuted}"
-                                           Text="{Binding StatSummary}" />
-                              </Grid>
-                            </StackPanel>
-                            <Button Grid.Column="3"
-                                    Classes="icon-sm"
-                                    FontSize="13"
-                                    ToolTip.Tip="{Binding PrimaryActionTip}"
-                                    Content="{Binding PrimaryActionLabel}"
-                                    Command="{Binding PrimaryActionCommand}"
-                                    CommandParameter="{Binding}" />
-                          </Grid>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
-                  </StackPanel>
+                <TextBlock Margin="8,4" IsVisible="{Binding WorkingTreeClean}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Main_Clean}" />
+              </StackPanel>
 
-                  <!-- 未暂存与未跟踪 -->
-                  <StackPanel Spacing="3" IsVisible="{Binding !WorkingTreeClean}">
-                    <TextBlock Margin="8,2"
-                               FontSize="11"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource FgMuted}"
-                               Text="{Binding UnstagedHeader}" />
-                    <ListBox x:Name="UnstagedList"
-                             Classes="compact-list"
-                             ItemsSource="{Binding UnstagedFiles}"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             SelectionChanged="OnWorkingFileSelectionChanged">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:FileChangeItemViewModel">
-                          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="5">
-                            <CheckBox Grid.Column="0"
-                                      IsChecked="{Binding IsReviewed}"
-                                      VerticalAlignment="Center"
-                                      MinWidth="0"
-                                      MinHeight="0"
-                                      Padding="0"
-                                      Margin="0,0,1,0"
-                                      ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
-                            <Border Grid.Column="1" Classes="status-badge">
-                              <TextBlock FontFamily="{StaticResource CodeMonoFont}"
-                                         FontSize="11"
-                                         FontWeight="Bold"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Center"
-                                         Foreground="{DynamicResource WarningBrush}"
-                                         Text="{Binding StatusBadge}" />
-                            </Border>
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}">
-                              <TextBlock FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
-                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
-                                <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
-                                           TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
-                                <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource FgMuted}"
-                                           Text="{Binding StatSummary}" />
-                              </Grid>
-                            </StackPanel>
-                            <Button Grid.Column="3"
-                                    Classes="icon-sm"
-                                    FontSize="13"
-                                    ToolTip.Tip="{Binding PrimaryActionTip}"
-                                    Content="{Binding PrimaryActionLabel}"
-                                    Command="{Binding PrimaryActionCommand}"
-                                    CommandParameter="{Binding}" />
-                            <Button Grid.Column="4"
-                                    Classes="icon-sm"
-                                    Foreground="{DynamicResource DangerBrush}"
-                                    ToolTip.Tip="{loc:Tr Main_DiscardWorkingChangesTip}"
-                                    Command="{Binding DiscardCommand}"
-                                    CommandParameter="{Binding}">
-                              <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
-                            </Button>
-                          </Grid>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
-                  </StackPanel>
-                </StackPanel>
-              </ScrollViewer>
+              <!-- 暂存区与未暂存区分别由受限高 Grid 行承载，避免外层 ScrollViewer 使 ListBox 虚拟化失效 -->
+              <Grid x:Name="WorkingTreeListsGrid"
+                    Grid.Row="1"
+                    Margin="6,2,2,4"
+                    IsVisible="{Binding !WorkingTreeClean}"
+                    RowDefinitions="*,Auto,*">
+                <!-- 已暂存 -->
+                <Grid Grid.Row="0" RowDefinitions="Auto,*">
+                  <TextBlock Grid.Row="0"
+                             Margin="8,2"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource FgMuted}"
+                             Text="{Binding StagedHeader}" />
+                  <ListBox x:Name="StagedList"
+                           Grid.Row="1"
+                           Classes="compact-list"
+                           ItemsSource="{Binding StagedFiles}"
+                           Background="Transparent"
+                           BorderThickness="0"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                           SelectionChanged="OnWorkingFileSelectionChanged">
+                    <ListBox.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                      </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:FileChangeItemViewModel">
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
+                          <CheckBox Grid.Column="0"
+                                    IsChecked="{Binding IsReviewed}"
+                                    VerticalAlignment="Center"
+                                    MinWidth="0"
+                                    MinHeight="0"
+                                    Padding="0"
+                                    Margin="0,0,1,0"
+                                    ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
+                          <Border Grid.Column="1" Classes="status-badge">
+                            <TextBlock FontFamily="{StaticResource CodeMonoFont}"
+                                       FontSize="11"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SuccessBrush}"
+                                       Text="{Binding StatusBadge}" />
+                          </Border>
+                          <StackPanel Grid.Column="2" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}">
+                            <TextBlock FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+                              <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
+                                         TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
+                              <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource FgMuted}"
+                                         Text="{Binding StatSummary}" />
+                            </Grid>
+                          </StackPanel>
+                          <Button Grid.Column="3"
+                                  Classes="icon-sm"
+                                  FontSize="13"
+                                  ToolTip.Tip="{Binding PrimaryActionTip}"
+                                  Content="{Binding PrimaryActionLabel}"
+                                  Command="{Binding PrimaryActionCommand}"
+                                  CommandParameter="{Binding}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Grid>
+
+                <GridSplitter x:Name="WorkingTreeSplitter"
+                              Grid.Row="1"
+                              ResizeDirection="Rows"
+                              Height="4"
+                              Margin="4,3,2,3"
+                              Background="{DynamicResource BorderSubtle}" />
+
+                <!-- 未暂存与未跟踪 -->
+                <Grid Grid.Row="2" RowDefinitions="Auto,*">
+                  <TextBlock Grid.Row="0"
+                             Margin="8,2"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource FgMuted}"
+                             Text="{Binding UnstagedHeader}" />
+                  <ListBox x:Name="UnstagedList"
+                           Grid.Row="1"
+                           Classes="compact-list"
+                           ItemsSource="{Binding UnstagedFiles}"
+                           Background="Transparent"
+                           BorderThickness="0"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                           SelectionChanged="OnWorkingFileSelectionChanged">
+                    <ListBox.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                      </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:FileChangeItemViewModel">
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="5">
+                          <CheckBox Grid.Column="0"
+                                    IsChecked="{Binding IsReviewed}"
+                                    VerticalAlignment="Center"
+                                    MinWidth="0"
+                                    MinHeight="0"
+                                    Padding="0"
+                                    Margin="0,0,1,0"
+                                    ToolTip.Tip="{loc:Tr Main_MarkReviewedTip}" />
+                          <Border Grid.Column="1" Classes="status-badge">
+                            <TextBlock FontFamily="{StaticResource CodeMonoFont}"
+                                       FontSize="11"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource WarningBrush}"
+                                       Text="{Binding StatusBadge}" />
+                          </Border>
+                          <StackPanel Grid.Column="2" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}">
+                            <TextBlock FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+                              <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
+                                         TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
+                              <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource FgMuted}"
+                                         Text="{Binding StatSummary}" />
+                            </Grid>
+                          </StackPanel>
+                          <Button Grid.Column="3"
+                                  Classes="icon-sm"
+                                  FontSize="13"
+                                  ToolTip.Tip="{Binding PrimaryActionTip}"
+                                  Content="{Binding PrimaryActionLabel}"
+                                  Command="{Binding PrimaryActionCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Grid.Column="4"
+                                  Classes="icon-sm"
+                                  Foreground="{DynamicResource DangerBrush}"
+                                  ToolTip.Tip="{loc:Tr Main_DiscardWorkingChangesTip}"
+                                  Command="{Binding DiscardCommand}"
+                                  CommandParameter="{Binding}">
+                            <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
+                          </Button>
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Grid>
+              </Grid>
 
               <!-- 底部圆角卡片 Commit 抽屉 -->
-              <Border Grid.Row="1"
+              <Border Grid.Row="2"
                       Margin="8,4,4,4"
                       CornerRadius="9"
                       Background="{DynamicResource BgElevated}"

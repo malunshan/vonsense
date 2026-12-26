@@ -38,12 +38,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly LatestOperation _contentLoad = new();
     private readonly LatestOperation _quickOpenLoad = new();
     private readonly LatestOperation _definitionLookup = new();
+    private readonly LatestOperation _logLoad = new();
+    private readonly LatestOperation _stashLoad = new();
+    private Task? _branchLoad;
+    private int _branchLoadVersion;
     private int _historyLoadVersion;
     private int _repoVersion;
+    private int _viewVersion;
+    private int _workingTreeRequest;
+    private readonly List<RepoTabViewModel?> _busyOwners = [];
     private bool _blameReady;
     private int _commentsVersion;
     private ReviewTarget? _commentsTarget;
     private bool _suppressComparisonInvalidation;
+    private bool _branchesLoaded;
+    private bool _logLoaded;
+    private bool _suppressModeLoad;
+    private string? _pendingCompareBaseRef;
+    private string? _pendingCompareTargetRef;
     public BranchCompareTarget? ComparisonResult { get; private set; }
 
     [ObservableProperty]
@@ -254,7 +266,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Action<CodeViewMode?>? ClearViewers { get; set; }
     public Action? ClearQuickOpen { get; set; }
     public Action? ReleaseHighlightingCaches { get; set; }
+    public Action? TrimHighlightingCaches { get; set; }
     public Action? RequestMemoryTrim { get; set; }
+    public Action? RequestRepoSwitchMemoryTrim { get; set; }
 
     public async Task InitializeAsync(IReadOnlyList<string> initialRepoPaths, AppSettings? initialSettings = null)
     {
@@ -322,9 +336,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public async Task OpenRepositoryAsync(string path)
     {
         var version = _repoVersion;
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
             var root = await _git.GetRepositoryRootAsync(path);
             if (version != _repoVersion) return;
             if (string.IsNullOrEmpty(root))
@@ -341,6 +355,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            var hadPreviousRepo = RepoTabs.Count > 0;
             SaveActiveRepoState();
 
             var displayName = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
@@ -349,18 +364,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(HasRepoTabs));
             OnPropertyChanged(nameof(HasMultipleRepoTabs));
             SetActiveRepoTabInternal(repoTab);
+            EndBusy(busyOwner);
+            busyOwner = BeginBusy();
             version = _repoVersion;
 
             RepoPath = root;
             RepoDisplayName = displayName;
             HasRepo = true;
-            Mode = SidebarMode.WorkingTree;
+            InvalidateSidebarLists();
+            _pendingCompareBaseRef = null;
+            _pendingCompareTargetRef = null;
+            SetModeSilently(SidebarMode.WorkingTree);
             ResetRepositoryFields();
             SelectedStash = null;
             Commits.Clear();
             Stashes.Clear();
-            LocalBranches.Clear();
-            AllBranches.Clear();
+            ClearBranchSelections();
+            NoHistory = false;
+            NoStashes = false;
             _activeCommitRangeTarget = null;
             _commitRangeCount = 0;
             RefreshCommitFilesHeader();
@@ -373,10 +394,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             OpenTabs.Clear();
             ActiveTab = null;
             ClearViewers?.Invoke(null);
+            if (hadPreviousRepo) TrimHighlightingCaches?.Invoke();
             _navHistory = repoTab.NavHistory;
             _navHistory.Clear();
             UpdateNavFlags();
 
+            var view = _viewVersion;
             await _storage.UpsertRecentRepoAsync(root, RepoDisplayName);
             if (version != _repoVersion) return;
             await ReloadRecentReposAsync();
@@ -385,13 +408,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             await RefreshWorkingTreeAsync();
             if (version != _repoVersion) return;
-            await LoadBranchesAsync();
-            if (version != _repoVersion) return;
-            await LoadLogAsync();
-            if (version != _repoVersion) return;
-            await LoadStashesAsync();
-            if (version != _repoVersion) return;
-            await ReloadTargetCommentsAsync(new WorkingTreeTarget(false));
+            if (view == _viewVersion) await ReloadTargetCommentsAsync(new WorkingTreeTarget(false));
             if (version != _repoVersion) return;
 
             repoTab.CurrentBranch = CurrentBranch;
@@ -400,16 +417,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _symbols.InvalidateWorkingTree(RepoPath);
             UpdatePreindex();
 
-            if (StagedFiles.Count > 0)
+            if (view == _viewVersion && StagedFiles.Count > 0)
             {
                 await OpenFileAsync(new WorkingTreeTarget(StagedOnly: true), StagedFiles[0].Model, CodeViewMode.Diff);
                 if (version != _repoVersion) return;
             }
-            else if (UnstagedFiles.Count > 0)
+            else if (view == _viewVersion && UnstagedFiles.Count > 0)
             {
                 await OpenFileAsync(new WorkingTreeTarget(StagedOnly: false), UnstagedFiles[0].Model, CodeViewMode.Diff);
                 if (version != _repoVersion) return;
             }
+
+            if (hadPreviousRepo) RequestRepoSwitchMemoryTrim?.Invoke();
 
             var repoDisplay = RepoDisplayName;
             SetLocalizedStatus(() => AppLocalization.Format("Status_RepoOpened", repoDisplay));
@@ -422,7 +441,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            if (version == _repoVersion) IsBusy = false;
+            EndBusy(busyOwner);
         }
     }
 
@@ -455,30 +474,104 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var version = _repoVersion;
+        var view = _viewVersion;
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
+            var hadBranches = _branchesLoaded;
+            var preferBase = _branchesLoaded ? CompareBaseBranch?.Name : _pendingCompareBaseRef;
+            var preferTarget = _branchesLoaded ? CompareTargetBranch?.Name : _pendingCompareTargetRef;
+            InvalidateSidebarLists();
+            _pendingCompareBaseRef = preferBase;
+            _pendingCompareTargetRef = preferTarget;
+
             await RefreshWorkingTreeAsync();
-            await LoadBranchesAsync(CompareBaseBranch?.Name, CompareTargetBranch?.Name);
-            await LoadLogAsync();
-            await LoadStashesAsync();
+            if (version != _repoVersion || view != _viewVersion) return;
+            if (Mode == SidebarMode.BranchCompare || hadBranches)
+            {
+                await LoadBranchesAsync(preferBase, preferTarget);
+                if (version != _repoVersion || view != _viewVersion) return;
+            }
+            else
+            {
+                ClearBranchSelections();
+            }
+
+            if (Mode == SidebarMode.HistoryLog)
+            {
+                await LoadLogAsync();
+                if (version != _repoVersion || view != _viewVersion) return;
+            }
+            else
+            {
+                ClearHiddenHistory();
+            }
+
+            if (Mode == SidebarMode.Stash)
+            {
+                await LoadStashesAsync();
+                if (version != _repoVersion || view != _viewVersion) return;
+            }
+            else
+            {
+                Stashes.Clear();
+                StashFiles.Clear();
+                SelectedStash = null;
+            }
+
             if (ActiveTab is not null)
+            {
                 await LoadActiveTabContentAsync(focusLine: GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber);
+                if (version != _repoVersion || view != _viewVersion) return;
+            }
+            else
+            {
+                await ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+                if (version != _repoVersion || view != _viewVersion) return;
+            }
 
             SetLocalizedStatus(() => AppLocalization.GetString("Status_RepoRefreshed"));
         }
         catch (Exception ex)
         {
+            if (version != _repoVersion || view != _viewVersion) return;
             SetLocalizedStatus(() => AppLocalization.Format("Status_OperationFailed", ex.Message));
         }
         finally
         {
-            IsBusy = false;
+            EndBusy(busyOwner);
         }
     }
 
-    [RelayCommand]
-    public async Task LoadLogAsync()
+    private void InvalidateBranches()
+    {
+        _branchesLoaded = false;
+        _branchLoad = null;
+        ++_branchLoadVersion;
+    }
+
+    private void InvalidateSidebarLists()
+    {
+        InvalidateBranches();
+        _logLoad.Cancel();
+        _stashLoad.Cancel();
+        _logLoaded = false;
+    }
+
+    private void ClearHiddenHistory()
+    {
+        _logLoad.Cancel();
+        _logLoaded = false;
+        Commits.Clear();
+        CommitFiles.Clear();
+        SelectedCommit = null;
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    public Task LoadLogAsync() => _logLoad.RunAsync(LoadLogCoreAsync);
+
+    private async Task LoadLogCoreAsync(CancellationToken ct)
     {
         if (!HasRepo)
         {
@@ -490,18 +583,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             NoHistory = false;
             var repo = RepoPath;
-            var list = await _git.GetLogAsync(repo, 0, 200, LogSearchQuery);
-            if (version != _repoVersion || repo != RepoPath) return;
+            var list = await _git.GetLogAsync(repo, 0, 200, LogSearchQuery, ct);
+            if (ct.IsCancellationRequested || version != _repoVersion || repo != RepoPath) return;
             NoHistory = list.Count == 0;
             Commits.Clear();
             foreach (var commit in list)
             {
                 Commits.Add(new CommitItemViewModel(commit));
             }
+            _logLoaded = true;
         }
         catch (Exception ex)
         {
-            if (version != _repoVersion) return;
+            if (ct.IsCancellationRequested || version != _repoVersion) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_LoadLogFailed", errMsg));
         }
@@ -516,12 +610,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var version = _repoVersion;
         var repo = RepoPath;
+        var request = ++_workingTreeRequest;
         var statusTask = _git.GetWorkingTreeStatusAsync(repo);
         var reviewKey = GetReviewTargetKey(new WorkingTreeTarget(false));
         var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, reviewKey);
         await Task.WhenAll(statusTask, statesTask);
 
-        if (version != _repoVersion || repo != RepoPath) return;
+        if (request != _workingTreeRequest || version != _repoVersion || repo != RepoPath) return;
         var status = statusTask.Result;
         var states = statesTask.Result;
 
@@ -598,6 +693,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        ++_viewVersion;
+        ClearTargetComments();
+        CommitFiles.Clear();
         if (selected.Count == 1)
         {
             var version = ++_historyLoadVersion;
@@ -643,13 +741,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task LoadCommitRangeFilesAsync(CommitRangeTarget target, int version)
     {
+        var view = _viewVersion;
+        var repoVersion = _repoVersion;
+        bool IsCurrent() => view == _viewVersion && repoVersion == _repoVersion &&
+            Mode == SidebarMode.HistoryLog && version == _historyLoadVersion;
         try
         {
             var repo = RepoPath;
             var filesTask = _git.GetTargetFilesAsync(repo, target);
             var statesTask = _storage.GetFileReviewStatesAsync(repo, GetReviewTargetKey(target));
             await Task.WhenAll(filesTask, statesTask);
-            if (version != _historyLoadVersion || repo != RepoPath)
+            if (!IsCurrent())
             {
                 return;
             }
@@ -665,7 +767,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             UpdateCommitProgress();
             await ReloadTargetCommentsAsync(target);
-            if (version != _historyLoadVersion || repo != RepoPath)
+            if (!IsCurrent())
             {
                 return;
             }
@@ -677,7 +779,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            if (version != _historyLoadVersion)
+            if (!IsCurrent())
             {
                 return;
             }
@@ -689,6 +791,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task LoadSelectedCommitFilesAsync(GitCommit commit, int version)
     {
+        var view = _viewVersion;
+        var repoVersion = _repoVersion;
+        bool IsCurrent() => view == _viewVersion && repoVersion == _repoVersion &&
+            Mode == SidebarMode.HistoryLog && version == _historyLoadVersion;
         try
         {
             var repo = RepoPath;
@@ -696,7 +802,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var filesTask = _git.GetCommitFilesAsync(repo, commit.Sha);
             var statesTask = _storage.GetFileReviewStatesAsync(repo, GetReviewTargetKey(target));
             await Task.WhenAll(filesTask, statesTask);
-            if (version != _historyLoadVersion || repo != RepoPath)
+            if (!IsCurrent())
             {
                 return;
             }
@@ -712,7 +818,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             UpdateCommitProgress();
             await ReloadTargetCommentsAsync(target);
-            if (version != _historyLoadVersion || repo != RepoPath)
+            if (!IsCurrent())
             {
                 return;
             }
@@ -724,7 +830,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            if (version != _historyLoadVersion)
+            if (!IsCurrent())
             {
                 return;
             }
@@ -742,7 +848,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         DiffSide side = DiffSide.Right,
         bool asPreview = false)
     {
+        ++_viewVersion;
         ResetBlameTrailState();
+
+        var currentStash = target is StashTarget stash
+            ? Stashes.FirstOrDefault(s => s.Target.TargetKey == stash.TargetKey)?.Target
+            : null;
+        target = currentStash ?? target;
 
         var existing = OpenTabs.FirstOrDefault(t =>
             string.Equals(t.Target.TargetKey, target.TargetKey, StringComparison.Ordinal) &&
@@ -750,6 +862,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (existing is not null)
         {
+            if (currentStash is not null) existing.Target = currentStash;
+            target = existing.Target;
             existing.File = file;
             existing.ViewMode = viewMode;
             existing.LineNumber = lineNumber;
@@ -802,6 +916,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SelectTabAsync(CodeTabViewModel? tab)
     {
+        ++_viewVersion;
         if (tab is null)
         {
             return;
@@ -819,6 +934,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SwitchViewModeAsync(CodeViewMode mode)
     {
+        ++_viewVersion;
         if (ActiveTab is null)
         {
             CurrentViewMode = mode;
@@ -1027,8 +1143,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(HasActiveTab));
         var tab = ActiveTab;
+        var view = _viewVersion;
         bool IsCurrent() => !ct.IsCancellationRequested && tab == ActiveTab;
         var line = focusLine ?? tab.LineNumber;
+        // Diff 加载期间就切换导出身份，避免仍使用上一个储藏的批注。
+        if (tab.ViewMode == CodeViewMode.Diff && _commentsTarget != tab.Target &&
+            Mode != SidebarMode.BranchCompare)
+        {
+            ClearTargetComments();
+            _commentsTarget = tab.Target;
+        }
 
         try
         {
@@ -1050,7 +1174,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     var submodule = await _git.GetSubmoduleDiffSummaryAsync(RepoPath, preview.Diff, ct);
 
                     if (!IsCurrent()) return;
-                    await ReloadTargetCommentsAsync(tab.Target, ct);
+                    if (view == _viewVersion) await ReloadTargetCommentsAsync(tab.Target, ct);
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Diff);
                     RenderDiff?.Invoke(
@@ -1101,27 +1225,32 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task StageFileAsync(FileChangeItemViewModel? item)
     {
-        if (item is null || !HasRepo) return;
+        if (item is null || !HasRepo || !UnstagedFiles.Contains(item)) return;
+        var repoPath = RepoPath;
         var name = item.DisplayName;
         await RunGitMutationAsync(
-            () => _git.StageFileAsync(RepoPath, item.Model),
+            () => _git.StageFileAsync(repoPath, item.Model),
             () => AppLocalization.Format("Status_FileStaged", name));
     }
 
     [RelayCommand]
     private async Task UnstageFileAsync(FileChangeItemViewModel? item)
     {
-        if (item is null || !HasRepo) return;
+        if (item is null || !HasRepo || !StagedFiles.Contains(item)) return;
+        var repoPath = RepoPath;
         var name = item.DisplayName;
         await RunGitMutationAsync(
-            () => _git.UnstageFileAsync(RepoPath, item.Path),
+            () => _git.UnstageFileAsync(repoPath, item.Path),
             () => AppLocalization.Format("Status_FileUnstaged", name));
     }
 
     [RelayCommand]
     private async Task DiscardFileAsync(FileChangeItemViewModel? item)
     {
-        if (item is null || !HasRepo) return;
+        if (item is null || !HasRepo || !UnstagedFiles.Contains(item)) return;
+        var repoPath = RepoPath;
+        var version = _repoVersion;
+        var owner = ActiveRepoTab;
         if (ConfirmActionAsync is not null)
         {
             var msg = item.Model.Status == FileChangeStatus.Untracked
@@ -1133,109 +1262,176 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
-        var name = item.DisplayName;
+        if (version != _repoVersion || owner != ActiveRepoTab || repoPath != RepoPath) return;
+        var current = UnstagedFiles.FirstOrDefault(f =>
+            string.Equals(f.Path, item.Path, StringComparison.Ordinal) &&
+            (f.Model.Status == FileChangeStatus.Untracked) == (item.Model.Status == FileChangeStatus.Untracked));
+        if (current is null) return;
+        var name = current.DisplayName;
         await RunGitMutationAsync(
-            () => _git.DiscardFileAsync(RepoPath, item.Model),
+            () => _git.DiscardFileAsync(repoPath, current.Model),
             () => AppLocalization.Format("Status_FileDiscarded", name));
     }
 
-    public async Task HandleStageHunkAsync(DiffHunk hunk)
-    {
-        if (ActiveTab is null || !HasRepo) return;
-        var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
-        await RunGitMutationAsync(
-            () => _git.StageHunkAsync(RepoPath, diff, hunk),
-            () => AppLocalization.GetString("Status_HunkStaged"));
-    }
+    public Task HandleStageHunkAsync(DiffHunk hunk) =>
+        MutateHunkAsync(hunk, _git.StageHunkAsync, "Status_HunkStaged");
 
-    public async Task HandleUnstageHunkAsync(DiffHunk hunk)
-    {
-        if (ActiveTab is null || !HasRepo) return;
-        var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
-        await RunGitMutationAsync(
-            () => _git.UnstageHunkAsync(RepoPath, diff, hunk),
-            () => AppLocalization.GetString("Status_HunkUnstaged"));
-    }
+    public Task HandleUnstageHunkAsync(DiffHunk hunk) =>
+        MutateHunkAsync(hunk, _git.UnstageHunkAsync, "Status_HunkUnstaged");
 
-    public async Task HandleDiscardHunkAsync(DiffHunk hunk)
-    {
-        if (ActiveTab is null || !HasRepo) return;
-        if (ConfirmActionAsync is not null)
-        {
-            if (!await ConfirmActionAsync(
-                    AppLocalization.GetString("Dialog_ConfirmDiscardHunkTitle"),
-                    AppLocalization.GetString("Dialog_ConfirmDiscardHunkMsg")))
-            {
-                return;
-            }
-        }
+    public Task HandleDiscardHunkAsync(DiffHunk hunk) =>
+        MutateHunkAsync(hunk, _git.DiscardHunkAsync, "Status_HunkDiscarded", confirm: true);
 
-        var diff = await _git.GetFileDiffAsync(RepoPath, ActiveTab.Target, ActiveTab.File, IgnoreWhitespace);
-        await RunGitMutationAsync(
-            () => _git.DiscardHunkAsync(RepoPath, diff, hunk),
-            () => AppLocalization.GetString("Status_HunkDiscarded"));
+    private async Task MutateHunkAsync(DiffHunk hunk,
+        Func<string, FileDiff, DiffHunk, CancellationToken, Task> mutate, string status, bool confirm = false)
+    {
+        if (!HasRepo || ActiveRepoTab is not { } owner ||
+            ActiveTab is not { Target: WorkingTreeTarget, ViewMode: CodeViewMode.Diff } tab) return;
+        var version = _repoVersion;
+        var view = _viewVersion;
+        var repoPath = RepoPath;
+        var target = tab.Target;
+        var file = tab.File;
+        var ignoreWhitespace = IgnoreWhitespace;
+        bool IsCurrent() => version == _repoVersion && view == _viewVersion && owner == ActiveRepoTab &&
+            repoPath == RepoPath && tab == ActiveTab && tab.Target == target && tab.File == file &&
+            ignoreWhitespace == IgnoreWhitespace;
+
+        if (confirm && ConfirmActionAsync is not null &&
+            !await ConfirmActionAsync(AppLocalization.GetString("Dialog_ConfirmDiscardHunkTitle"),
+                AppLocalization.GetString("Dialog_ConfirmDiscardHunkMsg"))) return;
+        if (!IsCurrent()) return;
+        var diff = await _git.GetFileDiffAsync(repoPath, target, file, ignoreWhitespace);
+        if (!IsCurrent()) return;
+        await RunGitMutationAsync(() => mutate(repoPath, diff, hunk, default),
+            () => AppLocalization.GetString(status));
     }
 
     [RelayCommand]
     private async Task CommitAsync()
     {
-        if (!CanCommit)
+        if (!CanCommit || ActiveRepoTab is not { } owner)
         {
             return;
         }
 
+        var version = _repoVersion;
+        var repoPath = RepoPath;
+        var message = CommitMessage;
+        var amend = IsAmend;
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
-            await _git.CommitAsync(RepoPath, CommitMessage, IsAmend);
-            CommitMessage = string.Empty;
-            IsAmend = false;
-            await RefreshWorkingTreeAsync();
-            await LoadLogAsync();
-            await ReloadTargetCommentsAsync(new WorkingTreeTarget(false));
-
-            _symbols.InvalidateWorkingTree(RepoPath);
+            await _git.CommitAsync(repoPath, message, amend);
+            _symbols.InvalidateWorkingTree(repoPath);
+            // 切仓会把输入框保存到原标签。成功后只清理本次提交使用的那份草稿。
+            if (ActiveRepoTab != owner || repoPath != RepoPath)
+            {
+                if (owner.CommitMessage == message && owner.IsAmend == amend)
+                {
+                    owner.CommitMessage = string.Empty;
+                    owner.IsAmend = false;
+                }
+                return;
+            }
+            if (CommitMessage == message && IsAmend == amend)
+            {
+                CommitMessage = string.Empty;
+                IsAmend = false;
+            }
+            version = _repoVersion;
             UpdatePreindex();
+            await RefreshWorkingTreeAsync();
+            if (version != _repoVersion) return;
+            var hadBranches = _branchesLoaded;
+            var preferBase = _branchesLoaded ? CompareBaseBranch?.Name : _pendingCompareBaseRef;
+            var preferTarget = _branchesLoaded ? CompareTargetBranch?.Name : _pendingCompareTargetRef;
+            InvalidateBranches();
+            _pendingCompareBaseRef = preferBase;
+            _pendingCompareTargetRef = preferTarget;
+            if (hadBranches || Mode == SidebarMode.BranchCompare)
+            {
+                await LoadBranchesAsync(preferBase, preferTarget);
+                if (version != _repoVersion) return;
+            }
+            else
+            {
+                ClearBranchSelections();
+            }
+
+            if (_logLoaded || Mode == SidebarMode.HistoryLog)
+            {
+                await LoadLogAsync();
+                if (version != _repoVersion) return;
+            }
+            else
+            {
+                ClearHiddenHistory();
+            }
+            await ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+            if (version != _repoVersion) return;
             if (ActiveTab is { Target: WorkingTreeTarget })
             {
                 await LoadActiveTabContentAsync();
+                if (version != _repoVersion) return;
             }
 
             SetLocalizedStatus(() => AppLocalization.GetString("Status_CommitSuccess"));
         }
         catch (Exception ex)
         {
+            if (owner != ActiveRepoTab || repoPath != RepoPath) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_CommitFailed", errMsg));
         }
         finally
         {
-            IsBusy = false;
+            EndBusy(busyOwner);
         }
     }
 
-    private async Task RunGitMutationAsync(Func<Task> action, Func<string> successMessageFactory)
+    private async Task RunGitMutationAsync(Func<Task> action, Func<string> statusMessageFactory,
+        bool refreshOnFailure = false)
     {
+        if (ActiveRepoTab is not { } owner) return;
+        var repoPath = RepoPath;
+        var version = _repoVersion;
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
-            await action();
+            try
+            {
+                await action();
+            }
+            catch (Exception ex) when (refreshOnFailure)
+            {
+                // 储藏冲突或应用成功后删除失败时，工作区仍可能已有变更。
+                var error = ex.Message;
+                statusMessageFactory = () => AppLocalization.Format("Status_OperationFailed", error);
+            }
+            _symbols.InvalidateWorkingTree(repoPath);
+            if (owner != ActiveRepoTab || repoPath != RepoPath) return;
+            version = _repoVersion;
+            UpdatePreindex();
             await RefreshWorkingTreeAsync();
+            if (version != _repoVersion) return;
             if (ActiveTab is { Target: WorkingTreeTarget })
             {
                 await LoadActiveTabContentAsync();
+                if (version != _repoVersion) return;
             }
 
-            SetLocalizedStatus(successMessageFactory);
+            SetLocalizedStatus(statusMessageFactory);
         }
         catch (Exception ex)
         {
+            if (owner != ActiveRepoTab || repoPath != RepoPath) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_OperationFailed", errMsg));
         }
         finally
         {
-            IsBusy = false;
+            EndBusy(busyOwner);
         }
     }
 
@@ -1258,6 +1454,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnCurrentViewModeChanged(CodeViewMode value)
     {
+        ++_viewVersion;
         OnPropertyChanged(nameof(IsSourceView));
         OnPropertyChanged(nameof(IsDiffView));
         OnPropertyChanged(nameof(IsBlameView));
@@ -1272,6 +1469,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnActiveTabChanged(CodeTabViewModel? oldValue, CodeTabViewModel? newValue)
     {
+        ++_viewVersion;
         CancelViewOperations();
         if (oldValue is not null)
         {
@@ -1289,24 +1487,46 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnModeChanged(SidebarMode value)
     {
+        ++_viewVersion;
         OnPropertyChanged(nameof(IsWorkingTreeMode));
         OnPropertyChanged(nameof(ShowCleanActions));
         OnPropertyChanged(nameof(IsHistoryLogMode));
         OnPropertyChanged(nameof(IsBranchCompareMode));
         OnPropertyChanged(nameof(IsStashMode));
-        if (HasRepo)
+        if (_suppressModeLoad || !HasRepo)
         {
-            if (value == SidebarMode.BranchCompare && AllBranches.Count == 0)
-            {
-                _ = LoadBranchesAsync();
-            }
-            else if (value == SidebarMode.Stash)
-            {
-                _ = LoadStashesAsync();
-            }
-
-            _ = ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+            return;
         }
+
+        ClearTargetComments();
+        if (value == SidebarMode.HistoryLog && !_logLoaded)
+        {
+            _ = LoadLogAsync();
+        }
+        else if (value == SidebarMode.BranchCompare && !_branchesLoaded)
+        {
+            _ = LoadBranchCommentsAsync();
+            return;
+        }
+        else if (value == SidebarMode.Stash)
+        {
+            // 外部 push / pop 会改变所有序号，重新进入时不保留旧操作按钮。
+            SelectedStash = null;
+            Stashes.Clear();
+            _ = LoadStashesAsync();
+        }
+
+        _ = ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+    }
+
+    private async Task LoadBranchCommentsAsync()
+    {
+        var version = _repoVersion;
+        var commentsVersion = _commentsVersion;
+        await EnsureBranchesLoadedAsync();
+        if (version != _repoVersion || commentsVersion != _commentsVersion ||
+            Mode != SidebarMode.BranchCompare || GetCurrentReviewTarget() is not BranchCompareTarget target) return;
+        await ReloadTargetCommentsAsync(target);
     }
 
     [RelayCommand]
@@ -1326,6 +1546,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         var target = GetCurrentReviewTarget();
+        if (target is null) return;
         var rev = ResolveDefaultBlameRevision(target);
         var repo = RepoPath;
         var files = await _git.ListRepositoryFilesAsync(repo, rev, ct);
@@ -1447,6 +1668,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         var target = ActiveTab?.Target ?? GetCurrentReviewTarget();
+        if (target is null) return;
         var item = new FileChangeItem(filePath, null, FileChangeStatus.Modified,
             target is WorkingTreeTarget wt && wt.StagedOnly);
         await OpenFileAsync(target, item, CodeViewMode.Source, lineNumber, DiffSide.Right, asPreview: true);
@@ -1493,12 +1715,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var tab = ActiveTab;
         var repo = RepoPath;
+        var view = _viewVersion;
         var draft = await OpenCommentDialogAsync(
             tab.File.Path,
             range,
             ReviewSeverity.Suggestion,
             string.Empty);
-        if (draft is null)
+        if (draft is null || view != _viewVersion || tab != ActiveTab || repo != RepoPath)
         {
             return;
         }
@@ -1595,7 +1818,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             WorkingTreeTarget { StagedOnly: true } => StagedFiles.Concat(UnstagedFiles),
             WorkingTreeTarget => UnstagedFiles.Concat(StagedFiles),
             BranchCompareTarget when target == ComparisonResult => CompareFiles,
-            StashTarget stash when SelectedStash?.RefName == stash.StashRef => StashFiles,
+            StashTarget stash when SelectedStash?.Target.TargetKey == stash.TargetKey => StashFiles,
             SingleCommitTarget or CommitRangeTarget when target == GetCurrentHistoryTarget() => CommitFiles,
             _ => []
         };
@@ -1627,8 +1850,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var target = _commentsTarget ?? GetCurrentReviewTarget();
-        var comments = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target));
+        var version = _repoVersion;
+        var view = _viewVersion;
+        var repo = RepoPath;
+        bool IsCurrent() => version == _repoVersion && view == _viewVersion && repo == RepoPath;
+        if (Mode == SidebarMode.BranchCompare)
+        {
+            await EnsureBranchesLoadedAsync();
+            if (!IsCurrent() || Mode != SidebarMode.BranchCompare ||
+                GetCurrentReviewTarget() is not BranchCompareTarget) return;
+        }
+        var target = ExportTarget();
+        if (target is null) return;
+        ReviewTarget? ExportTarget() => Mode == SidebarMode.BranchCompare
+            ? GetCurrentReviewTarget()
+            : _commentsTarget ?? GetCurrentReviewTarget();
+        var comments = await _storage.GetReviewCommentsAsync(repo, GetReviewTargetKey(target));
+        if (!IsCurrent() || target != ExportTarget()) return;
         if (comments.Count == 0)
         {
             SetLocalizedStatus(() => AppLocalization.GetString("Status_NoCommentsToExport"));
@@ -1644,7 +1882,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var key = (c.FilePath, c.Side);
             if (!fileLinesCache.ContainsKey(key))
             {
-                var content = await _git.GetFileContentAsync(RepoPath, target, c.FilePath, c.Side);
+                var content = await _git.GetFileContentAsync(repo, target, c.FilePath, c.Side);
+                if (!IsCurrent() || target != ExportTarget()) return;
                 fileLinesCache[key] = content.Replace("\r\n", "\n").Split('\n');
             }
         }
@@ -1690,21 +1929,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private ReviewTarget GetCurrentReviewTarget()
+    private ReviewTarget? GetCurrentReviewTarget()
     {
         if (Mode == SidebarMode.HistoryLog)
         {
             return GetCurrentHistoryTarget() ?? new WorkingTreeTarget(false);
         }
 
-        if (Mode == SidebarMode.BranchCompare && CompareBaseBranch is not null && CompareTargetBranch is not null)
+        if (Mode == SidebarMode.BranchCompare)
         {
-            return new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot);
+            return _branchesLoaded && CompareBaseBranch is not null && CompareTargetBranch is not null
+                ? new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot)
+                : null;
         }
 
         if (Mode == SidebarMode.Stash && SelectedStash is not null)
         {
-            return new StashTarget(SelectedStash.RefName, SelectedStash.Message);
+            return SelectedStash.Target;
         }
 
         return new WorkingTreeTarget(false);
@@ -1713,16 +1954,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private static string GetReviewTargetKey(ReviewTarget target) =>
         target is WorkingTreeTarget ? "working-tree" : target.TargetKey;
 
-    private async Task ReloadTargetCommentsAsync(ReviewTarget target, CancellationToken ct = default)
+    private async Task ReloadTargetCommentsAsync(ReviewTarget? target, CancellationToken ct = default)
     {
-        if (!HasRepo)
+        if (Mode == SidebarMode.BranchCompare && target is WorkingTreeTarget)
+            target = GetCurrentReviewTarget();
+        if (!HasRepo || target is null)
         {
             return;
         }
 
+        var repoVersion = _repoVersion;
+        var repo = RepoPath;
+        var view = _viewVersion;
+        var current = GetCurrentReviewTarget();
         var version = ++_commentsVersion;
-        var items = await _storage.GetReviewCommentsAsync(RepoPath, GetReviewTargetKey(target), ct: ct);
-        if (ct.IsCancellationRequested || version != _commentsVersion) return;
+        var items = await _storage.GetReviewCommentsAsync(repo, GetReviewTargetKey(target), ct: ct);
+        if (ct.IsCancellationRequested || version != _commentsVersion || repoVersion != _repoVersion ||
+            repo != RepoPath || view != _viewVersion || current != GetCurrentReviewTarget()) return;
         _commentsTarget = target;
         TargetComments.Clear();
         foreach (var item in items)
@@ -1821,6 +2069,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        InvalidateSidebarLists();
         _preindex.Cancel();
         CancelViewOperations();
         AppLocalization.LanguageChanged -= OnLanguageChanged;
@@ -1855,6 +2104,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         ++_repoVersion;
         ActiveRepoTab = tab;
+        IsBusy = _busyOwners.Contains(tab);
         if (tab is not null)
         {
             tab.IsActive = true;
@@ -1875,13 +2125,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ActiveRepoTab.ActiveTab = ActiveTab;
         ActiveRepoTab.CurrentViewMode = CurrentViewMode;
         ActiveRepoTab.LogSearchQuery = LogSearchQuery;
-        ActiveRepoTab.CompareBaseRef = CompareBaseBranch?.Name;
-        ActiveRepoTab.CompareTargetRef = CompareTargetBranch?.Name;
+        ActiveRepoTab.CompareBaseRef = _branchesLoaded ? CompareBaseBranch?.Name : _pendingCompareBaseRef;
+        ActiveRepoTab.CompareTargetRef = _branchesLoaded ? CompareTargetBranch?.Name : _pendingCompareTargetRef;
         ActiveRepoTab.CompareThreeDot = CompareThreeDot;
         ActiveRepoTab.BlameTrail.Clear();
         ActiveRepoTab.BlameTrail.AddRange(_blameTrail);
         ActiveRepoTab.OverrideBlameRevision = _overrideBlameRevision;
         ActiveRepoTab.OverrideBlameFilePath = _overrideBlameFilePath;
+        ActiveRepoTab.CommitMessage = CommitMessage;
+        ActiveRepoTab.IsAmend = IsAmend;
+        ActiveRepoTab.NewStashMessage = NewStashMessage;
     }
 
     private async Task RestoreRepoTabAsync(RepoTabViewModel tab)
@@ -1889,9 +2142,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var version = _repoVersion;
         bool IsCurrent() => version == _repoVersion && ReferenceEquals(ActiveRepoTab, tab);
 
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
+            InvalidateSidebarLists();
             RepoPath = tab.RepoPath;
             RepoDisplayName = tab.DisplayName;
             HasRepo = true;
@@ -1910,6 +2164,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             BranchAheadBehind = tab.BranchAheadBehind;
             LogSearchQuery = tab.LogSearchQuery;
             CompareThreeDot = tab.CompareThreeDot;
+            CommitMessage = tab.CommitMessage;
+            IsAmend = tab.IsAmend;
+            NewStashMessage = tab.NewStashMessage;
             _blameTrail = [.. tab.BlameTrail];
             _overrideBlameRevision = tab.OverrideBlameRevision;
             _overrideBlameFilePath = tab.OverrideBlameFilePath;
@@ -1917,6 +2174,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _commitRangeCount = 0;
             SelectedCommit = null;
             SelectedStash = null;
+            _pendingCompareBaseRef = tab.CompareBaseRef;
+            _pendingCompareTargetRef = tab.CompareTargetRef;
+            StagedFiles.Clear();
+            UnstagedFiles.Clear();
+            WorkingTreeProgressText = string.Empty;
+            OnPropertyChanged(nameof(StagedHeader));
+            OnPropertyChanged(nameof(UnstagedHeader));
+            OnPropertyChanged(nameof(CanCommit));
+            Commits.Clear();
+            Stashes.Clear();
+            ClearBranchSelections();
+            NoHistory = false;
+            NoStashes = false;
             CommitFiles.Clear();
             CompareFiles.Clear();
             StashFiles.Clear();
@@ -1924,27 +2194,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             CompareProgressText = string.Empty;
             StashProgressText = string.Empty;
             RefreshCommitFilesHeader();
-            Mode = tab.Mode;
+            ClearViewers?.Invoke(null);
+            TrimHighlightingCaches?.Invoke();
+            SetModeSilently(tab.Mode);
+            var view = _viewVersion;
 
             _watcher.Watch(tab.RepoPath);
             UpdatePreindex();
-            await RefreshWorkingTreeAsync();
-            if (!IsCurrent()) return;
-            await LoadBranchesAsync(tab.CompareBaseRef, tab.CompareTargetRef);
-            if (!IsCurrent()) return;
-            await LoadLogAsync();
-            if (!IsCurrent()) return;
-            await LoadStashesAsync();
-            if (!IsCurrent()) return;
+            // 侧栏模式变化只应使旧批注失效。内容独立恢复，显式打开其他文件仍由 _contentLoad 取消。
+            var content = ActiveTab is { } active
+                ? LoadActiveTabContentAsync(active.LineNumber)
+                : Task.CompletedTask;
+            await Task.WhenAll(RefreshWorkingTreeAsync(), content);
+            if (!IsCurrent() || view != _viewVersion) return;
 
-            if (ActiveTab is not null)
+            if (tab.Mode == SidebarMode.BranchCompare)
             {
-                await LoadActiveTabContentAsync(ActiveTab.LineNumber);
-                if (!IsCurrent()) return;
+                await LoadBranchesAsync(tab.CompareBaseRef, tab.CompareTargetRef);
+                if (!IsCurrent() || view != _viewVersion) return;
             }
-            else
+            else if (tab.Mode == SidebarMode.HistoryLog)
             {
-                ClearViewers?.Invoke(null);
+                await LoadLogAsync();
+                if (!IsCurrent() || view != _viewVersion) return;
+            }
+            else if (tab.Mode == SidebarMode.Stash)
+            {
+                await LoadStashesAsync();
+                if (!IsCurrent() || view != _viewVersion) return;
+            }
+
+            if (ActiveTab is null || Mode == SidebarMode.BranchCompare)
+            {
+                await ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+                if (!IsCurrent() || view != _viewVersion) return;
             }
 
             var repoDisplay = RepoDisplayName;
@@ -1956,11 +2239,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            if (IsCurrent()) IsBusy = false;
+            EndBusy(busyOwner);
+            if (IsCurrent()) RequestRepoSwitchMemoryTrim?.Invoke();
         }
     }
 
-    public async Task LoadBranchesAsync(string? preferBase = null, string? preferTarget = null)
+    public Task LoadBranchesAsync(string? preferBase = null, string? preferTarget = null) =>
+        _branchLoad = LoadBranchesCoreAsync(preferBase, preferTarget, ++_branchLoadVersion);
+
+    private async Task LoadBranchesCoreAsync(string? preferBase, string? preferTarget, int request)
     {
         if (!HasRepo)
         {
@@ -1972,7 +2259,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             var repo = RepoPath;
             var list = await _git.GetBranchesAsync(repo);
-            if (version != _repoVersion || repo != RepoPath) return;
+            if (version != _repoVersion || request != _branchLoadVersion || repo != RepoPath) return;
 
             var prevBase = CompareBaseBranch?.Name;
             var prevTarget = CompareTargetBranch?.Name;
@@ -2011,6 +2298,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 _suppressComparisonInvalidation = false;
             }
 
+            _branchesLoaded = true;
+            _pendingCompareBaseRef = null;
+            _pendingCompareTargetRef = null;
+
             var optionsChanged =
                 (ComparisonResult is { } current &&
                  (!string.Equals(current.BaseRef, CompareBaseBranch?.Name, StringComparison.Ordinal) ||
@@ -2025,7 +2316,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            if (version != _repoVersion) return;
+            if (version != _repoVersion || request != _branchLoadVersion) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_LoadBranchesFailed", errMsg));
         }
@@ -2033,20 +2324,44 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public async Task SwitchBranchAsync(GitBranch branch)
     {
-        if (!HasRepo)
-        {
-            return;
-        }
+        if (!HasRepo || ActiveRepoTab is not { } owner) return;
 
+        var repoPath = RepoPath;
+        var version = _repoVersion;
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
-            await _git.SwitchBranchAsync(RepoPath, branch.Name);
-            _symbols.InvalidateWorkingTree(RepoPath);
+            await _git.SwitchBranchAsync(repoPath, branch.Name);
+            _symbols.InvalidateWorkingTree(repoPath);
+            if (owner != ActiveRepoTab || repoPath != RepoPath) return;
+            version = _repoVersion;
             UpdatePreindex();
+            InvalidateSidebarLists();
             await RefreshWorkingTreeAsync();
+            if (version != _repoVersion) return;
             await LoadBranchesAsync();
-            await LoadLogAsync();
+            if (version != _repoVersion) return;
+            if (Mode == SidebarMode.HistoryLog)
+            {
+                await LoadLogAsync();
+                if (version != _repoVersion) return;
+            }
+            else
+            {
+                ClearHiddenHistory();
+            }
+
+            if (Mode == SidebarMode.Stash)
+            {
+                await LoadStashesAsync();
+                if (version != _repoVersion) return;
+            }
+            else
+            {
+                Stashes.Clear();
+                StashFiles.Clear();
+                SelectedStash = null;
+            }
             if (ActiveRepoTab is not null)
             {
                 ActiveRepoTab.CurrentBranch = CurrentBranch;
@@ -2056,6 +2371,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if (ActiveTab is { Target: WorkingTreeTarget })
             {
                 await LoadActiveTabContentAsync();
+                if (version != _repoVersion) return;
             }
 
             var branchName = branch.Name;
@@ -2063,12 +2379,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            if (owner != ActiveRepoTab || repoPath != RepoPath) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_SwitchBranchFailed", errMsg));
         }
         finally
         {
-            IsBusy = false;
+            EndBusy(busyOwner);
         }
     }
 
@@ -2078,27 +2395,41 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CancelViewOperations();
         ClearQuickOpen?.Invoke();
         ++_historyLoadVersion;
-        ++_commentsVersion;
-        _commentsTarget = null;
-        TargetComments.Clear();
-        OnPropertyChanged(nameof(CommentsHeader));
-        OnPropertyChanged(nameof(NoComments));
+        ClearTargetComments();
         WorkingTreeClean = NoStashes = NoHistory = false;
         InvalidateComparison();
         NeedsComparison = false;
     }
 
+    private void ClearTargetComments()
+    {
+        ++_commentsVersion;
+        _commentsTarget = null;
+        TargetComments.Clear();
+        OnPropertyChanged(nameof(CommentsHeader));
+        OnPropertyChanged(nameof(NoComments));
+    }
+
     partial void OnCompareBaseBranchChanged(GitBranch? value)
     {
-        if (!_suppressComparisonInvalidation) InvalidateComparison();
+        OnComparisonOptionsChanged();
     }
 
     partial void OnCompareTargetBranchChanged(GitBranch? value)
     {
-        if (!_suppressComparisonInvalidation) InvalidateComparison();
+        OnComparisonOptionsChanged();
     }
 
-    partial void OnCompareThreeDotChanged(bool value) => InvalidateComparison();
+    partial void OnCompareThreeDotChanged(bool value) => OnComparisonOptionsChanged();
+
+    private void OnComparisonOptionsChanged()
+    {
+        if (_suppressComparisonInvalidation) return;
+        InvalidateComparison();
+        if (Mode != SidebarMode.BranchCompare || !_branchesLoaded || !HasRepo) return;
+        ClearTargetComments();
+        _ = ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+    }
 
     private void InvalidateComparison()
     {
@@ -2112,21 +2443,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task RunBranchCompareAsync()
     {
-        if (!HasRepo || CompareBaseBranch is null || CompareTargetBranch is null)
+        if (!HasRepo || Mode != SidebarMode.BranchCompare || CompareBaseBranch is null || CompareTargetBranch is null)
         {
             return;
         }
 
         var version = ++_comparisonVersion;
+        var view = ++_viewVersion;
+        var repoVersion = _repoVersion;
+        bool IsCurrent() => version == _comparisonVersion && repoVersion == _repoVersion &&
+            view == _viewVersion && Mode == SidebarMode.BranchCompare;
         var repo = RepoPath;
         var target = new BranchCompareTarget(CompareBaseBranch.Name, CompareTargetBranch.Name, CompareThreeDot);
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
             var filesTask = _git.GetTargetFilesAsync(repo, target);
             var statesTask = _storage.GetFileReviewStatesAsync(repo, target.TargetKey);
             await Task.WhenAll(filesTask, statesTask);
-            if (version != _comparisonVersion) return;
+            if (!IsCurrent()) return;
 
             var files = filesTask.Result;
             var states = statesTask.Result;
@@ -2143,25 +2478,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if (CompareFiles.Count > 0)
             {
                 await OpenFileAsync(target, CompareFiles[0].Model, CodeViewMode.Diff);
-                if (version != _comparisonVersion) return;
+                if (version != _comparisonVersion || repoVersion != _repoVersion ||
+                    Mode != SidebarMode.BranchCompare || ActiveTab?.Target != target) return;
                 SetLocalizedStatus(() => AppLocalization.Format("Status_ComparedBranches", target.DisplayTitle, files.Count));
             }
             else
             {
                 await ReloadTargetCommentsAsync(target);
-                if (version != _comparisonVersion) return;
+                if (!IsCurrent()) return;
                 SetLocalizedStatus(() => AppLocalization.Format("Status_NoBranchDiff", target.DisplayTitle));
             }
         }
         catch (Exception ex)
         {
-            if (version != _comparisonVersion) return;
+            if (!IsCurrent()) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_BranchCompareFailed", errMsg));
         }
         finally
         {
-            IsBusy = false;
+            EndBusy(busyOwner);
         }
 
         async Task SetReviewedAsync(FileChangeItemViewModel item, bool isReviewed)
@@ -2179,7 +2515,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             : AppLocalization.Format("Main_ReviewedProgress", CompareFiles.Count(f => f.IsReviewed), CompareFiles.Count);
     }
 
-    public async Task LoadStashesAsync()
+    public Task LoadStashesAsync() => _stashLoad.RunAsync(LoadStashesCoreAsync);
+
+    private async Task LoadStashesCoreAsync(CancellationToken ct)
     {
         if (!HasRepo)
         {
@@ -2191,25 +2529,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             var repo = RepoPath;
             NoStashes = false;
-            var items = await _git.GetStashesAsync(repo);
-            if (version != _repoVersion || repo != RepoPath) return;
+            var items = await _git.GetStashesAsync(repo, ct);
+            if (ct.IsCancellationRequested || version != _repoVersion || repo != RepoPath) return;
             NoStashes = items.Count == 0;
+            SelectedStash = null;
             Stashes.Clear();
             foreach (var s in items)
             {
                 Stashes.Add(new StashItemViewModel(s, ApplyStashCommand, PopStashCommand, DropStashCommand));
             }
-
-            if (Stashes.Count == 0)
+            var targets = new Dictionary<string, StashTarget>(StringComparer.Ordinal);
+            foreach (var item in Stashes) targets.TryAdd(item.Target.TargetKey, item.Target);
+            foreach (var tab in OpenTabs)
             {
-                SelectedStash = null;
-                StashFiles.Clear();
-                StashProgressText = string.Empty;
+                if (tab.Target is StashTarget stash && targets.TryGetValue(stash.TargetKey, out var current))
+                    tab.Target = current;
             }
+            if (_commentsTarget is StashTarget commentStash &&
+                targets.TryGetValue(commentStash.TargetKey, out var commentTarget))
+                _commentsTarget = commentTarget;
+            _navHistory.RefreshStashTargets(targets);
         }
         catch (Exception ex)
         {
-            if (version != _repoVersion) return;
+            if (ct.IsCancellationRequested || version != _repoVersion) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_LoadStashesFailed", errMsg));
         }
@@ -2219,7 +2562,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (value is not null)
         {
-            _ = LoadSelectedStashFilesAsync(value.Model);
+            ++_viewVersion;
+            StashFiles.Clear();
+            ClearTargetComments();
+            _ = LoadSelectedStashFilesAsync(value);
         }
         else
         {
@@ -2228,14 +2574,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task LoadSelectedStashFilesAsync(GitStash stash)
+    private async Task LoadSelectedStashFilesAsync(StashItemViewModel stash)
     {
+        var version = _repoVersion;
+        var view = _viewVersion;
+        bool IsCurrent() => version == _repoVersion && view == _viewVersion &&
+            Mode == SidebarMode.Stash && SelectedStash == stash;
         try
         {
-            var target = new StashTarget(stash.RefName, stash.Message);
+            var target = stash.Target;
             var filesTask = _git.GetTargetFilesAsync(RepoPath, target);
             var statesTask = _storage.GetFileReviewStatesAsync(RepoPath, GetReviewTargetKey(target));
             await Task.WhenAll(filesTask, statesTask);
+            if (!IsCurrent()) return;
 
             var files = filesTask.Result;
             var states = statesTask.Result;
@@ -2248,6 +2599,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             UpdateStashProgress();
             await ReloadTargetCommentsAsync(target);
+            if (!IsCurrent()) return;
 
             if (StashFiles.Count > 0)
             {
@@ -2256,6 +2608,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            if (!IsCurrent()) return;
             var refName = stash.RefName;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_LoadStashFilesFailed", refName, errMsg));
@@ -2265,57 +2618,83 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task CreateStashAsync()
     {
-        if (!HasRepo)
+        if (!HasRepo || ActiveRepoTab is not { } owner)
         {
             return;
         }
 
+        var version = _repoVersion;
+        var repoPath = RepoPath;
+        var message = NewStashMessage;
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
-            await _git.CreateStashAsync(RepoPath, NewStashMessage, StashIncludeUntracked);
-            NewStashMessage = string.Empty;
+            await _git.CreateStashAsync(repoPath, message, StashIncludeUntracked);
+            _symbols.InvalidateWorkingTree(repoPath);
+            if (ActiveRepoTab != owner || repoPath != RepoPath)
+            {
+                if (owner.NewStashMessage == message) owner.NewStashMessage = string.Empty;
+                return;
+            }
+            if (NewStashMessage == message) NewStashMessage = string.Empty;
+            version = _repoVersion;
+            UpdatePreindex();
             await RefreshWorkingTreeAsync();
+            if (version != _repoVersion) return;
             await LoadStashesAsync();
+            if (version != _repoVersion) return;
+            if (ActiveTab is { Target: WorkingTreeTarget })
+            {
+                await LoadActiveTabContentAsync();
+                if (version != _repoVersion) return;
+            }
             SetLocalizedStatus(() => AppLocalization.GetString("Status_StashSaved"));
         }
         catch (Exception ex)
         {
+            if (owner != ActiveRepoTab || repoPath != RepoPath) return;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_StashSaveFailed", errMsg));
         }
         finally
         {
-            IsBusy = false;
+            EndBusy(busyOwner);
         }
     }
 
     [RelayCommand]
     private async Task ApplyStashAsync(StashItemViewModel? stash)
     {
-        if (stash is null || !HasRepo) return;
+        if (stash is null || !HasRepo || !Stashes.Contains(stash)) return;
+        var owner = ActiveRepoTab;
+        var repoPath = RepoPath;
         var refName = stash.RefName;
         await RunGitMutationAsync(
-            () => _git.ApplyStashAsync(RepoPath, refName),
-            () => AppLocalization.Format("Status_StashApplied", refName));
-        await LoadStashesAsync();
+            () => _git.ApplyStashAsync(repoPath, stash.Model),
+            () => AppLocalization.Format("Status_StashApplied", refName), refreshOnFailure: true);
+        if (owner == ActiveRepoTab && repoPath == RepoPath) await LoadStashesAsync();
     }
 
     [RelayCommand]
     private async Task PopStashAsync(StashItemViewModel? stash)
     {
-        if (stash is null || !HasRepo) return;
+        if (stash is null || !HasRepo || !Stashes.Contains(stash)) return;
+        var owner = ActiveRepoTab;
+        var repoPath = RepoPath;
         var refName = stash.RefName;
         await RunGitMutationAsync(
-            () => _git.PopStashAsync(RepoPath, refName),
-            () => AppLocalization.Format("Status_StashPopped", refName));
-        await LoadStashesAsync();
+            () => _git.PopStashAsync(repoPath, stash.Model),
+            () => AppLocalization.Format("Status_StashPopped", refName), refreshOnFailure: true);
+        if (owner == ActiveRepoTab && repoPath == RepoPath) await LoadStashesAsync();
     }
 
     [RelayCommand]
     private async Task DropStashAsync(StashItemViewModel? stash)
     {
-        if (stash is null || !HasRepo) return;
+        if (stash is null || !HasRepo || !Stashes.Contains(stash)) return;
+        var owner = ActiveRepoTab;
+        var repoPath = RepoPath;
+        var version = _repoVersion;
         if (ConfirmActionAsync is not null &&
             !await ConfirmActionAsync(
                 AppLocalization.GetString("Dialog_ConfirmDropStashTitle"),
@@ -2324,34 +2703,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (version != _repoVersion || owner != ActiveRepoTab || repoPath != RepoPath) return;
+        var current = Stashes.FirstOrDefault(s => s.Target.TargetKey == stash.Target.TargetKey);
+        if (current is null) return;
+        stash = current;
+        var busyOwner = BeginBusy();
         try
         {
-            IsBusy = true;
-            await _git.DropStashAsync(RepoPath, stash.RefName);
-            await LoadStashesAsync();
+            await _git.DropStashAsync(repoPath, stash.Model);
+            if (owner != ActiveRepoTab || repoPath != RepoPath) return;
             var refName = stash.RefName;
             SetLocalizedStatus(() => AppLocalization.Format("Status_StashDropped", refName));
         }
         catch (Exception ex)
         {
+            if (owner != ActiveRepoTab || repoPath != RepoPath) return;
             var refName = stash.RefName;
             var errMsg = ex.Message;
             SetLocalizedStatus(() => AppLocalization.Format("Status_StashDropFailed", refName, errMsg));
         }
         finally
         {
-            IsBusy = false;
+            EndBusy(busyOwner);
         }
+        if (owner == ActiveRepoTab && repoPath == RepoPath) await LoadStashesAsync();
     }
 
     private async Task OnStashFileReviewedToggledAsync(FileChangeItemViewModel item, bool isReviewed)
     {
-        if (!HasRepo || SelectedStash is null)
+        if (!HasRepo || SelectedStash is null || !StashFiles.Contains(item))
         {
             return;
         }
 
-        var target = new StashTarget(SelectedStash.RefName, SelectedStash.Message);
+        var target = SelectedStash.Target;
         await _storage.SetFileReviewedAsync(RepoPath, GetReviewTargetKey(target), item.Path, isReviewed);
         UpdateStashProgress();
     }
@@ -2466,7 +2851,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SingleCommitTarget c => c.Sha,
         CommitRangeTarget r => r.HeadSha,
         BranchCompareTarget b => b.TargetRef,
-        StashTarget s => s.StashRef,
+        StashTarget s => s.Revision,
         WorkingTreeTarget wt when wt.StagedOnly => "HEAD",
         _ => null
     };
@@ -2654,13 +3039,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _navHistory = new NavigationHistory();
         UpdateNavFlags();
         ResetRepositoryFields();
+        InvalidateSidebarLists();
+        _pendingCompareBaseRef = null;
+        _pendingCompareTargetRef = null;
         Commits.Clear();
         CommitFiles.Clear();
         CompareFiles.Clear();
         Stashes.Clear();
         StashFiles.Clear();
-        LocalBranches.Clear();
-        AllBranches.Clear();
+        ClearBranchSelections();
         TargetComments.Clear();
         _activeCommitRangeTarget = null;
         _commitRangeCount = 0;
@@ -2671,6 +3058,42 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _watcher.Watch(string.Empty);
         SetLocalizedStatus(() => AppLocalization.GetString("Status_Ready"));
         RequestMemoryTrim?.Invoke();
+    }
+
+    public Task EnsureBranchesLoadedAsync()
+    {
+        if (!HasRepo || _branchesLoaded) return Task.CompletedTask;
+        return _branchLoad is { IsCompleted: false } pending
+            ? pending : LoadBranchesAsync(_pendingCompareBaseRef, _pendingCompareTargetRef);
+    }
+
+    private void SetModeSilently(SidebarMode mode)
+    {
+        _suppressModeLoad = true;
+        try
+        {
+            Mode = mode;
+        }
+        finally
+        {
+            _suppressModeLoad = false;
+        }
+    }
+
+    private void ClearBranchSelections()
+    {
+        _suppressComparisonInvalidation = true;
+        try
+        {
+            LocalBranches.Clear();
+            AllBranches.Clear();
+            CompareBaseBranch = null;
+            CompareTargetBranch = null;
+        }
+        finally
+        {
+            _suppressComparisonInvalidation = false;
+        }
     }
 
     private void ResetRepositoryFields()
@@ -2685,12 +3108,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         NewStashMessage = string.Empty;
         LogSearchQuery = string.Empty;
         IsAmend = false;
-        CompareBaseBranch = null;
-        CompareTargetBranch = null;
+        ClearBranchSelections();
         ComparisonResult = null;
         NeedsComparison = false;
         OnPropertyChanged(nameof(StagedHeader));
         OnPropertyChanged(nameof(UnstagedHeader));
         OnPropertyChanged(nameof(CanCommit));
+    }
+
+    // 同仓库的写入与恢复可重叠，保留每个未结束的操作，避免旧操作清除新仓库的忙碌状态。
+    private RepoTabViewModel? BeginBusy()
+    {
+        var owner = ActiveRepoTab;
+        _busyOwners.Add(owner);
+        IsBusy = true;
+        return owner;
+    }
+
+    private void EndBusy(RepoTabViewModel? owner)
+    {
+        _busyOwners.Remove(owner);
+        IsBusy = _busyOwners.Contains(ActiveRepoTab);
     }
 }

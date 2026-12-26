@@ -161,18 +161,65 @@ public sealed class GitM3IntegrationTests : IDisposable
         var rightContent = await _git.GetFileContentAsync(repo, target, "untracked.txt", DiffSide.Right);
         Assert.Contains("scratch content", rightContent);
 
-        await _git.ApplyStashAsync(repo, "stash@{0}");
+        await _git.ApplyStashAsync(repo, stashes[0]);
         Assert.True(File.Exists(Path.Combine(repo, "untracked.txt")));
         Assert.Single(await _git.GetStashesAsync(repo));
 
-        await _git.DropStashAsync(repo, "stash@{0}");
+        await _git.DropStashAsync(repo, stashes[0]);
         Assert.Empty(await _git.GetStashesAsync(repo));
 
         await _git.CreateStashAsync(repo, "pop stash", includeUntracked: true);
         Assert.False(File.Exists(Path.Combine(repo, "untracked.txt")));
-        await _git.PopStashAsync(repo, "stash@{0}");
+        await _git.PopStashAsync(repo, Assert.Single(await _git.GetStashesAsync(repo)));
         Assert.True(File.Exists(Path.Combine(repo, "untracked.txt")));
         Assert.Empty(await _git.GetStashesAsync(repo));
+    }
+
+    [Fact]
+    public async Task Stash_ReusedSlotRejectsMutationsAndKeepsPreviewPinned()
+    {
+        var repo = InitRepo("reused-stash");
+        WriteFile(repo, "file.txt", "base");
+        CommitAll(repo, "initial");
+        WriteFile(repo, "file.txt", "first");
+        WriteFile(repo, "scratch.txt", "extra");
+        await _git.CreateStashAsync(repo, "same name");
+        var first = Assert.Single(await _git.GetStashesAsync(repo));
+        Assert.Equal(RunGit(repo, "rev-parse", "refs/stash").Trim(), first.Sha);
+        var target = new StashTarget(first.RefName, first.Message, first.Sha);
+
+        WriteFile(repo, "file.txt", "second");
+        RunGit(repo, "stash", "push", "-m", "same name");
+        var current = await _git.GetStashesAsync(repo);
+        Assert.Equal(first.RefName, current[0].RefName);
+        Assert.NotEqual(first.Sha, current[0].Sha);
+        Assert.Equal(first.Sha, current[1].Sha);
+        Assert.Equal("first", await _git.GetFileContentAsync(repo, target, "file.txt"));
+        var files = await _git.GetTargetFilesAsync(repo, target);
+        var extra = files.Single(f => f.Path == "scratch.txt");
+        Assert.Equal("extra", (await _git.GetFilePreviewAsync(repo, target, extra, sourceSide: DiffSide.Right)).SourceContent);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _git.ApplyStashAsync(repo, first));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _git.PopStashAsync(repo, first));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _git.DropStashAsync(repo, first));
+        Assert.Equal(current, await _git.GetStashesAsync(repo));
+        Assert.Equal("base", File.ReadAllText(Path.Combine(repo, "file.txt")));
+        await _git.DropStashAsync(repo, current[1]);
+        Assert.Equal(current[0].Sha, Assert.Single(await _git.GetStashesAsync(repo)).Sha);
+    }
+
+    [Fact]
+    public async Task Stash_PopConflictRetainsOriginalEntry()
+    {
+        var repo = InitRepo("stash-conflict");
+        WriteFile(repo, "file.txt", "base\n");
+        CommitAll(repo, "initial");
+        WriteFile(repo, "file.txt", "stashed\n");
+        await _git.CreateStashAsync(repo, "conflict");
+        var stash = Assert.Single(await _git.GetStashesAsync(repo));
+        WriteFile(repo, "file.txt", "other\n");
+        CommitAll(repo, "conflicting edit");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _git.PopStashAsync(repo, stash));
+        Assert.Equal(stash, Assert.Single(await _git.GetStashesAsync(repo)));
     }
 
     [Fact]

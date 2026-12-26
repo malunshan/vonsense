@@ -405,9 +405,10 @@
   <data name="Git_BranchNameEmpty" xml:space="preserve"><value>Branch name cannot be empty.</value></data>
   <data name="Git_SwitchBranchFailed" xml:space="preserve"><value>Failed to switch to branch {0}</value></data>
   <data name="Git_StashesFailed" xml:space="preserve"><value>Failed to read Stash list</value></data>
+  <data name="Git_StashChanged" xml:space="preserve"><value>{0} has changed or no longer exists. Select the Stash again.</value></data>
   <data name="Git_CreateStashFailed" xml:space="preserve"><value>Failed to save working tree to Stash</value></data>
   <data name="Git_ApplyStashFailed" xml:space="preserve"><value>Failed to apply {0}</value></data>
-  <data name="Git_PopStashFailed" xml:space="preserve"><value>Failed to pop {0}</value></data>
+  <data name="Git_PopStashFailed" xml:space="preserve"><value>Applied {0}, but could not drop the Stash. {1}</value></data>
   <data name="Git_DropStashFailed" xml:space="preserve"><value>Failed to drop {0}</value></data>
   <data name="Git_SubmoduleNone" xml:space="preserve"><value>none</value></data>
   <data name="Git_SubmoduleAdded" xml:space="preserve"><value>Added submodule @ {0}</value></data>

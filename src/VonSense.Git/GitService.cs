@@ -202,7 +202,7 @@ public sealed class GitService : IGitService
         string? content;
         if (target is StashTarget stash)
         {
-            var blob = await ReadBlobTextAsync(repoPath, $"{stash.StashRef}^3:{file.Path}", ct)
+            var blob = await ReadBlobTextAsync(repoPath, $"{stash.Revision}^3:{file.Path}", ct)
                 .ConfigureAwait(false);
             content = blob.Found ? blob.Text : string.Empty;
         }
@@ -387,10 +387,10 @@ public sealed class GitService : IGitService
         if (target is StashTarget stash)
         {
             if (side == DiffSide.Left)
-                return await readBlob($"{stash.StashRef}^1:{filePath}").ConfigureAwait(false) ?? missing;
+                return await readBlob($"{stash.Revision}^1:{filePath}").ConfigureAwait(false) ?? missing;
 
-            return await readBlob($"{stash.StashRef}:{filePath}").ConfigureAwait(false)
-                ?? await readBlob($"{stash.StashRef}^3:{filePath}").ConfigureAwait(false) ?? missing;
+            return await readBlob($"{stash.Revision}:{filePath}").ConfigureAwait(false)
+                ?? await readBlob($"{stash.Revision}^3:{filePath}").ConfigureAwait(false) ?? missing;
         }
 
         var (leftRev, rightRev) = await TryResolveRevisionPairAsync(repoPath, target, ct).ConfigureAwait(false);
@@ -771,11 +771,11 @@ public sealed class GitService : IGitService
         }
 
         var items = ParseDiffTreeNameStatus(nameStatusTask.Result.StdOut, numstat).ToList();
-        if (target is StashTarget stash && await HasCommitObjectAsync(repoPath, $"{stash.StashRef}^3", ct).ConfigureAwait(false))
+        if (target is StashTarget stash && await HasCommitObjectAsync(repoPath, $"{stash.Revision}^3", ct).ConfigureAwait(false))
         {
             var untrackedRes = await _runner.RunAsync(
                 repoPath,
-                ["ls-tree", "-r", "--name-only", "-z", $"{stash.StashRef}^3"],
+                ["ls-tree", "-r", "--name-only", "-z", $"{stash.Revision}^3"],
                 ct: ct).ConfigureAwait(false);
             if (untrackedRes.IsSuccess && !string.IsNullOrEmpty(untrackedRes.StdOut))
             {
@@ -860,7 +860,7 @@ public sealed class GitService : IGitService
     {
         var res = await _runner.RunAsync(
             repoPath,
-            ["stash", "list", "--format=%gd%x00%gs%x00%cI"],
+            ["stash", "list", "--format=%gd%x00%gs%x00%cI%x00%H"],
             ct: ct).ConfigureAwait(false);
         res.EnsureSuccess(AppLocalization.GetString("Git_StashesFailed"));
 
@@ -874,7 +874,7 @@ public sealed class GitService : IGitService
         {
             var line = raw.TrimEnd('\r');
             var parts = line.Split('\0');
-            if (parts.Length < 3)
+            if (parts.Length < 4)
             {
                 continue;
             }
@@ -911,7 +911,7 @@ public sealed class GitService : IGitService
             }
 
             var createdAt = DateTimeOffset.TryParse(dateStr, out var dt) ? dt : DateTimeOffset.Now;
-            list.Add(new GitStash(index, refName, branchName, message, createdAt));
+            list.Add(new GitStash(index, refName, branchName, message, createdAt, parts[3]));
         }
 
         return list;
@@ -939,22 +939,40 @@ public sealed class GitService : IGitService
         res.EnsureSuccess(AppLocalization.GetString("Git_CreateStashFailed"));
     }
 
-    public async Task ApplyStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
+    private async Task VerifyStashAsync(string repoPath, GitStash stash, CancellationToken ct)
     {
-        var res = await _runner.RunAsync(repoPath, ["stash", "apply", stashRef], ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess(AppLocalization.Format("Git_ApplyStashFailed", stashRef));
+        var result = await _runner.RunAsync(repoPath,
+            ["rev-parse", "--verify", "--quiet", "--end-of-options", $"refs/{stash.RefName}"], ct: ct).ConfigureAwait(false);
+        if (!result.IsSuccess || !string.Equals(result.StdOut.Trim(), stash.Sha, StringComparison.Ordinal))
+            throw new InvalidOperationException(AppLocalization.Format("Git_StashChanged", stash.RefName));
     }
 
-    public async Task PopStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
+    public async Task ApplyStashAsync(string repoPath, GitStash stash, CancellationToken ct = default)
     {
-        var res = await _runner.RunAsync(repoPath, ["stash", "pop", stashRef], ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess(AppLocalization.Format("Git_PopStashFailed", stashRef));
+        await VerifyStashAsync(repoPath, stash, ct).ConfigureAwait(false);
+        var res = await _runner.RunAsync(repoPath, ["stash", "apply", stash.Sha], ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess(AppLocalization.Format("Git_ApplyStashFailed", stash.RefName));
     }
 
-    public async Task DropStashAsync(string repoPath, string stashRef, CancellationToken ct = default)
+    public async Task PopStashAsync(string repoPath, GitStash stash, CancellationToken ct = default)
     {
-        var res = await _runner.RunAsync(repoPath, ["stash", "drop", stashRef], ct: ct).ConfigureAwait(false);
-        res.EnsureSuccess(AppLocalization.Format("Git_DropStashFailed", stashRef));
+        // apply 可以直接使用 SHA，drop 只接受序号。应用成功后再次核对序号，冲突时保留储藏。
+        await ApplyStashAsync(repoPath, stash, ct).ConfigureAwait(false);
+        try
+        {
+            await DropStashAsync(repoPath, stash, ct).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidOperationException(AppLocalization.Format("Git_PopStashFailed", stash.RefName, ex.Message), ex);
+        }
+    }
+
+    public async Task DropStashAsync(string repoPath, GitStash stash, CancellationToken ct = default)
+    {
+        await VerifyStashAsync(repoPath, stash, ct).ConfigureAwait(false);
+        var res = await _runner.RunAsync(repoPath, ["stash", "drop", stash.RefName], ct: ct).ConfigureAwait(false);
+        res.EnsureSuccess(AppLocalization.Format("Git_DropStashFailed", stash.RefName));
     }
 
     public async Task<SubmoduleDiffSummary?> GetSubmoduleDiffSummaryAsync(
@@ -1055,7 +1073,7 @@ public sealed class GitService : IGitService
                 return (string.IsNullOrEmpty(mergeBase) ? EmptyTreeHash : mergeBase, compare.TargetRef);
 
             case StashTarget stash:
-                return ($"{stash.StashRef}^1", stash.StashRef);
+                return ($"{stash.Revision}^1", stash.Revision);
 
             default:
                 throw new NotSupportedException(AppLocalization.Format("Git_UnsupportedReviewTarget", target.GetType().Name));

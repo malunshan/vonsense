@@ -51,6 +51,7 @@ public sealed class NavigationHistory
     {
         if (Current is { } current && IsSameLocation(current, location))
         {
+            if (location.Target is StashTarget) _entries[_index] = location;
             return;
         }
 
@@ -94,6 +95,16 @@ public sealed class NavigationHistory
     {
         _entries.Clear();
         _index = -1;
+    }
+
+    public void RefreshStashTargets(IReadOnlyDictionary<string, StashTarget> targets)
+    {
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            var entry = _entries[i];
+            if (entry.Target is StashTarget stash && targets.TryGetValue(stash.TargetKey, out var current))
+                _entries[i] = entry with { Target = current };
+        }
     }
 
     private static bool IsSameLocation(NavigationLocation a, NavigationLocation b) =>

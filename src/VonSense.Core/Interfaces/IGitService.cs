@@ -106,17 +106,17 @@ public interface IGitService
 
     Task ApplyStashAsync(
         string repoPath,
-        string stashRef,
+        GitStash stash,
         CancellationToken ct = default);
 
     Task PopStashAsync(
         string repoPath,
-        string stashRef,
+        GitStash stash,
         CancellationToken ct = default);
 
     Task DropStashAsync(
         string repoPath,
-        string stashRef,
+        GitStash stash,
         CancellationToken ct = default);
 
     Task<SubmoduleDiffSummary?> GetSubmoduleDiffSummaryAsync(

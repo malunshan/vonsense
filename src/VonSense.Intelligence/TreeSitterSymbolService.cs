@@ -304,7 +304,7 @@ public sealed class TreeSitterSymbolService : ISymbolService
         SingleCommitTarget c => c.Sha,
         CommitRangeTarget r => r.HeadSha,
         BranchCompareTarget b => b.TargetRef,
-        StashTarget s => s.StashRef,
+        StashTarget s => s.Revision,
         WorkingTreeTarget wt when wt.StagedOnly => "HEAD",
         _ => null
     };

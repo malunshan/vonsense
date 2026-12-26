@@ -210,6 +210,61 @@ public sealed class ReviewStorageAndExportTests : IDisposable
         Assert.True((await new SqliteStorage(paths).GetSettingsAsync()).WindowsHardwareAcceleration);
     }
 
+    [Fact]
+    public async Task StashReviews_FollowShaAndLeaveAmbiguousLegacyKeysUntouched()
+    {
+        var storage = new SqliteStorage(new AppPaths(_tempDir));
+        var legacy = new StashTarget("stash@{0}", CommitSha: "");
+        var original = legacy with { CommitSha = "aaaa" };
+        var moved = original with { StashRef = "stash@{1}" };
+        var newer = legacy with { CommitSha = "bbbb" };
+        Assert.Equal("stash:stash@{0}", legacy.TargetKey);
+        Assert.Equal("stash:aaaa", moved.TargetKey);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var target in new[] { legacy, original })
+        {
+            await storage.SetFileReviewedAsync(_tempDir, target.TargetKey, "a.cs", true);
+            await storage.UpsertReviewCommentAsync(new ReviewComment(target.TargetKey, _tempDir,
+                target.TargetKey, "a.cs", 1, 1, DiffSide.Right, ReviewSeverity.Nit, target.TargetKey, now, now));
+        }
+
+        storage = new SqliteStorage(new AppPaths(_tempDir));
+        Assert.Empty(await storage.GetFileReviewStatesAsync(_tempDir, newer.TargetKey));
+        Assert.Empty(await storage.GetReviewCommentsAsync(_tempDir, newer.TargetKey));
+        foreach (var target in new[] { legacy, moved })
+        {
+            Assert.True((await storage.GetFileReviewStatesAsync(_tempDir, target.TargetKey))["a.cs"]);
+            Assert.Equal(target.TargetKey, Assert.Single(await storage.GetReviewCommentsAsync(_tempDir, target.TargetKey)).Body);
+        }
+
+        var history = new NavigationHistory();
+        foreach (var target in new[] { original, moved, newer })
+            history.Push(new NavigationLocation(target, "a.cs", CodeViewMode.Diff));
+        Assert.Equal(moved, history.GoBack()?.Target);
+        Assert.False(history.CanGoBack);
+    }
+
+    [Fact]
+    public void NavigationHistory_RefreshesStashesOnBothSidesOfCurrentLocation()
+    {
+        var original = new StashTarget("stash@{0}", CommitSha: "aaaa");
+        var moved = original with { StashRef = "stash@{1}" };
+        var other = original with { CommitSha = "bbbb" };
+        var history = new NavigationHistory();
+        var first = new NavigationLocation(original, "a.cs", CodeViewMode.Diff, 7, DiffSide.Left);
+        var last = first with { FilePath = "b.cs" };
+        history.Push(first);
+        history.Push(first with { Target = other });
+        history.Push(last);
+        history.GoBack();
+
+        history.RefreshStashTargets(new Dictionary<string, StashTarget> { [moved.TargetKey] = moved });
+        Assert.Equal(other, history.Current?.Target);
+        Assert.Equal(first with { Target = moved }, history.GoBack());
+        Assert.Equal(other, history.GoForward()?.Target);
+        Assert.Equal(last with { Target = moved }, history.GoForward());
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

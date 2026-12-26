@@ -173,6 +173,7 @@ public sealed class StashItemViewModel(
     ICommand dropCommand)
 {
     public GitStash Model { get; } = model;
+    public StashTarget Target { get; } = new(model.RefName, model.Message, model.Sha);
     public string RefName => Model.RefName;
     public string BranchName => string.IsNullOrEmpty(Model.BranchName) ? "HEAD" : Model.BranchName;
     public string Message => Model.Message;
@@ -208,4 +209,7 @@ public sealed partial class RepoTabViewModel(string repoPath, string displayName
     public List<BlameTrailEntry> BlameTrail { get; } = [];
     public string? OverrideBlameRevision { get; set; }
     public string? OverrideBlameFilePath { get; set; }
+    public string CommitMessage { get; set; } = string.Empty;
+    public bool IsAmend { get; set; }
+    public string NewStashMessage { get; set; } = string.Empty;
 }

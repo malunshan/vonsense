@@ -33,7 +33,8 @@ public sealed record GitStash(
     string RefName,
     string BranchName,
     string Message,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string Sha);
 
 public sealed record SubmoduleDiffSummary(
     string Path,

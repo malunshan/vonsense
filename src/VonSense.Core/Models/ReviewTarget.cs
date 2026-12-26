@@ -52,8 +52,10 @@ public sealed record BranchCompareTarget(string BaseRef, string TargetRef, bool 
     public override string DisplayTitle => $"{BaseRef} {(ThreeDot ? "..." : "..")} {TargetRef}";
 }
 
-public sealed record StashTarget(string StashRef, string? Message = null) : ReviewTarget
+public sealed record StashTarget(string StashRef, string? Message = null, string? CommitSha = null) : ReviewTarget
 {
-    public override string TargetKey => $"stash:{StashRef}";
+    // 旧库的序号键无法证明原对象身份，保留原记录，已知 SHA 时绝不回查或迁移序号键。
+    public string Revision => string.IsNullOrWhiteSpace(CommitSha) ? StashRef : CommitSha;
+    public override string TargetKey => $"stash:{Revision}";
     public override string DisplayTitle => string.IsNullOrWhiteSpace(Message) ? StashRef : $"{StashRef}: {Message}";
 }

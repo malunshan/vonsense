@@ -27,4 +27,18 @@ public class MemoryTrimPolicyTests
         Assert.Equal(180, MemoryTrimPolicy.DelayMilliseconds(hasActiveTab: false));
         Assert.Equal(500, MemoryTrimPolicy.DelayMilliseconds(hasActiveTab: true));
     }
+
+    [Theory]
+    [InlineData(true, 24, 0, 0, GCCollectionMode.Forced)]
+    [InlineData(true, 47, 50, 100, GCCollectionMode.Forced)]
+    [InlineData(true, 48, 50, 100, GCCollectionMode.Aggressive)]
+    [InlineData(true, 24, 100, 100, GCCollectionMode.Aggressive)]
+    [InlineData(false, 24, 0, 0, GCCollectionMode.Aggressive)]
+    public void Select_AfterRepoSwitch_DrainsFinalizersAndLowersCompactionThreshold(bool hasActiveTab, int heapMiB,
+        long load, long threshold, GCCollectionMode expected)
+    {
+        var policy = MemoryTrimPolicy.Select(hasActiveTab, heapMiB * 1024L * 1024, load, threshold, repoSwitched: true);
+        Assert.Equal(expected, policy.Mode);
+        Assert.True(policy.DrainFinalizers);
+    }
 }

@@ -405,9 +405,10 @@
   <data name="Git_BranchNameEmpty" xml:space="preserve"><value>分支名称不能为空</value></data>
   <data name="Git_SwitchBranchFailed" xml:space="preserve"><value>切换分支 {0} 失败</value></data>
   <data name="Git_StashesFailed" xml:space="preserve"><value>读取储藏列表失败</value></data>
+  <data name="Git_StashChanged" xml:space="preserve"><value>{0} 已变更或不存在，请重新选择储藏。</value></data>
   <data name="Git_CreateStashFailed" xml:space="preserve"><value>保存工作区到储藏失败</value></data>
   <data name="Git_ApplyStashFailed" xml:space="preserve"><value>应用 {0} 失败</value></data>
-  <data name="Git_PopStashFailed" xml:space="preserve"><value>弹出 {0} 失败</value></data>
+  <data name="Git_PopStashFailed" xml:space="preserve"><value>已应用 {0}，但未能丢弃该储藏。{1}</value></data>
   <data name="Git_DropStashFailed" xml:space="preserve"><value>丢弃 {0} 失败</value></data>
   <data name="Git_SubmoduleNone" xml:space="preserve"><value>无</value></data>
   <data name="Git_SubmoduleAdded" xml:space="preserve"><value>新增子模块 @ {0}</value></data>
