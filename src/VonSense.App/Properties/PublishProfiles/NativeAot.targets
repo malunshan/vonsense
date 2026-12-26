@@ -13,6 +13,12 @@
     <_NativeExtension Condition="$(VonSenseRid.StartsWith('osx-'))">.dylib</_NativeExtension>
   </PropertyGroup>
 
+  <!-- Native AOT 会在编译期内联 glyf 标签，仅替换托管轮廓加载方法。 -->
+  <ItemGroup>
+    <CustomAdditionalCompileInputs Include="$(MSBuildThisFileDirectory)FontTables.xml" />
+    <IlcArg Include="--substitution:$(MSBuildThisFileDirectory)FontTables.xml" />
+  </ItemGroup>
+
   <!-- macOS 打包时直接将可执行文件写入应用包内的 Contents/MacOS 目录。 -->
   <PropertyGroup Condition="$(VonSenseRid.StartsWith('osx-'))">
     <_Bundle>$(PublishDir)VonSense.app</_Bundle>

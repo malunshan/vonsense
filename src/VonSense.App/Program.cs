@@ -40,6 +40,10 @@ public static class Program
 
     private static AppBuilder BuildAvaloniaApp(SqliteStorage? storage, AppSettings? settings)
     {
+#if !VONSENSE_BUNDLED_NATIVE
+        // Native AOT 会将只读标签常量折叠，发布配置改用 FontTables.xml。
+        Services.FontTableMemoryTrimmer.DisableManagedOutlines();
+#endif
         var builder = AppBuilder.Configure(() => new App { StartupStorage = storage, StartupSettings = settings })
             .UsePlatformDetect()
             .WithInterFont()

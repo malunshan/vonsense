@@ -1,0 +1,9 @@
+<linker>
+  <assembly fullname="Avalonia.Base">
+    <type fullname="Avalonia.Media.Fonts.Tables.Glyf.GlyfTable">
+      <!-- Avalonia 12.2.2 唯一调用点直接传入新建 GlyphTypeface 的 _glyfTable 字段。
+           字段初值为 null，返回 false 时无需另写 out 参数。升级时复查该约定。 -->
+      <method signature="System.Boolean TryLoad(Avalonia.Media.GlyphTypeface,Avalonia.Media.Fonts.Tables.HeadTable,Avalonia.Media.Fonts.Tables.MaxpTable,Avalonia.Media.Fonts.Tables.Glyf.GlyfTable&amp;)" body="stub" value="false" />
+    </type>
+  </assembly>
+</linker>

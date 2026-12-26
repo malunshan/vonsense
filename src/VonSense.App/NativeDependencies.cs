@@ -2,6 +2,10 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Fonts;
+using Avalonia.Platform;
 using Microsoft.Data.Sqlite;
 using VonSense.App.Services;
 using VonSense.Intelligence;
@@ -215,6 +219,8 @@ internal static class NativeDependencies
             throw new InvalidOperationException("Skia or HarfBuzz initialization failed.");
         }
 
+        VerifyFontTables();
+
         var syntax = new SyntaxHighlightService();
         if (syntax.TokenizeLines("Probe.cs", ["public class Probe {}"])[0].Count == 0)
         {
@@ -243,6 +249,48 @@ internal static class NativeDependencies
                 throw new InvalidOperationException($"Tree-sitter failed for .{extension}.");
             }
         }
+    }
+
+    private static void VerifyFontTables()
+    {
+        // 只注册资源加载器和 Skia，无需启动窗口系统或连接 X11。
+        AppBuilder.Configure<Application>().UseStandardRuntimePlatformSubsystem().RuntimePlatformServicesInitializer!();
+        Avalonia.Skia.SkiaPlatform.Initialize();
+        using var collection = new VerificationFonts();
+        using var stream = AssetLoader.Open(new Uri("avares://VonSense/Assets/Fonts/JetBrainsMono-Regular.ttf"));
+        if (!collection.TryAddGlyphTypeface(stream, out var bundled))
+            throw new InvalidOperationException("Cannot load bundled JetBrains Mono.");
+        CheckMetrics(bundled);
+
+        if (!OperatingSystem.IsWindows()) return;
+        var fonts = FontManager.Current;
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        // 部分 Windows CI 镜像未安装简体中文字体。
+        if (!fonts.TryGetGlyphTypeface(new Typeface("Microsoft YaHei UI"), out var regular))
+            regular = new Typeface("Segoe UI").GlyphTypeface;
+        if (!fonts.TryGetGlyphTypeface(new Typeface(regular.FamilyName, weight: FontWeight.Bold), out var bold) ||
+            bold.Weight != FontWeight.Bold)
+            throw new InvalidOperationException($"Cannot load {regular.FamilyName} Bold.");
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Console.WriteLine($"Font allocation (regular + bold): {allocated} bytes");
+        if (allocated >= 5 * 1024 * 1024)
+            throw new InvalidOperationException("Unexpected allocation loading system fonts.");
+        CheckMetrics(regular);
+        CheckMetrics(bold);
+
+        static void CheckMetrics(GlyphTypeface face)
+        {
+            var glyph = face.CharacterToGlyphMap['A'];
+            if (!face.TryGetGlyphMetrics(glyph, out var metrics) || glyph == 0 ||
+                metrics.Width != 0 || metrics.AdvanceWidth == 0)
+                throw new InvalidOperationException($"Managed outline fallback failed for {face.FamilyName} {face.Weight}.");
+            Console.WriteLine($"{face.FamilyName} {face.Weight}: ink {metrics.Width}, advance {metrics.AdvanceWidth}");
+        }
+    }
+
+    private sealed class VerificationFonts : FontCollectionBase
+    {
+        public override Uri Key { get; } = new("fonts:Verify");
     }
 }
 #endif

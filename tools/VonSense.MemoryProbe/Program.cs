@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
@@ -181,7 +183,8 @@ internal static partial class Program
             await vm.InitializeAsync([]);
             var host = window.GetControl<Border>("WorkspaceHost");
             if (host.Child is not null) throw new InvalidDataException("Workspace created before opening");
-            await SnapshotAsync("startup");
+            // 跳过 glyf 后，首屏可能还没有发生 GC。只在启动采样前主动回收一次。
+            await SnapshotAsync("startup", collect: true);
             for (var pass = 1; pass <= 5; pass++)
             {
                 var (fullCollections, controls) = await ExerciseWorkspaceAsync(vm, host, repo, pass);
@@ -199,6 +202,8 @@ internal static partial class Program
                     if (control.IsAlive) throw new InvalidDataException($"{name} still rooted after close");
                 }
             }
+            if (OperatingSystem.IsWindows() && LargeObjectHeapMiB(GC.GetGCMemoryInfo()) >= 5)
+                throw new InvalidDataException("Expected less than 5 MiB on the LOH after repository close");
 
             await CheckWorkspaceReopenAsync(vm, host, repo);
             await CheckDiffRowsAsync(vm, host);
@@ -445,6 +450,7 @@ internal static partial class Program
         if (sourceHost.Child != null || blameHost.Child != null)
             throw new InvalidDataException("Unused editors initialized");
         await SnapshotAsync($"open {pass}");
+        if (pass == 1) CheckFontTables();
         var files = vm.UnstagedFiles.Select(item => item.Model).ToArray();
         await Task.WhenAll(files.Select(file => vm.OpenFileAsync(Target, file, CodeViewMode.Diff)));
         if (vm.ActiveTab?.File != files[^1]) throw new InvalidDataException("Stale file selection");
@@ -471,6 +477,13 @@ internal static partial class Program
         await vm.OpenFileAsync(Target, sample, CodeViewMode.Source);
         var source = sourceHost.Child!.FindControl<TextEditor>("Editor")!;
         CheckHighlighting(source, 1);
+        if (pass == 1)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var textView = source.TextArea.TextView;
+            if (!textView.VisualLinesValid || textView.VisualLines.Count == 0)
+                throw new InvalidDataException("Source text was not laid out");
+        }
         await vm.OpenFileAsync(Target, sample, CodeViewMode.Blame);
         var blame = blameHost.Child!.FindControl<TextEditor>("Editor")!;
         CheckHighlighting(source, 0);
@@ -657,11 +670,44 @@ internal static partial class Program
         }
     }
 
-    private static async Task SnapshotAsync(string label)
+    private static async Task SnapshotAsync(string label, bool collect = false)
     {
         await Task.Delay(800);
+        if (collect) GC.Collect();
+        // 用同一次 GC 的存活字节和 LOH 大小。紧缩后 GetTotalMemory(false) 可能低估甚至返回负数。
+        var info = GC.GetGCMemoryInfo();
+        var managed = (info.HeapSizeBytes - info.FragmentedBytes) / MiB;
         using var process = Process.GetCurrentProcess();
-        Console.WriteLine($"{label,-12} managed {GC.GetTotalMemory(false) / MiB:F1} MiB, " +
+        Console.WriteLine($"{label,-12} managed {managed:F1} MiB, LOH {LargeObjectHeapMiB(info):F1} MiB, " +
             $"private {process.PrivateMemorySize64 / MiB:F1} MiB, working set {process.WorkingSet64 / MiB:F1} MiB");
+    }
+
+    private static double LargeObjectHeapMiB(GCMemoryInfo info) =>
+        info.GenerationInfo[GC.MaxGeneration + 1].SizeAfterBytes / MiB;
+
+    private static void CheckFontTables()
+    {
+        foreach (var weight in new[] { FontWeight.Normal, FontWeight.Bold })
+        {
+            Check(new Typeface(CodeFontService.BundledFontFamily, weight: weight).GlyphTypeface, "Abc");
+            if (OperatingSystem.IsWindows() &&
+                FontManager.Current.TryGetGlyphTypeface(new Typeface("Microsoft YaHei UI", weight: weight), out var face))
+                Check(face, "A中文");
+        }
+
+        static void Check(GlyphTypeface face, string text)
+        {
+            using var shaped = TextShaper.Current.ShapeText(text, new TextShaperOptions(face));
+            if (shaped.Length != text.Length) throw new InvalidDataException("Unexpected shaped glyph count");
+            for (var i = 0; i < shaped.Length; i++)
+            {
+                var glyph = shaped[i];
+                if (glyph.GlyphIndex == 0 || glyph.GlyphAdvance <= 0 ||
+                    !face.TryGetGlyphMetrics(glyph.GlyphIndex, out var metrics) ||
+                    metrics.Width != 0 || metrics.AdvanceWidth == 0)
+                    throw new InvalidDataException($"Glyph metric fallback failed for {face.FamilyName} {face.Weight}");
+            }
+            Console.WriteLine($"{face.FamilyName} {face.Weight}: shaping and glyph metrics passed for {text}");
+        }
     }
 }
