@@ -285,18 +285,11 @@ public partial class DiffViewerControl : UserControl
 
     private void RebuildAtReadingPosition()
     {
-        // 优先保留正在查看的选中行。滚出视口后改用当前可见的首行。
+        var anchor = CaptureViewport();
         var (line, side) = GetAnchorLineAndSide();
-        if (DiffList.SelectedIndex < 0 || DiffList.ContainerFromIndex(DiffList.SelectedIndex) is not ListBoxItem selected ||
-            selected.TranslatePoint(default, DiffList) is not { } origin ||
-            origin.Y + selected.Bounds.Height <= 0 || origin.Y >= DiffList.Bounds.Height)
-        {
-            var visible = FindNearestRealizedRow(1, out _)?.DataContext as DiffDisplayRow;
-            line = visible?.AnchorLine ?? line;
-            side = visible?.AnchorSide ?? side;
-        }
         RebuildRows();
-        if (line > 0) ScrollToLine(line, side);
+        if (anchor is not null) RestoreRows(anchor);
+        else if (line > 0) ScrollToLine(line, side);
     }
 
     public int GetAnchorLine()
@@ -1477,5 +1470,123 @@ public partial class DiffViewerControl : UserControl
 
         InfoOverlayText.Text = AppLocalization.GetString("Diff_InfoSelectFile");
         InfoOverlay.IsVisible = true;
+    }
+
+    public ReadingViewportAnchor? CaptureViewport()
+    {
+        var selected = DiffList.SelectedItem as DiffDisplayRow;
+        var selectedSide = selected?.AnchorSide ?? DiffSide.Right;
+        int? column = null;
+        if (_lastCaretLocation is { } caret && caret.RowIndex == DiffList.SelectedIndex &&
+            selected is not null && LineOnSide(selected, caret.Side).HasValue)
+        {
+            selectedSide = caret.Side;
+            column = caret.CharOffset;
+        }
+        var firstY = double.MaxValue;
+        DiffDisplayRow? first = null;
+        foreach (var item in DiffList.GetRealizedContainers().OfType<ListBoxItem>())
+        {
+            if (item.DataContext is not (DiffSplitLineRow or DiffUnifiedLineRow) ||
+                item.TranslatePoint(default, DiffList) is not { } origin ||
+                origin.Y + item.Bounds.Height <= 0 || origin.Y >= DiffList.Bounds.Height ||
+                origin.Y >= firstY || !TryGetRowIndex(item, out var index)) continue;
+            firstY = origin.Y;
+            first = _rows[index];
+        }
+
+        return first?.AnchorLine is { } line
+            ? new ReadingViewportAnchor(line, -firstY, Side: first.AnchorSide,
+                SelectedLine: selected is null ? null : LineOnSide(selected, selectedSide) ?? selected.AnchorLine,
+                SelectedSide: selectedSide, SelectedColumn: column)
+            : null;
+    }
+
+    public async Task RestoreViewportAsync(ReadingViewportAnchor anchor, CancellationToken ct)
+    {
+        if (_fileDiff is null || _fileDiff.IsBinary) return;
+        try
+        {
+            await RevealAnchorAsync(anchor, ct);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            // 原快照的折叠内容不可用时，仍可恢复到当前补丁的最近一行。
+        }
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!ct.IsCancellationRequested && IsEffectivelyVisible) RestoreRows(anchor);
+        }, Avalonia.Threading.DispatcherPriority.Loaded, ct);
+    }
+
+    private static int? LineOnSide(DiffDisplayRow row, DiffSide side) => row switch
+    {
+        DiffSplitLineRow split => (side == DiffSide.Left ? split.Left : split.Right).LineNumber,
+        DiffUnifiedLineRow unified => side == DiffSide.Left ? unified.OldLineNumber : unified.NewLineNumber,
+        _ => null
+    };
+
+    private void RestoreRows(ReadingViewportAnchor anchor)
+    {
+        var row = _rows.FirstOrDefault(r => LineOnSide(r, anchor.Side) == anchor.FirstLine);
+        row ??= _rows.Where(r => r is DiffSplitLineRow or DiffUnifiedLineRow)
+            .MinBy(r => Math.Abs((r.AnchorLine ?? 0) - anchor.FirstLine));
+        if (row is null) return;
+
+        DiffList.SelectedItem = anchor.SelectedLine is { } selected
+            ? _rows.FirstOrDefault(r => LineOnSide(r, anchor.SelectedSide) == selected) : null;
+        if (DiffList.SelectedIndex >= 0 && anchor.SelectedColumn is { } column)
+            _lastCaretLocation = (DiffList.SelectedIndex, column, anchor.SelectedSide);
+        DiffList.ScrollIntoView(row);
+        DiffList.UpdateLayout();
+        if (DiffList.ContainerFromItem(row) is { } container &&
+            container.TranslatePoint(default, DiffList) is { } origin &&
+            DiffList.FindDescendantOfType<ScrollViewer>() is { } scroller)
+        {
+            var y = scroller.Offset.Y + origin.Y + anchor.VerticalOffset;
+            scroller.Offset = new Vector(scroller.Offset.X, Math.Max(0, y));
+        }
+    }
+
+    // 锚点位于折叠段中时只取视口附近的一段，将其余内容保留为可继续展开的上下两段。
+    private async Task RevealAnchorAsync(ReadingViewportAnchor anchor, CancellationToken ct)
+    {
+        if (_rows.Any(row => LineOnSide(row, anchor.Side) == anchor.FirstLine)) return;
+        foreach (var gap in _gaps)
+        {
+            var start = anchor.Side == DiffSide.Left ? gap.OldStart : gap.NewStart;
+            var offset = anchor.FirstLine - start;
+            var limit = gap.TotalCount - gap.TailExpanded;
+            if (offset < gap.HeadExpanded || offset >= limit) continue;
+
+            var begin = Math.Max(gap.HeadExpanded, offset - 20);
+            var end = Math.Min(limit, offset + 100);
+            List<string>? lines = null;
+            if (_deferredContext is { } context)
+            {
+                var values = await context.ReadOldLinesAsync(gap.OldStart + begin, end - begin, ct);
+                if (ct.IsCancellationRequested || values.Length != end - begin || !_gaps.Contains(gap) ||
+                    gap.Expansion is not null) return;
+                lines = [.. values];
+            }
+
+            var index = _gaps.IndexOf(gap);
+            _gaps.RemoveAt(index);
+            if (begin > 0)
+                _gaps.Insert(index++, new GapExpansionState
+                {
+                    BeforeHunk = gap.BeforeHunk, OldStart = gap.OldStart, NewStart = gap.NewStart,
+                    TotalCount = begin, HeadExpanded = gap.HeadExpanded, HeadLines = gap.HeadLines
+                });
+            _gaps.Insert(index, new GapExpansionState
+            {
+                BeforeHunk = gap.BeforeHunk, OldStart = gap.OldStart + begin, NewStart = gap.NewStart + begin,
+                TotalCount = gap.TotalCount - begin, HeadExpanded = end - begin, HeadLines = lines,
+                TailExpanded = gap.TailExpanded, TailLines = gap.TailLines
+            });
+            if (_deferredContext is not null && _fileDiff is not null) RefreshSyntax(_fileDiff);
+            RebuildRows();
+            return;
+        }
     }
 }

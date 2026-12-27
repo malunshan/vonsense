@@ -38,7 +38,16 @@ public sealed class KeybindingStore : IKeybindingService
         new(AppCommandIds.CloseOtherTabs, "Keybinding_CmdCloseOtherTabs", "Keybinding_CatWindowGit", "Primary+Alt+W"),
         new(AppCommandIds.CloseTabsToLeft, "Keybinding_CmdCloseTabsToLeft", "Keybinding_CatWindowGit", string.Empty),
         new(AppCommandIds.CloseTabsToRight, "Keybinding_CmdCloseTabsToRight", "Keybinding_CatWindowGit", string.Empty),
-        new(AppCommandIds.CloseAllTabs, "Keybinding_CmdCloseAllTabs", "Keybinding_CatWindowGit", "Primary+Alt+Shift+W")
+        new(AppCommandIds.CloseAllTabs, "Keybinding_CmdCloseAllTabs", "Keybinding_CatWindowGit", "Primary+Alt+Shift+W"),
+        new(AppCommandIds.RecentTab, "Keybinding_CmdRecentTab", "Keybinding_CatNavigation", NormalizeGesture("Ctrl+Tab")),
+        new(AppCommandIds.ReverseRecentTab, "Keybinding_CmdReverseRecentTab", "Keybinding_CatNavigation", NormalizeGesture("Ctrl+Shift+Tab")),
+        new(AppCommandIds.PreviousTab, "Keybinding_CmdPreviousTab", "Keybinding_CatNavigation", NormalizeGesture("Primary+PageUp")),
+        new(AppCommandIds.NextTab, "Keybinding_CmdNextTab", "Keybinding_CatNavigation", NormalizeGesture("Primary+PageDown")),
+        new(AppCommandIds.PinTab, "Keybinding_CmdPinTab", "Keybinding_CatNavigation", NormalizeGesture("Primary+Shift+Enter")),
+        new(AppCommandIds.NextUnreviewed, "Keybinding_CmdNextUnreviewed", "Keybinding_CatNavigation", NormalizeGesture("Alt+N")),
+        new(AppCommandIds.ToggleProjectMap, "Keybinding_CmdToggleProjectMap", "Keybinding_CatNavigation", NormalizeGesture("Primary+M")),
+        new(AppCommandIds.LocateInProjectTree, "Keybinding_CmdLocateInProjectTree", "Keybinding_CatNavigation", NormalizeGesture("Primary+Shift+E")),
+        new(AppCommandIds.ToggleRelationsDrawer, "Keybinding_CmdToggleRelationsDrawer", "Keybinding_CatNavigation", NormalizeGesture("Primary+Shift+R"))
     ];
 
     private readonly AppPaths _paths;
@@ -318,6 +327,8 @@ public sealed class KeybindingStore : IKeybindingService
         "RETURN" or "ENTER" => "Enter",
         "SPACE" => "Space",
         "TAB" => "Tab",
+        "PAGEUP" or "PRIOR" => "PageUp",
+        "PAGEDOWN" or "NEXT" => "PageDown",
         _ when key.Length == 1 => key.ToUpperInvariant(),
         _ when key.StartsWith('F') || key.StartsWith('f') => key.ToUpperInvariant(),
         _ => char.ToUpperInvariant(key[0]) + key[1..]

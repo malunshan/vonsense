@@ -73,6 +73,7 @@ public partial class MainWindow : Window
 
         _router = new KeybindingRouter(this, keybindings);
         RegisterShortcutHandlers();
+        AddHandler(InputElement.KeyDownEvent, OnMainWindowTunnelKeyDown, RoutingStrategies.Tunnel);
         UpdateShortcutTooltips();
         _keybindings.BindingsChanged += OnBindingsOrLanguageChanged;
         AppLocalization.LanguageChanged += OnBindingsOrLanguageChanged;
@@ -115,6 +116,7 @@ public partial class MainWindow : Window
             _vm.RepoTabs.CollectionChanged -= OnTabsChanged;
             ReleaseWorkspace();
             QuickOpenOverlay.Clear();
+            RemoveHandler(InputElement.KeyDownEvent, OnMainWindowTunnelKeyDown);
             _router.Dispose();
             _vm.Dispose();
         };
@@ -184,15 +186,29 @@ public partial class MainWindow : Window
             }
         };
         _vm.SaveMarkdownFileAsync = SaveMarkdownFileDialogAsync;
-        _vm.ShowQuickOpenAction = (files, symbolSearch, textSearch, initialQuery) =>
+        _vm.ShowQuickOpenAction = (query, files, symbolSearch, textSearch, initialQuery) =>
         {
             _router.IsSuspended = true;
-            QuickOpenOverlay.OpenQuickSearch(files, symbolSearch, textSearch, initialQuery);
+            QuickOpenOverlay.OpenQuickSearch(query, files, symbolSearch, textSearch, initialQuery);
         };
-        _vm.ShowSymbolCandidatesAction = (symName, candidates) =>
+        _vm.ShowSymbolCandidatesAction = (query, symName, candidates) =>
         {
             _router.IsSuspended = true;
-            QuickOpenOverlay.OpenSymbolCandidates(symName, candidates);
+            QuickOpenOverlay.OpenSymbolCandidates(query, symName, candidates);
+        };
+        _vm.CaptureViewport = mode => mode switch
+        {
+            CodeViewMode.Diff => DiffViewer?.CaptureViewport(),
+            CodeViewMode.Source => SourceViewer?.CaptureViewport(),
+            CodeViewMode.Blame => BlameViewer?.CaptureViewport(),
+            _ => null
+        };
+        _vm.RestoreViewportAsync = (mode, anchor, ct) => mode switch
+        {
+            CodeViewMode.Diff => DiffViewer!.RestoreViewportAsync(anchor, ct),
+            CodeViewMode.Source => SourceViewer!.RestoreViewportAsync(anchor, ct),
+            CodeViewMode.Blame => BlameViewer!.RestoreViewportAsync(anchor, ct),
+            _ => Task.CompletedTask
         };
         _vm.ClearViewers = ClearViewerControls;
         _vm.ClearQuickOpen = QuickOpenOverlay.Dismiss;
@@ -200,9 +216,13 @@ public partial class MainWindow : Window
         _vm.TrimHighlightingCaches = () => _syntaxService.TrimRegistryCaches();
         _vm.RequestMemoryTrim = () => ScheduleMemoryTrim(repoSwitched: false);
         _vm.RequestRepoSwitchMemoryTrim = () => ScheduleMemoryTrim(repoSwitched: true);
+        _vm.EnsureProjectMapViewerAction = () => EnsureProjectMapViewer();
+        _vm.FocusProjectMapNodeAction = () => ProjectMapViewer?.FocusSelectedNode();
+        _vm.IsProjectDrawerOverlayMode = IsDrawerOverlayActive;
 
-        QuickOpenOverlay.EntryActivated += async (_, entry) =>
-            await _vm.OpenQuickOpenSelectionAsync(entry.FilePath, entry.LineNumber);
+        QuickOpenOverlay.EntriesActivated += async (_, selection) =>
+            await _vm.OpenSearchResultsAsync(selection.Query,
+                selection.Entries.Select(e => (e.FilePath, e.LineNumber)).ToArray(), selection.Keep);
         QuickOpenOverlay.Closed += (_, _) => _router.IsSuspended = false;
     }
 
@@ -210,11 +230,14 @@ public partial class MainWindow : Window
     private DiffViewerControl? DiffViewer { get; set; }
     private SourceViewerControl? SourceViewer { get; set; }
     private BlameViewerControl? BlameViewer { get; set; }
+    private ProjectMapControl? ProjectMapViewer { get; set; }
     private ListBox StagedList => WorkspaceGrid!.GetControl<ListBox>(nameof(StagedList));
     private ListBox UnstagedList => WorkspaceGrid!.GetControl<ListBox>(nameof(UnstagedList));
     private Border MainCanvasBorder => WorkspaceGrid!.GetControl<Border>(nameof(MainCanvasBorder));
     private Grid CodeAndCommentsGrid => WorkspaceGrid!.GetControl<Grid>(nameof(CodeAndCommentsGrid));
     private Border CommentsDrawer => WorkspaceGrid!.GetControl<Border>(nameof(CommentsDrawer));
+    private Border ProjectDrawer => WorkspaceGrid!.GetControl<Border>(nameof(ProjectDrawer));
+    private ProjectDrawerControl ProjectDrawerControl => WorkspaceGrid!.GetControl<ProjectDrawerControl>(nameof(ProjectDrawerControl));
     private Border CommentsOverlayBackdrop => WorkspaceGrid!.GetControl<Border>(nameof(CommentsOverlayBackdrop));
 
     private void CreateWorkspace()
@@ -246,6 +269,8 @@ public partial class MainWindow : Window
 
         SyncSidebarColumnWidth();
         SyncWorkingTreeListRows();
+        ProjectDrawerControl.Bind(_vm.ProjectDrawer);
+        if (_vm.IsProjectMapActive) EnsureProjectMapViewer();
         UpdateCommentsDrawerPresentation();
         UpdateShortcutTooltips();
     }
@@ -253,6 +278,9 @@ public partial class MainWindow : Window
     private void ReleaseWorkspace()
     {
         if (WorkspaceGrid is not { } grid) return;
+        KeyboardNavigation.SetTabOnceActiveElement(this, null);
+        SettingsBtn.Focus();
+        FocusManager?.Focus(null);
         _workingTreeBothPopulated = false;
         var width = grid.ColumnDefinitions[0].Width;
         if (width.IsAbsolute && width.Value >= 180) _savedSidebarWidth = width.Value;
@@ -261,13 +289,20 @@ public partial class MainWindow : Window
         DiffViewer?.Clear();
         SourceViewer?.DisposeResources();
         BlameViewer?.DisposeResources();
+        ProjectMapViewer?.Clear();
+        grid.GetControl<ProjectDrawerControl>(nameof(ProjectDrawerControl)).Clear();
+        CommentsDrawer.BoxShadow = default;
+        ProjectDrawer.BoxShadow = default;
+        CommentsOverlayBackdrop.IsVisible = false;
         DiffViewer = null;
         SourceViewer = null;
         BlameViewer = null;
+        ProjectMapViewer = null;
         // 编辑器内部的延迟操作不应通过父控件继续保留整个工作区。
         DetachChild(grid.GetControl<Decorator>("DiffHost"));
         DetachChild(grid.GetControl<Decorator>("SourceHost"));
         DetachChild(grid.GetControl<Decorator>("BlameHost"));
+        DetachChild(grid.GetControl<Decorator>("ProjectMapHost"));
         DetachChild(WorkspaceHost);
     }
 
@@ -290,7 +325,7 @@ public partial class MainWindow : Window
         {
             if (_vm.ActiveTab is not null)
             {
-                await _vm.NavigateToDefinitionAsync(args.LineNumber, args.Column, args.SymbolName, _vm.ActiveTab.Target);
+                await _vm.NavigateToDefinitionAsync(args.LineNumber, args.Column, args.SymbolName, _vm.ActiveTab.Target, args.Side);
             }
         };
         viewer.StageHunkRequested += async (_, hunk) => await _vm.HandleStageHunkAsync(hunk);
@@ -379,6 +414,17 @@ public partial class MainWindow : Window
         _router.RegisterAsync(AppCommandIds.CloseTabsToLeft, () => _vm.CloseTabsToLeftCommand.ExecuteAsync(null));
         _router.RegisterAsync(AppCommandIds.CloseTabsToRight, () => _vm.CloseTabsToRightCommand.ExecuteAsync(null));
         _router.RegisterAsync(AppCommandIds.CloseAllTabs, () => _vm.CloseAllTabsCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.RecentTab, () => SwitchByKeyboardAsync(_vm.CycleRecentTabAsync, false));
+        _router.RegisterAsync(AppCommandIds.ReverseRecentTab, () => SwitchByKeyboardAsync(_vm.CycleRecentTabAsync, true));
+        _router.RegisterAsync(AppCommandIds.NextTab, () => SwitchByKeyboardAsync(_vm.CycleTabAsync, false));
+        _router.RegisterAsync(AppCommandIds.PreviousTab, () => SwitchByKeyboardAsync(_vm.CycleTabAsync, true));
+        _router.RegisterAsync(AppCommandIds.NextUnreviewed, _vm.NextUnreviewedAsync);
+        _router.Register(AppCommandIds.PinTab, () => { if (!_vm.IsProjectMapActive && _vm.ActiveTab is { } tab) _vm.PinTab(tab); });
+        _router.RegisterAsync(AppCommandIds.ToggleProjectMap, () => _vm.ToggleProjectMapCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.LocateInProjectTree, () => _vm.LocateCurrentFileInProjectTreeCommand.ExecuteAsync(null));
+        _router.RegisterAsync(AppCommandIds.ToggleRelationsDrawer, () => _vm.ToggleRelationsDrawerCommand.ExecuteAsync(null));
+        _router.CommandFilter = IsCommandAllowedInCurrentView;
+        _router.CycleEnded += _vm.EndTabCycle;
     }
 
     private void OnBindingsOrLanguageChanged(object? sender, EventArgs e) => UpdateShortcutTooltips();
@@ -404,6 +450,9 @@ public partial class MainWindow : Window
             ToolTip.SetTip(grid.GetControl<Button>("PrevHunkBtn"), Tip("Main_TipPrevHunk", AppCommandIds.PrevHunk));
             ToolTip.SetTip(grid.GetControl<Button>("NextHunkBtn"), Tip("Main_TipNextHunk", AppCommandIds.NextHunk));
             ToolTip.SetTip(grid.GetControl<Button>("JumpToSourceBtn"), Tip("Main_TipJumpToSource", AppCommandIds.JumpDiffToSource));
+            ToolTip.SetTip(grid.GetControl<Button>("ProjectMapTabBtn"), Tip("Map_TipToggleMap", AppCommandIds.ToggleProjectMap));
+            ToolTip.SetTip(grid.GetControl<Button>("LocateTreeBtn"), Tip("Map_TipLocateInTree", AppCommandIds.LocateInProjectTree));
+            ToolTip.SetTip(grid.GetControl<Button>("RelationsDrawerBtn"), Tip("Map_TipToggleRelations", AppCommandIds.ToggleRelationsDrawer));
         }
 
         UpdateTitleBar();
@@ -645,7 +694,7 @@ public partial class MainWindow : Window
         }
 
         var target = new WorkingTreeTarget(item.IsStaged);
-        await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
+        await _vm.OpenChangeAsync(target, item.Model);
     }
 
     private async void OnCommitFileSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -655,7 +704,7 @@ public partial class MainWindow : Window
             var target = _vm.GetCurrentHistoryTarget();
             if (target is not null)
             {
-                await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
+                await _vm.OpenChangeAsync(target, item.Model);
             }
         }
     }
@@ -674,7 +723,7 @@ public partial class MainWindow : Window
         if (sender is ListBox { SelectedItem: FileChangeItemViewModel item } &&
             _vm.ComparisonResult is { } target && _vm.CompareFiles.Contains(item))
         {
-            await _vm.OpenFileAsync(target, item.Model, CodeViewMode.Diff);
+            await _vm.OpenChangeAsync(target, item.Model);
         }
     }
 
@@ -682,7 +731,7 @@ public partial class MainWindow : Window
     {
         if (sender is ListBox { SelectedItem: FileChangeItemViewModel item } && _vm.SelectedStash is not null)
         {
-            await _vm.OpenFileAsync(_vm.SelectedStash.Target, item.Model, CodeViewMode.Diff);
+            await _vm.OpenChangeAsync(_vm.SelectedStash.Target, item.Model);
         }
     }
 
@@ -819,7 +868,15 @@ public partial class MainWindow : Window
 
     private void OnCommentsBackdropPressed(object? sender, PointerPressedEventArgs e)
     {
-        _vm.IsCommentsDrawerVisible = false;
+        if (_vm.IsProjectDrawerVisible)
+        {
+            _vm.IsProjectDrawerVisible = false;
+            if (_vm.IsProjectMapActive) ProjectMapViewer?.FocusSelectedNode();
+        }
+        if (_vm.IsCommentsDrawerVisible)
+        {
+            _vm.IsCommentsDrawerVisible = false;
+        }
         e.Handled = true;
     }
 
@@ -930,13 +987,16 @@ public partial class MainWindow : Window
         {
             SyncWorkingTreeListRows();
             SyncWorkingFileSelection();
+            if (e.PropertyName == nameof(MainWindowViewModel.ActiveTab)) RevealActiveTab();
         }
         else if (e.PropertyName == nameof(MainWindowViewModel.IsSidebarVisible))
         {
             SyncSidebarColumnWidth();
             UpdateCommentsDrawerPresentation();
         }
-        else if (e.PropertyName == nameof(MainWindowViewModel.IsCommentsDrawerVisible))
+        else if (e.PropertyName is nameof(MainWindowViewModel.IsCommentsDrawerVisible)
+            or nameof(MainWindowViewModel.IsProjectDrawerVisible)
+            or nameof(MainWindowViewModel.IsProjectMapActive))
         {
             UpdateCommentsDrawerPresentation();
         }
@@ -1017,23 +1077,33 @@ public partial class MainWindow : Window
     private void UpdateCommentsDrawerPresentation()
     {
         if (WorkspaceGrid is null) return;
-        if (!_vm.IsCommentsDrawerVisible)
+        var anyVisible = _vm.IsCommentsDrawerVisible || _vm.IsProjectDrawerVisible;
+        if (!anyVisible)
         {
             CommentsOverlayBackdrop.IsVisible = false;
+            CommentsDrawer.BoxShadow = default;
+            ProjectDrawer.BoxShadow = default;
             return;
         }
 
         var windowWidth = ClientSize.Width > 0 ? ClientSize.Width : Width;
         var hostWidth = CodeAndCommentsGrid.Bounds.Width;
         var useOverlay = WindowBoundsHelper.ShouldOverlayCommentsDrawer(windowWidth, hostWidth);
+        ApplyDrawerPresentation(CommentsDrawer, _vm.IsCommentsDrawerVisible, useOverlay, hostWidth, dockedWidth: 270);
+        ApplyDrawerPresentation(ProjectDrawer, _vm.IsProjectDrawerVisible, useOverlay, hostWidth, dockedWidth: 300);
+        CommentsOverlayBackdrop.IsVisible = useOverlay;
+    }
 
+    private static void ApplyDrawerPresentation(Border drawer, bool isVisible, bool useOverlay, double hostWidth, double dockedWidth)
+    {
+        if (!isVisible) return;
         if (useOverlay)
         {
-            Grid.SetColumn(CommentsDrawer, 0);
-            Grid.SetColumnSpan(CommentsDrawer, 2);
-            CommentsDrawer.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
-            CommentsDrawer.Width = WindowBoundsHelper.ComputeOverlayDrawerWidth(hostWidth);
-            CommentsDrawer.BoxShadow = new BoxShadows(new BoxShadow
+            Grid.SetColumn(drawer, 0);
+            Grid.SetColumnSpan(drawer, 2);
+            drawer.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+            drawer.Width = WindowBoundsHelper.ComputeOverlayDrawerWidth(hostWidth);
+            drawer.BoxShadow = new BoxShadows(new BoxShadow
             {
                 OffsetX = -6,
                 OffsetY = 0,
@@ -1041,16 +1111,14 @@ public partial class MainWindow : Window
                 Spread = 0,
                 Color = Color.FromArgb(0x48, 0, 0, 0)
             });
-            CommentsOverlayBackdrop.IsVisible = true;
         }
         else
         {
-            Grid.SetColumn(CommentsDrawer, 1);
-            Grid.SetColumnSpan(CommentsDrawer, 1);
-            CommentsDrawer.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-            CommentsDrawer.Width = 270;
-            CommentsDrawer.BoxShadow = default;
-            CommentsOverlayBackdrop.IsVisible = false;
+            Grid.SetColumn(drawer, 1);
+            Grid.SetColumnSpan(drawer, 1);
+            drawer.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+            drawer.Width = dockedWidth;
+            drawer.BoxShadow = default;
         }
     }
 
@@ -1335,6 +1403,114 @@ public partial class MainWindow : Window
             listsGrid.RowDefinitions[0].Height = GridLength.Auto;
             listsGrid.RowDefinitions[2].MinHeight = 0;
             listsGrid.RowDefinitions[2].Height = GridLength.Auto;
+        }
+    }
+
+    private void OnPinTabClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: CodeTabViewModel tab }) _vm.PinTab(tab);
+    }
+
+    private void RevealActiveTab()
+    {
+        if (_vm.ActiveTab is not { } tab) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (tab != _vm.ActiveTab || WorkspaceGrid is not { } grid) return;
+            grid.GetControl<ItemsControl>("CodeTabs").ContainerFromItem(tab)?.BringIntoView();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private async Task SwitchByKeyboardAsync(Func<bool, Task> switchTab, bool reverse)
+    {
+        var fromViewer = DiffViewer?.IsKeyboardFocusWithin == true || SourceViewer?.IsKeyboardFocusWithin == true ||
+            BlameViewer?.IsKeyboardFocusWithin == true || FocusManager?.GetFocusedElement() is null;
+        var loading = switchTab(reverse);
+        var destination = _vm.ActiveTab;
+        await loading;
+        // 切到另一类查看器后原焦点控件已隐藏。用户主动移到侧栏或输入框时保留其选择。
+        if (!fromViewer || destination is null || destination != _vm.ActiveTab ||
+            FocusManager?.GetFocusedElement() is not null || !IsActive || QuickOpenOverlay.IsVisible) return;
+        switch (destination.ViewMode)
+        {
+            case CodeViewMode.Diff: DiffViewer?.GetControl<ListBox>("DiffList").Focus(); break;
+            case CodeViewMode.Source: SourceViewer?.GetControl<AvaloniaEdit.TextEditor>("Editor").TextArea.Focus(); break;
+            case CodeViewMode.Blame: BlameViewer?.GetControl<AvaloniaEdit.TextEditor>("Editor").TextArea.Focus(); break;
+        }
+    }
+
+    private async void OnSelectedChangeTapped(object? sender, TappedEventArgs e)
+    {
+        // 快搜或 F12 后原行仍可能被选中，再点一次不会触发 SelectionChanged。
+        if (sender is not ListBox { SelectedItem: FileChangeItemViewModel item } ||
+            e.Source is not Visual source || source.FindAncestorOfType<Button>(includeSelf: true) is not null ||
+            source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext != item) return;
+        await _vm.ReopenSelectedChangeAsync(item);
+    }
+
+    private ProjectMapControl EnsureProjectMapViewer()
+    {
+        if (ProjectMapViewer is { } existing) return existing;
+        var control = new ProjectMapControl();
+        control.Bind(_vm.ProjectMap);
+        WorkspaceGrid!.GetControl<Decorator>("ProjectMapHost").Child = control;
+        ProjectMapViewer = control;
+        return control;
+    }
+
+    private bool IsDrawerOverlayActive()
+    {
+        if (WorkspaceGrid is null) return false;
+        var windowWidth = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        return WindowBoundsHelper.ShouldOverlayCommentsDrawer(windowWidth, CodeAndCommentsGrid.Bounds.Width);
+    }
+
+    private bool IsCommandAllowedInCurrentView(string commandId)
+    {
+        if (!_vm.IsProjectMapActive) return true;
+        return commandId is not (
+            AppCommandIds.ViewSource or
+            AppCommandIds.ViewDiff or
+            AppCommandIds.ViewBlame or
+            AppCommandIds.ToggleDiffLayout or
+            AppCommandIds.ToggleWhitespace or
+            AppCommandIds.NextHunk or
+            AppCommandIds.PrevHunk or
+            AppCommandIds.JumpDiffToSource or
+            AppCommandIds.FindInFile or
+            AppCommandIds.GoToDefinition or
+            AppCommandIds.AddReviewComment or
+            AppCommandIds.CloseTab or
+            AppCommandIds.CloseOtherTabs or
+            AppCommandIds.CloseTabsToLeft or
+            AppCommandIds.CloseTabsToRight or
+            AppCommandIds.CloseAllTabs or
+            AppCommandIds.PinTab);
+    }
+
+    private void OnMainWindowTunnelKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || QuickOpenOverlay.IsVisible)
+        {
+            return;
+        }
+
+        if (e.Source is TextBox)
+        {
+            return;
+        }
+
+        if (_vm.HandleEscapeHierarchy())
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void OnMapBreadcrumbClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ProjectMapBreadcrumbItem item })
+        {
+            _vm.ProjectMap.NavigateToScope(item.ScopePath);
         }
     }
 }

@@ -31,8 +31,25 @@ public sealed record NavigationLocation(
     ReviewTarget Target,
     string FilePath,
     CodeViewMode ViewMode,
-    int LineNumber = 1,
-    DiffSide Side = DiffSide.Right);
+    int? LineNumber = null,
+    DiffSide Side = DiffSide.Right,
+    FileChangeItem? File = null,
+    Guid RepositorySession = default,
+    BlameNavigation? Blame = null,
+    ProjectMapNavigation? Map = null)
+{
+    public bool IsProjectMap => Map is not null;
+
+    public NavigationSnapshot Snapshot => new(RepositorySession, Target.TargetKey, Side,
+        Blame?.Revision, Blame?.Path ?? (Side == DiffSide.Left ? File?.OldPath ?? FilePath : FilePath));
+
+    public static NavigationLocation ForFile(Guid session, ReviewTarget target, FileChangeItem file,
+        CodeViewMode mode, int? line = null, DiffSide side = DiffSide.Right, BlameNavigation? blame = null) =>
+        new(target, file.Path, mode, line, side, file, session, blame);
+
+    public static NavigationLocation ForProjectMap(Guid session, ReviewTarget target, ProjectMapNavigation map) =>
+        new(target, string.Empty, CodeViewMode.Source, null, DiffSide.Right, null, session, null, map);
+}
 
 /// <summary>
 /// 维护最多 100 步的 IDE 级代码导航历史（支持前进与后退）。
@@ -51,7 +68,7 @@ public sealed class NavigationHistory
     {
         if (Current is { } current && IsSameLocation(current, location))
         {
-            if (location.Target is StashTarget) _entries[_index] = location;
+            _entries[_index] = location;
             return;
         }
 
@@ -112,5 +129,26 @@ public sealed class NavigationHistory
         string.Equals(a.FilePath, b.FilePath, StringComparison.Ordinal) &&
         a.ViewMode == b.ViewMode &&
         a.LineNumber == b.LineNumber &&
-        a.Side == b.Side;
+        a.Snapshot == b.Snapshot &&
+        a.Map == b.Map;
 }
+
+// 会话随仓库标签生存，工作区的索引和磁盘版本由目标及侧别共同确定。
+public readonly record struct NavigationSnapshot(
+    Guid RepositorySession, string TargetKey, DiffSide Side, string? Revision = null, string? OriginalPath = null);
+
+public sealed record BlameNavigation(string? Revision, string Path, IReadOnlyList<BlameTrailEntry> Trail);
+
+public sealed record ReadingViewportAnchor(
+    int FirstLine, double VerticalOffset, double HorizontalOffset = 0,
+    int CaretLine = 1, int CaretColumn = 1, DiffSide Side = DiffSide.Right,
+    int? SelectedLine = null, DiffSide SelectedSide = DiffSide.Right, int? SelectedColumn = null);
+
+public sealed record NavigationQuery(Guid RepositorySession, ReviewTarget Target, DiffSide Side,
+    NavigationLocation? Origin = null);
+
+public sealed record ProjectMapNavigation(
+    string ScopePath = "",
+    string? SelectedNodeId = null,
+    string? SelectedEdgeId = null,
+    bool FocusChangedOnly = false);

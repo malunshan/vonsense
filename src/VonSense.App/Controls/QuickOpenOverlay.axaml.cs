@@ -14,7 +14,7 @@ public sealed record QuickOpenEntry(
     string Subtitle,
     string RightMeta,
     string FilePath,
-    int LineNumber);
+    int? LineNumber);
 
 public partial class QuickOpenOverlay : UserControl
 {
@@ -28,18 +28,22 @@ public partial class QuickOpenOverlay : UserControl
     public QuickOpenOverlay()
     {
         InitializeComponent();
+        KeepShortcut.Text = OperatingSystem.IsMacOS() ? "⌘+Enter" : "Ctrl+Enter";
     }
 
-    public event EventHandler<QuickOpenEntry>? EntryActivated;
+    private NavigationQuery? _query;
+    public event EventHandler<(NavigationQuery Query, QuickOpenEntry[] Entries, bool Keep)>? EntriesActivated;
     public event EventHandler? Closed;
 
     public void OpenQuickSearch(
+        NavigationQuery query,
         IReadOnlyList<string> repoFiles,
         Func<string, CancellationToken, Task<IReadOnlyList<SymbolLocation>>> symbolSearchAsync,
         Func<string, CancellationToken, Task<IReadOnlyList<TextSearchMatch>>> textSearchAsync,
         string initialQuery = "")
     {
         _candidatePickerMode = false;
+        _query = query;
         _files = repoFiles;
         _symbolSearchAsync = symbolSearchAsync;
         _textSearchAsync = textSearchAsync;
@@ -71,9 +75,10 @@ public partial class QuickOpenOverlay : UserControl
         _ = UpdateResultsAsync(initialQuery, immediate: true);
     }
 
-    public void OpenSymbolCandidates(string symbolName, IReadOnlyList<SymbolLocation> candidates)
+    public void OpenSymbolCandidates(NavigationQuery query, string symbolName, IReadOnlyList<SymbolLocation> candidates)
     {
         Clear();
+        _query = query;
         _candidatePickerMode = true;
         QueryBox.IsVisible = false;
         HintLabel.Text = AppLocalization.Format("QuickOpen_HintCandidates", candidates.Count, symbolName);
@@ -111,6 +116,7 @@ public partial class QuickOpenOverlay : UserControl
         _search.Cancel();
         IsVisible = false;
         _candidatePickerMode = false;
+        _query = null;
         _files = [];
         _symbolSearchAsync = null;
         _textSearchAsync = null;
@@ -243,7 +249,7 @@ public partial class QuickOpenOverlay : UserControl
                 Subtitle: f,
                 RightMeta: string.Empty,
                 FilePath: f,
-                LineNumber: 1))
+                LineNumber: null))
             .ToList();
 
         ResultList.ItemsSource = matchedFiles;
@@ -282,7 +288,7 @@ public partial class QuickOpenOverlay : UserControl
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            ActivateSelected();
+            ActivateSelected(e.KeyModifiers);
         }
     }
 
@@ -296,7 +302,7 @@ public partial class QuickOpenOverlay : UserControl
         else if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            ActivateSelected();
+            ActivateSelected(e.KeyModifiers);
         }
     }
 
@@ -336,17 +342,17 @@ public partial class QuickOpenOverlay : UserControl
         return false;
     }
 
-    private void OnResultDoubleTapped(object? sender, TappedEventArgs e) => ActivateSelected();
+    private void OnResultDoubleTapped(object? sender, TappedEventArgs e) => ActivateSelected(e.KeyModifiers);
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Dismiss();
     private void OnBackdropPointerPressed(object? sender, PointerPressedEventArgs e) => Dismiss();
     private void OnPanelPointerPressed(object? sender, PointerPressedEventArgs e) => e.Handled = true;
 
-    private void ActivateSelected()
+    private void ActivateSelected(KeyModifiers modifiers)
     {
-        if (ResultList.SelectedItem is QuickOpenEntry entry)
-        {
-            Dismiss();
-            EntryActivated?.Invoke(this, entry);
-        }
+        if (_query is not { } query || ResultList.SelectedItems is not { Count: > 0 } selected) return;
+        var entries = selected.OfType<QuickOpenEntry>().ToArray();
+        var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        Dismiss();
+        EntriesActivated?.Invoke(this, (query, entries, modifiers.HasFlag(primary)));
     }
 }

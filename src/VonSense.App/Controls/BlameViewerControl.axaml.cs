@@ -473,4 +473,9 @@ public partial class BlameViewerControl : UserControl
     {
         Clear();
     }
+
+    public ReadingViewportAnchor? CaptureViewport() => AvaloniaEditViewportHelper.Capture(Editor);
+
+    public Task RestoreViewportAsync(ReadingViewportAnchor anchor, CancellationToken ct) =>
+        AvaloniaEditViewportHelper.RestoreAsync(Editor, anchor, ct);
 }

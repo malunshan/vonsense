@@ -79,6 +79,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
 
     [ObservableProperty] private bool _preindexSymbols;
     [ObservableProperty] private bool _windowsHardwareAcceleration;
+    [ObservableProperty] private bool _usePreviewTabs;
     public bool IsWindows => OperatingSystem.IsWindows();
     [ObservableProperty] private bool _lspEnabled;
     [ObservableProperty] private bool _onlyCustomized;
@@ -132,6 +133,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         var lsp = currentSettings.EffectiveLsp;
         _preindexSymbols = currentSettings.PreindexSymbols;
         _windowsHardwareAcceleration = currentSettings.WindowsHardwareAcceleration;
+        _usePreviewTabs = currentSettings.UsePreviewTabs;
         _lspEnabled = lsp.Enabled;
         Servers =
         [
@@ -322,6 +324,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     partial void OnCodeFontSizeChanged(double value) => RefreshChanges();
     partial void OnPreindexSymbolsChanged(bool value) => RefreshChanges();
     partial void OnWindowsHardwareAccelerationChanged(bool value) => RefreshChanges();
+    partial void OnUsePreviewTabsChanged(bool value) => RefreshChanges();
     partial void OnLspEnabledChanged(bool value) => RefreshChanges();
 
     private void RefreshChanges()
@@ -331,7 +334,8 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         var saved = _lastSavedSettings;
         HasGeneralChanges = draft.Theme != saved.Theme || draft.DefaultDiffLayout != saved.DefaultDiffLayout
             || draft.CustomGitPath != saved.CustomGitPath
-            || draft.WindowsHardwareAcceleration != saved.WindowsHardwareAcceleration;
+            || draft.WindowsHardwareAcceleration != saved.WindowsHardwareAcceleration
+            || draft.UsePreviewTabs != saved.UsePreviewTabs;
         HasEditorChanges = draft.CodeFontFamily != saved.CodeFontFamily || draft.CodeFontSize != saved.CodeFontSize
             || draft.EffectiveDiffColors != saved.EffectiveDiffColors;
         HasLspChanges = draft.EffectiveLsp != saved.EffectiveLsp || draft.PreindexSymbols != saved.PreindexSymbols;
@@ -415,7 +419,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
             SettingsHelper.NormalizeExecutablePath(CustomGitPath),
             new DiffColorPaletteConfig(SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft, Dark.Colors, Light.Colors),
             new LspSettings(LspEnabled, Servers[0].Config, Servers[1].Config, Servers[2].Config, Servers[3].Config),
-            _lastSavedSettings.Language, PreindexSymbols, WindowsHardwareAcceleration);
+            _lastSavedSettings.Language, PreindexSymbols, WindowsHardwareAcceleration, UsePreviewTabs);
     }
 
     private async Task PersistLanguageAsync(AppSettings updated)

@@ -17,6 +17,8 @@ public sealed class KeybindingRouter : IDisposable
     private Dictionary<string, string> _gestureToCommand = new(StringComparer.OrdinalIgnoreCase);
 
     public bool IsSuspended { get; set; }
+    public Func<string, bool>? CommandFilter { get; set; }
+    public event Action? CycleEnded;
 
     public KeybindingRouter(Window window, IKeybindingService keybindingService)
     {
@@ -26,6 +28,8 @@ public sealed class KeybindingRouter : IDisposable
         RebuildLookup();
         _keybindingService.BindingsChanged += OnBindingsChanged;
         _window.AddHandler(InputElement.KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        _window.AddHandler(InputElement.KeyUpEvent, OnPreviewKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        _window.Deactivated += OnDeactivated;
     }
 
     public void Register(string commandId, Action handler)
@@ -83,6 +87,8 @@ public sealed class KeybindingRouter : IDisposable
             Key.D8 or Key.NumPad8 => "8",
             Key.D9 or Key.NumPad9 => "9",
             Key.Return => "Enter",
+            Key.PageUp => "PageUp",
+            Key.PageDown => "PageDown",
             _ => key.ToString()
         };
 
@@ -103,7 +109,7 @@ public sealed class KeybindingRouter : IDisposable
         {
             if (!string.IsNullOrWhiteSpace(def.CurrentGesture))
             {
-                map[def.CurrentGesture] = def.CommandId;
+                map.TryAdd(def.CurrentGesture, def.CommandId);
             }
         }
 
@@ -129,6 +135,11 @@ public sealed class KeybindingRouter : IDisposable
         }
 
         if (IsFocusedTextInput(e.Source) && ShouldYieldToTextInput(e.Key, e.KeyModifiers, canonical))
+        {
+            return;
+        }
+
+        if (CommandFilter is not null && !CommandFilter(commandId))
         {
             return;
         }
@@ -163,5 +174,15 @@ public sealed class KeybindingRouter : IDisposable
     {
         _keybindingService.BindingsChanged -= OnBindingsChanged;
         _window.RemoveHandler(InputElement.KeyDownEvent, OnPreviewKeyDown);
+        _window.RemoveHandler(InputElement.KeyUpEvent, OnPreviewKeyUp);
+        _window.Deactivated -= OnDeactivated;
     }
+
+    private void OnPreviewKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.LeftCtrl or Key.RightCtrl or Key.LWin or Key.RWin or Key.LeftAlt or Key.RightAlt ||
+            e.KeyModifiers == KeyModifiers.None) CycleEnded?.Invoke();
+    }
+
+    private void OnDeactivated(object? sender, EventArgs e) => CycleEnded?.Invoke();
 }

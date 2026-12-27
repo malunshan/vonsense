@@ -26,7 +26,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ISymbolService _symbols;
     private readonly RepoFileWatcher _watcher = new();
     private NavigationHistory _navHistory = new();
-    private bool _suppressNavPush;
     private CommitRangeTarget? _activeCommitRangeTarget;
     private List<BlameTrailEntry> _blameTrail = [];
     private string? _overrideBlameRevision;
@@ -176,12 +175,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IGitService git,
         IAppStorage storage,
         IKeybindingService keybindings,
-        ISymbolService symbols)
+        ISymbolService symbols,
+        IProjectMapService? projectMap = null)
     {
         _git = git;
         _storage = storage;
         _keybindings = keybindings;
         _symbols = symbols;
+        InitializeProjectMap(projectMap);
 
         CompareFiles.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CompareFilesHeader));
         OpenTabs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasOpenTabs));
@@ -254,8 +255,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Action? OpenFindInSourceAction { get; set; }
     public Action<AppSettings>? ApplyAppSettings { get; set; }
     public Func<string, ReviewCommentRange, ReviewSeverity, string, Task<Views.ReviewCommentDraft?>>? OpenCommentDialogAsync { get; set; }
-    public Action<IReadOnlyList<string>, Func<string, CancellationToken, Task<IReadOnlyList<SymbolLocation>>>, Func<string, CancellationToken, Task<IReadOnlyList<TextSearchMatch>>>, string>? ShowQuickOpenAction { get; set; }
-    public Action<string, IReadOnlyList<SymbolLocation>>? ShowSymbolCandidatesAction { get; set; }
+    public Action<NavigationQuery, IReadOnlyList<string>, Func<string, CancellationToken, Task<IReadOnlyList<SymbolLocation>>>, Func<string, CancellationToken, Task<IReadOnlyList<TextSearchMatch>>>, string>? ShowQuickOpenAction { get; set; }
+    public Action<NavigationQuery, string, IReadOnlyList<SymbolLocation>>? ShowSymbolCandidatesAction { get; set; }
     public Func<(int Line, int Column, string SymbolName)?>? GetSourceCaretSymbolAction { get; set; }
     public Func<(int Line, DiffSide Side, int Column, string SymbolName)?>? GetDiffFocusedSymbolAction { get; set; }
     public Func<(int StartLine, int EndLine)>? GetSourceSelectedRangeAction { get; set; }
@@ -389,10 +390,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             CommitFiles.Clear();
             CompareFiles.Clear();
             StashFiles.Clear();
-            ResetBlameTrailState();
 
             OpenTabs.Clear();
-            ActiveTab = null;
+            SetActiveCodeTab(null);
+            RestoreProjectMapRepoState(repoTab);
             ClearViewers?.Invoke(null);
             if (hadPreviousRepo) TrimHighlightingCaches?.Invoke();
             _navHistory = repoTab.NavHistory;
@@ -417,14 +418,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _symbols.InvalidateWorkingTree(RepoPath);
             UpdatePreindex();
 
-            if (view == _viewVersion && StagedFiles.Count > 0)
+            if (view == _viewVersion && !IsProjectMapActive && StagedFiles.Count > 0)
             {
-                await OpenFileAsync(new WorkingTreeTarget(StagedOnly: true), StagedFiles[0].Model, CodeViewMode.Diff);
+                await OpenChangeAsync(new WorkingTreeTarget(StagedOnly: true), StagedFiles[0].Model);
                 if (version != _repoVersion) return;
             }
-            else if (view == _viewVersion && UnstagedFiles.Count > 0)
+            else if (view == _viewVersion && !IsProjectMapActive && UnstagedFiles.Count > 0)
             {
-                await OpenFileAsync(new WorkingTreeTarget(StagedOnly: false), UnstagedFiles[0].Model, CodeViewMode.Diff);
+                await OpenChangeAsync(new WorkingTreeTarget(StagedOnly: false), UnstagedFiles[0].Model);
                 if (version != _repoVersion) return;
             }
 
@@ -522,7 +523,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             if (ActiveTab is not null)
             {
-                await LoadActiveTabContentAsync(focusLine: GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber);
+                await LoadActiveTabContentAsync();
                 if (version != _repoVersion || view != _viewVersion) return;
             }
             else
@@ -531,6 +532,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 if (version != _repoVersion || view != _viewVersion) return;
             }
 
+            InvalidateAndRefreshProjectMapAfterGitAction(RepoPath);
             SetLocalizedStatus(() => AppLocalization.GetString("Status_RepoRefreshed"));
         }
         catch (Exception ex)
@@ -662,6 +664,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             try
             {
+                MarkProjectMapDirtyForWatcher();
                 await RefreshWorkingTreeAsync();
             }
             catch
@@ -772,9 +775,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (CommitFiles.Count > 0)
+            if (IsProjectMapActive)
             {
-                await OpenFileAsync(target, CommitFiles[0].Model, CodeViewMode.Diff);
+                _ = LoadProjectMapAsync(forceRebuild: false);
+            }
+            else if (CommitFiles.Count > 0)
+            {
+                await OpenChangeAsync(target, CommitFiles[0].Model);
             }
         }
         catch (Exception ex)
@@ -823,9 +830,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (CommitFiles.Count > 0)
+            if (IsProjectMapActive)
             {
-                await OpenFileAsync(target, CommitFiles[0].Model, CodeViewMode.Diff);
+                _ = LoadProjectMapAsync(forceRebuild: false);
+            }
+            else if (CommitFiles.Count > 0)
+            {
+                await OpenChangeAsync(target, CommitFiles[0].Model);
             }
         }
         catch (Exception ex)
@@ -840,136 +851,61 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task OpenFileAsync(
+    public Task OpenFileAsync(
         ReviewTarget target,
         FileChangeItem file,
         CodeViewMode viewMode,
-        int lineNumber = 1,
+        int? lineNumber = null,
         DiffSide side = DiffSide.Right,
-        bool asPreview = false)
+        bool asPreview = false,
+        bool preserveView = false)
     {
-        ++_viewVersion;
-        ResetBlameTrailState();
-
-        var currentStash = target is StashTarget stash
-            ? Stashes.FirstOrDefault(s => s.Target.TargetKey == stash.TargetKey)?.Target
-            : null;
-        target = currentStash ?? target;
-
-        var existing = OpenTabs.FirstOrDefault(t =>
-            string.Equals(t.Target.TargetKey, target.TargetKey, StringComparison.Ordinal) &&
-            string.Equals(t.File.Path, file.Path, StringComparison.Ordinal));
-
-        if (existing is not null)
-        {
-            if (currentStash is not null) existing.Target = currentStash;
-            target = existing.Target;
-            existing.File = file;
-            existing.ViewMode = viewMode;
-            existing.LineNumber = lineNumber;
-            existing.Side = side;
-            if (!asPreview)
-            {
-                existing.IsPreview = false;
-            }
-
-            ActiveTab = existing;
-            CurrentViewMode = viewMode;
-            PushNavigationIfAllowed(new NavigationLocation(target, file.Path, viewMode, lineNumber, side));
-            await LoadActiveTabContentAsync(lineNumber);
-            return;
-        }
-
-        CodeTabViewModel tab;
-        if (asPreview)
-        {
-            var previewTab = OpenTabs.FirstOrDefault(t => t.IsPreview);
-            if (previewTab is not null)
-            {
-                previewTab.Target = target;
-                previewTab.File = file;
-                previewTab.ViewMode = viewMode;
-                previewTab.LineNumber = lineNumber;
-                previewTab.Side = side;
-                tab = previewTab;
-            }
-            else
-            {
-                tab = new CodeTabViewModel(target, file, viewMode, lineNumber, side, isPreview: true);
-                OpenTabs.Add(tab);
-            }
-        }
-        else
-        {
-            tab = new CodeTabViewModel(target, file, viewMode, lineNumber, side, isPreview: false);
-            OpenTabs.Add(tab);
-        }
-
-        ActiveTab = tab;
-        CurrentViewMode = viewMode;
-        PushNavigationIfAllowed(new NavigationLocation(target, file.Path, viewMode, lineNumber, side));
-        await LoadActiveTabContentAsync(lineNumber);
+        if (ActiveRepoTab is not { } repo) return Task.CompletedTask;
+        var location = NavigationLocation.ForFile(repo.Session, target, file, viewMode, lineNumber, side);
+        return OpenLocationsAsync([location], asPreview, preserveView);
     }
 
     public void PinTab(CodeTabViewModel tab) => tab.IsPreview = false;
 
-    [RelayCommand]
-    private async Task SelectTabAsync(CodeTabViewModel? tab)
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task SelectTabAsync(CodeTabViewModel? tab)
     {
-        ++_viewVersion;
-        if (tab is null)
+        if (tab is null) return Task.CompletedTask;
+        if (tab == ActiveTab)
         {
-            return;
+            if (IsProjectMapActive) ReturnFromProjectMapToCode();
+            return Task.CompletedTask;
         }
-
-        ActiveTab = tab;
-        CurrentViewMode = tab.ViewMode;
-        await LoadActiveTabContentAsync(tab.LineNumber);
+        return ActivateTabAsync(tab);
     }
 
     [RelayCommand]
     private Task CloseTabAsync(CodeTabViewModel? tab) =>
-        CloseTabsBatchAsync(tab, TabBatchCloseKind.Single);
+        IsProjectMapActive ? Task.CompletedTask : CloseTabsBatchAsync(tab, TabBatchCloseKind.Single);
 
     [RelayCommand]
-    private async Task SwitchViewModeAsync(CodeViewMode mode)
+    private Task SwitchViewModeAsync(CodeViewMode mode)
     {
-        ++_viewVersion;
-        if (ActiveTab is null)
+        if (IsProjectMapActive) return Task.CompletedTask;
+        if (ActiveTab is not { } tab)
         {
             CurrentViewMode = mode;
-            return;
+            return Task.CompletedTask;
         }
 
-        var anchorLine = GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber;
-        if (anchorLine <= 0)
-        {
-            anchorLine = 1;
-        }
-
-        if (mode != CodeViewMode.Blame)
-        {
-            ResetBlameTrailState();
-        }
-
-        ActiveTab.ViewMode = mode;
-        ActiveTab.LineNumber = anchorLine;
-        CurrentViewMode = mode;
-
-        PushNavigationIfAllowed(new NavigationLocation(ActiveTab.Target, ActiveTab.File.Path, mode, anchorLine, ActiveTab.Side));
-        await LoadActiveTabContentAsync(anchorLine);
+        var side = mode == CodeViewMode.Source && tab.File.Status == FileChangeStatus.Deleted
+            ? DiffSide.Left : DiffSide.Right;
+        if (tab.ViewMode == mode && tab.Side == side) return Task.CompletedTask;
+        var line = GetCurrentEditorLine?.Invoke() ?? tab.LineNumber;
+        CaptureReadingPosition();
+        tab.ViewMode = mode;
+        tab.Side = side;
+        tab.LineNumber = Math.Max(1, line);
+        return ActivateTabAsync(tab, recordHistory: true);
     }
 
     [RelayCommand]
-    private void SetViewSource()
-    {
-        if (ActiveTab is not null)
-        {
-            ActiveTab.Side = DiffSide.Right;
-        }
-
-        _ = SwitchViewModeAsync(CodeViewMode.Source);
-    }
+    private void SetViewSource() => _ = SwitchViewModeAsync(CodeViewMode.Source);
 
     [RelayCommand]
     private async Task ToggleThemeAsync()
@@ -998,6 +934,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleDiffLayout()
     {
+        if (IsProjectMapActive) return;
         DiffLayout = DiffLayout == DiffLayoutMode.Split ? DiffLayoutMode.Unified : DiffLayoutMode.Split;
         UpdateDiffLayoutOnly?.Invoke(DiffLayout);
     }
@@ -1005,17 +942,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ToggleWhitespaceAsync()
     {
+        if (IsProjectMapActive) return;
         IgnoreWhitespace = !IgnoreWhitespace;
         if (ActiveTab is not null && CurrentViewMode == CodeViewMode.Diff)
         {
-            await LoadActiveTabContentAsync(GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber);
+            await LoadActiveTabContentAsync();
         }
     }
 
     [RelayCommand]
     private void JumpToNextHunk()
     {
-        if (CurrentViewMode == CodeViewMode.Diff)
+        if (!IsProjectMapActive && CurrentViewMode == CodeViewMode.Diff)
         {
             JumpToNextHunkAction?.Invoke();
         }
@@ -1024,7 +962,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void JumpToPrevHunk()
     {
-        if (CurrentViewMode == CodeViewMode.Diff)
+        if (!IsProjectMapActive && CurrentViewMode == CodeViewMode.Diff)
         {
             JumpToPrevHunkAction?.Invoke();
         }
@@ -1033,7 +971,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void JumpDiffToSource()
     {
-        if (CurrentViewMode == CodeViewMode.Diff)
+        if (!IsProjectMapActive && CurrentViewMode == CodeViewMode.Diff)
         {
             RequestJumpToSourceFromDiffAction?.Invoke();
         }
@@ -1046,16 +984,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // 先将当前 Diff 锚点压入历史，方便 Alt+← 退回
-        PushNavigationIfAllowed(new NavigationLocation(ActiveTab.Target, ActiveTab.File.Path, CodeViewMode.Diff, lineNumber, side));
-
-        ActiveTab.Side = side;
-        ActiveTab.LineNumber = lineNumber;
-        ActiveTab.ViewMode = CodeViewMode.Source;
-        CurrentViewMode = CodeViewMode.Source;
-
-        PushNavigationIfAllowed(new NavigationLocation(ActiveTab.Target, ActiveTab.File.Path, CodeViewMode.Source, lineNumber, side));
-        await LoadActiveTabContentAsync(lineNumber);
+        PushNavigation(Location(ActiveTab, lineNumber) with { Side = side });
+        await OpenFileAsync(ActiveTab.Target, ActiveTab.File, CodeViewMode.Source, lineNumber, side, ActiveTab.IsPreview);
     }
 
     public async Task OpenCommitFromBlameAsync(BlameLine blameLine)
@@ -1065,18 +995,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // 保留当前 Blame 行作为回退点
-        PushNavigationIfAllowed(new NavigationLocation(
-            ActiveTab.Target,
-            ActiveTab.File.Path,
-            CodeViewMode.Blame,
-            blameLine.LineNumber,
-            DiffSide.Right));
-
-        var commitTarget = new SingleCommitTarget(blameLine.CommitSha, blameLine.Summary);
-        var filePath = string.IsNullOrWhiteSpace(blameLine.OriginalFilePath) ? ActiveTab.File.Path : blameLine.OriginalFilePath;
-        var item = new FileChangeItem(filePath, null, FileChangeStatus.Modified, IsStaged: false);
-        await OpenFileAsync(commitTarget, item, CodeViewMode.Diff, blameLine.OriginalLineNumber, DiffSide.Right, asPreview: true);
+        var target = new SingleCommitTarget(blameLine.CommitSha, blameLine.Summary);
+        var path = string.IsNullOrWhiteSpace(blameLine.OriginalFilePath) ? ActiveTab.File.Path : blameLine.OriginalFilePath;
+        var owner = ActiveRepoTab!;
+        var view = _viewVersion;
+        IReadOnlyList<FileChangeItem> files;
+        try
+        {
+            files = await _git.GetCommitFilesAsync(RepoPath, target.Sha);
+        }
+        catch (Exception ex)
+        {
+            if (owner == ActiveRepoTab && view == _viewVersion)
+                SetLocalizedStatus(() => AppLocalization.Format("Status_LoadCommitFilesFailed", ex.Message));
+            return;
+        }
+        if (owner != ActiveRepoTab || view != _viewVersion || ActiveTab is null) return;
+        var file = files.FirstOrDefault(f => f.Path == path || f.OldPath == path)
+            ?? new FileChangeItem(path, null, FileChangeStatus.Unchanged, false);
+        PushNavigation(Location(ActiveTab, blameLine.LineNumber));
+        await OpenFileAsync(target, file, CodeViewMode.Diff, blameLine.OriginalLineNumber, asPreview: true);
     }
 
     [RelayCommand]
@@ -1106,7 +1044,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void FindInCurrentView()
     {
-        if (CurrentViewMode == CodeViewMode.Source)
+        if (!IsProjectMapActive && CurrentViewMode == CodeViewMode.Source)
         {
             OpenFindInSourceAction?.Invoke();
         }
@@ -1114,18 +1052,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task NavigateToHistoryLocationAsync(NavigationLocation loc)
     {
-        _suppressNavPush = true;
-        try
+        UpdateNavFlags();
+        if (loc.IsProjectMap)
         {
-            var file = new FileChangeItem(loc.FilePath, null, FileChangeStatus.Modified,
-                loc.Target is WorkingTreeTarget wt && wt.StagedOnly);
-            await OpenFileAsync(loc.Target, file, loc.ViewMode, loc.LineNumber, loc.Side, asPreview: false);
+            await OpenProjectMapAsync(
+                recordHistory: false,
+                scopeOverride: loc.Map!.ScopePath,
+                selectedNodeOverride: loc.Map.SelectedNodeId,
+                selectedEdgeOverride: loc.Map.SelectedEdgeId,
+                focusChangedOverride: loc.Map.FocusChangedOnly);
+            return;
         }
-        finally
-        {
-            _suppressNavPush = false;
-            UpdateNavFlags();
-        }
+
+        await OpenLocationsAsync([loc], preview: false, preserveView: false, replay: true);
     }
 
     public Task LoadActiveTabContentAsync(int? focusLine = null) =>
@@ -1144,8 +1083,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasActiveTab));
         var tab = ActiveTab;
         var view = _viewVersion;
-        bool IsCurrent() => !ct.IsCancellationRequested && tab == ActiveTab;
-        var line = focusLine ?? tab.LineNumber;
+        CaptureReadingPosition();
+        if (tab.ViewMode == CodeViewMode.Blame)
+            tab.Blame = new BlameNavigation(_overrideBlameRevision ?? ResolveDefaultBlameRevision(tab.Target),
+                _overrideBlameFilePath ?? tab.File.Path, _blameTrail.ToArray());
+        var location = Location(tab, focusLine);
+        var repoVersion = _repoVersion;
+        bool IsCurrent() => !ct.IsCancellationRequested && repoVersion == _repoVersion &&
+            ActiveTab == tab && ActiveRepoTab?.Session == location.RepositorySession &&
+            tab.ViewMode == location.ViewMode && tab.File == location.File && Location(tab).Snapshot == location.Snapshot;
+        var anchor = TabNavigationHelper.SelectAnchor(focusLine, tab.GetViewport(location));
+        var line = focusLine ?? anchor?.FirstLine ?? tab.LineNumber;
         // Diff 加载期间就切换导出身份，避免仍使用上一个储藏的批注。
         if (tab.ViewMode == CodeViewMode.Diff && _commentsTarget != tab.Target &&
             Mode != SidebarMode.BranchCompare)
@@ -1201,18 +1149,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
                 case CodeViewMode.Blame:
                 {
-                    var revision = _overrideBlameRevision ?? ResolveDefaultBlameRevision(tab.Target);
-                    var blamePath = _overrideBlameFilePath ?? tab.File.Path;
+                    var revision = location.Blame!.Revision;
+                    var blamePath = location.Blame.Path;
                     var blame = await _git.GetBlameAsync(RepoPath, revision, blamePath, ct);
                     if (!IsCurrent()) return;
                     ClearViewers?.Invoke(CodeViewMode.Blame);
                     RenderBlame?.Invoke(blame, line);
+                    if (!IsCurrent()) return;
                     _blameReady = blame.Lines.Count > 0;
                     OnPropertyChanged(nameof(CanCommentOnVersion));
                     UpdateBlameTrailUI?.Invoke(_blameTrail, revision, blamePath);
                     break;
                 }
             }
+            if (!IsCurrent()) return;
+            if (anchor is not null && RestoreViewportAsync is { } restore)
+                await restore(location.ViewMode, anchor, ct);
+            if (IsCurrent()) _rendered = (tab, location);
         }
         catch (Exception ex)
         {
@@ -1324,6 +1277,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             await _git.CommitAsync(repoPath, message, amend);
             _symbols.InvalidateWorkingTree(repoPath);
+            InvalidateAndRefreshProjectMapAfterGitAction(repoPath);
             // 切仓会把输入框保存到原标签。成功后只清理本次提交使用的那份草稿。
             if (ActiveRepoTab != owner || repoPath != RepoPath)
             {
@@ -1410,6 +1364,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 statusMessageFactory = () => AppLocalization.Format("Status_OperationFailed", error);
             }
             _symbols.InvalidateWorkingTree(repoPath);
+            InvalidateAndRefreshProjectMapAfterGitAction(repoPath);
             if (owner != ActiveRepoTab || repoPath != RepoPath) return;
             version = _repoVersion;
             UpdatePreindex();
@@ -1435,13 +1390,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void PushNavigationIfAllowed(NavigationLocation loc)
+    private void PushNavigation(NavigationLocation loc)
     {
-        if (_suppressNavPush)
-        {
-            return;
-        }
-
         _navHistory.Push(loc);
         UpdateNavFlags();
     }
@@ -1469,12 +1419,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnActiveTabChanged(CodeTabViewModel? oldValue, CodeTabViewModel? newValue)
     {
-        ++_viewVersion;
-        CancelViewOperations();
         if (oldValue is not null)
         {
             oldValue.IsActive = false;
-            ResetBlameTrailState();
         }
 
         if (newValue is not null)
@@ -1483,6 +1430,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(HasActiveTab));
+        OnPropertyChanged(nameof(ShowCodeHeader));
+        OnPropertyChanged(nameof(ShowCodeViewers));
+        OnPropertyChanged(nameof(ShowEmptyCodeHint));
+        NotifyActiveTabChangedForProjectDrawer();
     }
 
     partial void OnModeChanged(SidebarMode value)
@@ -1517,6 +1468,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         _ = ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+        OnSidebarModeChangedForProjectMap();
     }
 
     private async Task LoadBranchCommentsAsync()
@@ -1545,23 +1497,39 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var target = GetCurrentReviewTarget();
-        if (target is null) return;
-        var rev = ResolveDefaultBlameRevision(target);
+        if (CurrentQuery() is not { } query) return;
         var repo = RepoPath;
-        var files = await _git.ListRepositoryFilesAsync(repo, rev, ct);
-        if (ct.IsCancellationRequested) return;
-        ShowQuickOpenAction(
-            files,
-            (q, token) => _symbols.SearchSymbolsAsync(repo, target, q, ct: token),
-            (q, token) => _git.SearchTextAsync(repo, q, rev, ct: token),
-            initialQuery);
+        var lookup = await _git.GetLookupTargetAsync(repo, query.Target, query.Side, ct);
+        var indexOnly = lookup is WorkingTreeTarget { StagedOnly: true };
+        var rev = indexOnly ? null : ResolveDefaultBlameRevision(lookup);
+        var files = await _git.ListRepositoryFilesAsync(repo, rev, ct, indexOnly);
+        string? extraRevision = null;
+        if (lookup is StashTarget stash)
+        {
+            var extra = await _git.ListRepositoryFilesAsync(repo, $"{stash.Revision}^3", ct);
+            if (extra.Count != 0)
+            {
+                extraRevision = $"{stash.Revision}^3";
+                files = files.Union(extra, StringComparer.Ordinal).ToArray();
+            }
+        }
+        if (ct.IsCancellationRequested || query.RepositorySession != ActiveRepoTab?.Session) return;
+        ShowQuickOpenAction(query, files,
+            (q, token) => _symbols.SearchSymbolsAsync(repo, lookup, q, ct: token),
+            SearchAsync, initialQuery);
+
+        async Task<IReadOnlyList<TextSearchMatch>> SearchAsync(string q, CancellationToken token)
+        {
+            var matches = await _git.SearchTextAsync(repo, q, rev, ct: token, indexOnly: indexOnly);
+            if (extraRevision is null || matches.Count >= 100) return matches;
+            return [.. matches, .. await _git.SearchTextAsync(repo, q, extraRevision, 100 - matches.Count, token)];
+        }
     }
 
     [RelayCommand]
     private async Task GoToDefinitionAsync()
     {
-        if (!HasRepo || ActiveTab is null)
+        if (IsProjectMapActive || !HasRepo || ActiveTab is null)
         {
             return;
         }
@@ -1572,7 +1540,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         else if (CurrentViewMode == CodeViewMode.Diff && GetDiffFocusedSymbolAction?.Invoke() is { } diffSym)
         {
-            await NavigateToDefinitionAsync(diffSym.Line, diffSym.Column, diffSym.SymbolName, ActiveTab.Target);
+            await NavigateToDefinitionAsync(diffSym.Line, diffSym.Column, diffSym.SymbolName, ActiveTab.Target, diffSym.Side);
         }
         else
         {
@@ -1580,11 +1548,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    public Task NavigateToDefinitionAsync(int lineNumber, int column, string symbolName, ReviewTarget target) =>
-        _definitionLookup.RunAsync(ct => NavigateToDefinitionCoreAsync(lineNumber, column, symbolName, target, ct));
+    public Task NavigateToDefinitionAsync(int lineNumber, int column, string symbolName, ReviewTarget target, DiffSide? side = null) =>
+        _definitionLookup.RunAsync(ct => NavigateToDefinitionCoreAsync(lineNumber, column, symbolName, target, side, ct));
 
     private async Task NavigateToDefinitionCoreAsync(int lineNumber, int column, string symbolName,
-        ReviewTarget target, CancellationToken ct)
+        ReviewTarget target, DiffSide? side, CancellationToken ct)
     {
         if (!HasRepo || ActiveTab is null || string.IsNullOrWhiteSpace(symbolName))
         {
@@ -1594,10 +1562,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var repo = ActiveRepoTab;
         Func<string> resolving = () => AppLocalization.Format("Status_ResolvingSymbol", symbolName);
         SetLocalizedStatus(resolving);
+        if (CurrentQuery(side, lineNumber) is not { } query || ActiveTab.Target.TargetKey != target.TargetKey) return;
+        var path = query.Side == DiffSide.Left ? ActiveTab.File.OldPath ?? ActiveTab.File.Path : ActiveTab.File.Path;
+        var lookup = await _git.GetLookupTargetAsync(RepoPath, query.Target, query.Side, ct);
+        if (ct.IsCancellationRequested) return;
         var matches = await _symbols.FindDefinitionsAsync(
             RepoPath,
-            target,
-            ActiveTab.File.Path,
+            lookup,
+            path,
             lineNumber,
             column,
             symbolName,
@@ -1614,12 +1586,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (matches.Count == 1)
         {
             var match = matches[0];
-            await JumpToSymbolLocationAsync(match);
+            await OpenSearchResultsAsync(query, [(match.FilePath, match.LineNumber)]);
             // 跳转本身会取消原查询，预览标签也可能被复用。保留加载错误和后续操作的状态。
             if (!ReferenceEquals(_statusFactory, resolving)) return;
             if (ActiveRepoTab != repo ||
-                ActiveTab is not { ViewMode: CodeViewMode.Source, Side: DiffSide.Right } tab ||
-                tab.Target.TargetKey != target.TargetKey || tab.File.Path != match.FilePath ||
+                ActiveTab is not { ViewMode: CodeViewMode.Source } tab || tab.Side != query.Side ||
+                tab.Target.TargetKey != query.Target.TargetKey ||
+                (tab.Side == DiffSide.Left ? tab.File.OldPath ?? tab.File.Path : tab.File.Path) != match.FilePath ||
                 tab.LineNumber != match.LineNumber)
             {
                 SetLocalizedStatus(() => AppLocalization.GetString("Status_Ready"));
@@ -1631,53 +1604,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var count = matches.Count;
         SetLocalizedStatus(() => AppLocalization.Format("Status_FoundMultipleSymbols", count, symbolName));
-        ShowSymbolCandidatesAction?.Invoke(symbolName, matches);
-    }
-
-    public async Task JumpToSymbolLocationAsync(SymbolLocation loc)
-    {
-        if (ActiveTab is null)
-        {
-            return;
-        }
-
-        var currentLine = GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber;
-        PushNavigationIfAllowed(new NavigationLocation(ActiveTab.Target, ActiveTab.File.Path, ActiveTab.ViewMode, currentLine, ActiveTab.Side));
-
-        var fileItem = new FileChangeItem(loc.FilePath, null, FileChangeStatus.Modified,
-            ActiveTab.Target is WorkingTreeTarget wt && wt.StagedOnly);
-        await OpenFileAsync(ActiveTab.Target, fileItem, CodeViewMode.Source, loc.LineNumber, DiffSide.Right, asPreview: true);
-    }
-
-    public async Task OpenQuickOpenSelectionAsync(string filePath, int lineNumber)
-    {
-        if (!HasRepo)
-        {
-            return;
-        }
-
-        if (ActiveTab is not null)
-        {
-            var currentLine = GetCurrentEditorLine?.Invoke() ?? ActiveTab.LineNumber;
-            PushNavigationIfAllowed(new NavigationLocation(
-                ActiveTab.Target,
-                ActiveTab.File.Path,
-                ActiveTab.ViewMode,
-                currentLine,
-                ActiveTab.Side));
-        }
-
-        var target = ActiveTab?.Target ?? GetCurrentReviewTarget();
-        if (target is null) return;
-        var item = new FileChangeItem(filePath, null, FileChangeStatus.Modified,
-            target is WorkingTreeTarget wt && wt.StagedOnly);
-        await OpenFileAsync(target, item, CodeViewMode.Source, lineNumber, DiffSide.Right, asPreview: true);
+        ShowSymbolCandidatesAction?.Invoke(query, symbolName, matches);
     }
 
     [RelayCommand]
     private async Task AddReviewCommentOnCurrentViewAsync()
     {
-        if (!HasRepo || ActiveTab is null)
+        if (IsProjectMapActive || !HasRepo || ActiveTab is null)
         {
             return;
         }
@@ -1824,7 +1757,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         };
         var changedItem = candidates.FirstOrDefault(f => f.Path == comment.FilePath)?.Model
             ?? OpenTabs.FirstOrDefault(t => t.Target.TargetKey == target.TargetKey && t.File.Path == comment.FilePath)?.File
-            ?? new FileChangeItem(comment.FilePath, null, FileChangeStatus.Modified, target is WorkingTreeTarget { StagedOnly: true });
+            ?? new FileChangeItem(comment.FilePath, null, FileChangeStatus.Unchanged, target is WorkingTreeTarget { StagedOnly: true });
         if (target is WorkingTreeTarget) target = new WorkingTreeTarget(changedItem.IsStaged);
 
         await OpenFileAsync(target, changedItem, CodeViewMode.Diff, comment.StartLine, comment.Side);
@@ -2000,6 +1933,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         UpdateWorkingTreeProgress();
+        await SyncProjectMapReviewStateAsync();
     }
 
     private async Task OnCommitFileReviewedToggledAsync(FileChangeItemViewModel item, bool isReviewed)
@@ -2017,6 +1951,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         await _storage.SetFileReviewedAsync(RepoPath, GetReviewTargetKey(target), item.Path, isReviewed);
         UpdateCommitProgress();
+        await SyncProjectMapReviewStateAsync();
     }
 
     private void UpdateWorkingTreeProgress()
@@ -2065,6 +2000,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _contentLoad.Cancel();
         _quickOpenLoad.Cancel();
         _definitionLookup.Cancel();
+        _navigationLookup.Cancel();
     }
 
     public void Dispose()
@@ -2072,6 +2008,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         InvalidateSidebarLists();
         _preindex.Cancel();
         CancelViewOperations();
+        _mapBuildOp.Cancel();
+        _mapWatcherDebounce.Cancel();
+        if (_ownsProjectMapService)
+        {
+            _projectMap.Dispose();
+        }
         AppLocalization.LanguageChanged -= OnLanguageChanged;
         _watcher.Dispose();
     }
@@ -2081,7 +2023,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task SelectRepoTabAsync(RepoTabViewModel? tab)
     {
-        if (tab is null || ReferenceEquals(tab, ActiveRepoTab))
+        if (tab is null || !RepoTabs.Contains(tab) || ReferenceEquals(tab, ActiveRepoTab))
         {
             return;
         }
@@ -2102,6 +2044,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ActiveRepoTab.IsActive = false;
         }
 
+        _rendered = null;
         ++_repoVersion;
         ActiveRepoTab = tab;
         IsBusy = _busyOwners.Contains(tab);
@@ -2118,6 +2061,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        CaptureReadingPosition();
         ActiveRepoTab.CurrentBranch = CurrentBranch;
         ActiveRepoTab.BranchAheadBehind = BranchAheadBehind;
         ActiveRepoTab.Mode = Mode;
@@ -2128,13 +2072,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ActiveRepoTab.CompareBaseRef = _branchesLoaded ? CompareBaseBranch?.Name : _pendingCompareBaseRef;
         ActiveRepoTab.CompareTargetRef = _branchesLoaded ? CompareTargetBranch?.Name : _pendingCompareTargetRef;
         ActiveRepoTab.CompareThreeDot = CompareThreeDot;
-        ActiveRepoTab.BlameTrail.Clear();
-        ActiveRepoTab.BlameTrail.AddRange(_blameTrail);
-        ActiveRepoTab.OverrideBlameRevision = _overrideBlameRevision;
-        ActiveRepoTab.OverrideBlameFilePath = _overrideBlameFilePath;
         ActiveRepoTab.CommitMessage = CommitMessage;
         ActiveRepoTab.IsAmend = IsAmend;
         ActiveRepoTab.NewStashMessage = NewStashMessage;
+        SaveProjectMapRepoState();
     }
 
     private async Task RestoreRepoTabAsync(RepoTabViewModel tab)
@@ -2158,7 +2099,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 OpenTabs.Add(codeTab);
             }
 
-            ActiveTab = tab.ActiveTab;
+            RefreshTabSubtitles();
+            SetActiveCodeTab(tab.ActiveTab);
+            // 活动仓库的标签由主窗口持有，避免关闭或替换后仍被旧的切仓快照引用。
+            tab.OpenTabs.Clear();
+            tab.ActiveTab = null;
             CurrentViewMode = tab.CurrentViewMode;
             CurrentBranch = tab.CurrentBranch;
             BranchAheadBehind = tab.BranchAheadBehind;
@@ -2167,9 +2112,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             CommitMessage = tab.CommitMessage;
             IsAmend = tab.IsAmend;
             NewStashMessage = tab.NewStashMessage;
-            _blameTrail = [.. tab.BlameTrail];
-            _overrideBlameRevision = tab.OverrideBlameRevision;
-            _overrideBlameFilePath = tab.OverrideBlameFilePath;
             _activeCommitRangeTarget = null;
             _commitRangeCount = 0;
             SelectedCommit = null;
@@ -2197,14 +2139,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ClearViewers?.Invoke(null);
             TrimHighlightingCaches?.Invoke();
             SetModeSilently(tab.Mode);
-            var view = _viewVersion;
+            RestoreProjectMapRepoState(tab);
 
             _watcher.Watch(tab.RepoPath);
             UpdatePreindex();
             // 侧栏模式变化只应使旧批注失效。内容独立恢复，显式打开其他文件仍由 _contentLoad 取消。
             var content = ActiveTab is { } active
-                ? LoadActiveTabContentAsync(active.LineNumber)
+                ? LoadActivatedTabAsync(active)
                 : Task.CompletedTask;
+            var view = _viewVersion;
             await Task.WhenAll(RefreshWorkingTreeAsync(), content);
             if (!IsCurrent() || view != _viewVersion) return;
 
@@ -2333,6 +2276,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             await _git.SwitchBranchAsync(repoPath, branch.Name);
             _symbols.InvalidateWorkingTree(repoPath);
+            InvalidateAndRefreshProjectMapAfterGitAction(repoPath);
             if (owner != ActiveRepoTab || repoPath != RepoPath) return;
             version = _repoVersion;
             UpdatePreindex();
@@ -2429,6 +2373,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (Mode != SidebarMode.BranchCompare || !_branchesLoaded || !HasRepo) return;
         ClearTargetComments();
         _ = ReloadTargetCommentsAsync(GetCurrentReviewTarget());
+        OnSidebarModeChangedForProjectMap();
     }
 
     private void InvalidateComparison()
@@ -2475,9 +2420,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             UpdateCompareProgress();
-            if (CompareFiles.Count > 0)
+            if (IsProjectMapActive)
             {
-                await OpenFileAsync(target, CompareFiles[0].Model, CodeViewMode.Diff);
+                _ = LoadProjectMapAsync(forceRebuild: false);
+            }
+            else if (CompareFiles.Count > 0)
+            {
+                await OpenChangeAsync(target, CompareFiles[0].Model);
                 if (version != _comparisonVersion || repoVersion != _repoVersion ||
                     Mode != SidebarMode.BranchCompare || ActiveTab?.Target != target) return;
                 SetLocalizedStatus(() => AppLocalization.Format("Status_ComparedBranches", target.DisplayTitle, files.Count));
@@ -2549,6 +2498,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 targets.TryGetValue(commentStash.TargetKey, out var commentTarget))
                 _commentsTarget = commentTarget;
             _navHistory.RefreshStashTargets(targets);
+            RefreshTabSubtitles();
         }
         catch (Exception ex)
         {
@@ -2601,9 +2551,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             await ReloadTargetCommentsAsync(target);
             if (!IsCurrent()) return;
 
-            if (StashFiles.Count > 0)
+            if (IsProjectMapActive)
             {
-                await OpenFileAsync(target, StashFiles[0].Model, CodeViewMode.Diff);
+                _ = LoadProjectMapAsync(forceRebuild: false);
+            }
+            else if (StashFiles.Count > 0)
+            {
+                await OpenChangeAsync(target, StashFiles[0].Model);
             }
         }
         catch (Exception ex)
@@ -2631,6 +2585,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             await _git.CreateStashAsync(repoPath, message, StashIncludeUntracked);
             _symbols.InvalidateWorkingTree(repoPath);
+            InvalidateAndRefreshProjectMapAfterGitAction(repoPath);
             if (ActiveRepoTab != owner || repoPath != RepoPath)
             {
                 if (owner.NewStashMessage == message) owner.NewStashMessage = string.Empty;
@@ -2768,12 +2723,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var origin = ActiveTab;
         var currentRev = _overrideBlameRevision ?? ResolveDefaultBlameRevision(ActiveTab.Target) ?? string.Empty;
         var currentFile = _overrideBlameFilePath ?? ActiveTab.File.Path;
         var label = string.IsNullOrWhiteSpace(currentRev)
             ? AppLocalization.GetString("Blame_WorkingTreeShort")
             : (currentRev.Length > 7 ? currentRev[..7] : currentRev);
 
+        CaptureReadingPosition();
         _blameTrail.Add(new BlameTrailEntry(currentRev, currentFile, blameLine.LineNumber, label));
         _overrideBlameRevision = blameLine.PreviousCommitSha;
         _overrideBlameFilePath = string.IsNullOrWhiteSpace(blameLine.PreviousFilePath)
@@ -2784,6 +2741,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ActiveTab.ViewMode = CodeViewMode.Blame;
         CurrentViewMode = CodeViewMode.Blame;
         await LoadActiveTabContentAsync(targetLine);
+        if (ActiveTab != origin || _overrideBlameRevision != blameLine.PreviousCommitSha) return;
         var revShort = _overrideBlameRevision.Length > 7 ? _overrideBlameRevision[..7] : _overrideBlameRevision;
         SetLocalizedStatus(() => AppLocalization.Format("Status_ReblamedToParent", revShort));
     }
@@ -2795,6 +2753,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        CaptureReadingPosition();
         var last = _blameTrail[^1];
         _blameTrail.RemoveAt(_blameTrail.Count - 1);
         _overrideBlameRevision = string.IsNullOrEmpty(last.Revision) ? null : last.Revision;
@@ -2814,7 +2773,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        CaptureReadingPosition();
         ResetBlameTrailState();
+        ActiveTab.LineNumber = 1;
         await LoadActiveTabContentAsync();
     }
 
@@ -2898,7 +2859,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         foreach (var item in StashFiles) item.RefreshLocalization();
         foreach (var item in TargetComments) item.RefreshLocalization();
         foreach (var tab in OpenTabs) tab.RefreshLocalization();
+        RefreshTabSubtitles();
         ActiveTab?.RefreshLocalization();
+        ProjectMap.RefreshLocalization();
+        ProjectDrawer.RefreshLocalization();
     }
 
     // ==================== 标签页批量关闭（代码标签页 & 仓库标签页） ====================
@@ -2908,6 +2872,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public async Task CloseTabsBatchAsync(CodeTabViewModel? tab, TabBatchCloseKind kind)
     {
+        if (IsProjectMapActive) return;
         var anchor = tab ?? ActiveTab;
         var plan = TabCloseHelper.BuildClosePlan(OpenTabs, ActiveTab, anchor, kind);
         if (plan.TabsToClose.Count == 0)
@@ -2915,23 +2880,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (plan.ActiveTabChanged) CaptureReadingPosition();
         foreach (var closing in plan.TabsToClose)
         {
+            ActiveRepoTab?.RecentTabs.Remove(closing);
             OpenTabs.Remove(closing);
         }
-
+        RefreshTabSubtitles();
         if (plan.ActiveTabChanged)
         {
-            ActiveTab = plan.NextActiveTab;
-            if (ActiveTab is not null)
-            {
-                CurrentViewMode = ActiveTab.ViewMode;
-                await LoadActiveTabContentAsync(ActiveTab.LineNumber);
-            }
+            if (plan.NextActiveTab is { } next) await ActivateTabAsync(next);
             else
             {
+                SetActiveCodeTab(null);
+                ClearQuickOpen?.Invoke();
                 ClearViewers?.Invoke(null);
-                OnPropertyChanged(nameof(HasActiveTab));
             }
         }
 
@@ -2966,14 +2929,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (plan.ActiveTabChanged) CaptureReadingPosition();
         var closedRepoPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var closing in plan.TabsToClose)
         {
             RepoTabs.Remove(closing);
             closing.OpenTabs.Clear();
+            closing.RecentTabs.Clear();
             closing.ActiveTab = null;
             closing.NavHistory.Clear();
-            closing.BlameTrail.Clear();
+            closing.ProjectMapState.Reset();
             closedRepoPaths.Add(closing.RepoPath);
         }
 
@@ -2982,6 +2947,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if (!RepoTabs.Any(r => string.Equals(r.RepoPath, repoPath, StringComparison.OrdinalIgnoreCase)))
             {
                 _symbols.ReleaseRepository(repoPath);
+                _projectMap.ReleaseRepository(repoPath);
             }
         }
 
@@ -3023,6 +2989,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ResetToNoRepoState()
     {
+        ResetProjectMapStateOnNoRepo();
         SetActiveRepoTabInternal(null);
         IsBusy = false;
         HasRepo = false;
@@ -3031,7 +2998,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CurrentBranch = string.Empty;
         BranchAheadBehind = string.Empty;
         OpenTabs.Clear();
-        ActiveTab = null;
+        SetActiveCodeTab(null);
         SelectedCommit = null;
         SelectedStash = null;
         ComparisonResult = null;
@@ -3052,7 +3019,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _activeCommitRangeTarget = null;
         _commitRangeCount = 0;
         RefreshCommitFilesHeader();
-        ResetBlameTrailState();
         ClearViewers?.Invoke(null);
         ReleaseHighlightingCaches?.Invoke();
         _watcher.Watch(string.Empty);

@@ -215,7 +215,9 @@ public sealed class SqliteStorage : IAppStorage
         var acceleration = bool.TryParse(map.GetValueOrDefault("windows_hardware_acceleration"), out var hardware)
             ? hardware
             : defaults.WindowsHardwareAcceleration;
-        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings, language, preindex, acceleration);
+        var previewTabs = map.TryGetValue("use_preview_tabs", out var rawPreview) && bool.TryParse(rawPreview, out var preview)
+            ? preview : defaults.UsePreviewTabs;
+        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings, language, preindex, acceleration, previewTabs);
     }
 
     public async Task SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
@@ -237,7 +239,8 @@ public sealed class SqliteStorage : IAppStorage
             ("preindex_symbols", settings.PreindexSymbols.ToString()),
             ("windows_hardware_acceleration", settings.WindowsHardwareAcceleration.ToString()),
             ("lsp_settings", lspJson),
-            ("language", settings.Language.ToString())
+            ("language", settings.Language.ToString()),
+            ("use_preview_tabs", settings.UsePreviewTabs.ToString())
         };
 
         foreach (var (key, value) in pairs)

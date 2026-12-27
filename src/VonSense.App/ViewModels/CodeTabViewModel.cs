@@ -68,4 +68,21 @@ public sealed partial class CodeTabViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(TabFontStyle));
     }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSubtitle))]
+    private string _subtitle = string.Empty;
+
+    public bool HasSubtitle => Subtitle.Length != 0;
+    public BlameNavigation? Blame { get; set; }
+
+    // 每个模式和版本侧只保留最后一份轻量视口。追溯时另校验实际修订与路径。
+    private readonly Dictionary<(CodeViewMode, DiffSide), (NavigationSnapshot Snapshot, ReadingViewportAnchor Anchor)> _anchors = [];
+
+    public void SaveViewport(NavigationLocation location, ReadingViewportAnchor anchor) =>
+        _anchors[(location.ViewMode, location.Side)] = (location.Snapshot, anchor);
+
+    public ReadingViewportAnchor? GetViewport(NavigationLocation location) =>
+        _anchors.TryGetValue((location.ViewMode, location.Side), out var entry) && entry.Snapshot == location.Snapshot
+            ? entry.Anchor : null;
 }

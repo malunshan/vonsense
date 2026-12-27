@@ -123,6 +123,11 @@
                   <TextBlock Classes="hint" Text="{loc:Tr Settings_GitHint}" />
                 </StackPanel>
               </Border>
+              <Border Classes="group">
+                <CheckBox IsChecked="{Binding UsePreviewTabs}" MinWidth="0">
+                  <TextBlock TextWrapping="Wrap" Text="{loc:Tr Settings_UsePreviewTabs}" />
+                </CheckBox>
+              </Border>
             </StackPanel>
           </ScrollViewer>
 

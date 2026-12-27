@@ -24,6 +24,15 @@ public static class AppCommandIds
     public const string CloseTabsToLeft = "tab.closeLeft";
     public const string CloseTabsToRight = "tab.closeRight";
     public const string CloseAllTabs = "tab.closeAll";
+    public const string RecentTab = "tab.recent";
+    public const string ReverseRecentTab = "tab.recentReverse";
+    public const string PreviousTab = "tab.previous";
+    public const string NextTab = "tab.next";
+    public const string PinTab = "tab.pin";
+    public const string NextUnreviewed = "review.nextUnreviewed";
+    public const string ToggleProjectMap = "map.toggle";
+    public const string LocateInProjectTree = "map.locateFile";
+    public const string ToggleRelationsDrawer = "map.toggleRelations";
 }
 
 public sealed record KeybindingDefinition(

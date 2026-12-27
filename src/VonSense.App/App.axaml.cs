@@ -8,6 +8,7 @@ using VonSense.Core.Localization;
 using VonSense.Core.Models;
 using VonSense.Git;
 using VonSense.Intelligence;
+using VonSense.Intelligence.Dependencies;
 using VonSense.Storage;
 
 namespace VonSense.App;
@@ -45,13 +46,18 @@ public partial class App : Application
             var keybindings = new KeybindingStore(paths);
             var git = new GitService();
             var symbols = new HybridSymbolService(git);
+            var projectMap = new DependencyExtractionPipeline(git);
             var syntax = new SyntaxHighlightService();
 
-            var mainVm = new MainWindowViewModel(git, storage, keybindings, symbols);
+            var mainVm = new MainWindowViewModel(git, storage, keybindings, symbols, projectMap);
             mainVm.ApplySettings(initialSettings);
             var mainWindow = new MainWindow(mainVm, keybindings, storage, syntax, initialBounds);
             desktop.MainWindow = mainWindow;
-            desktop.ShutdownRequested += (_, _) => symbols.Dispose();
+            desktop.ShutdownRequested += (_, _) =>
+            {
+                projectMap.Dispose();
+                symbols.Dispose();
+            };
 
             mainWindow.Opened += async (_, _) =>
             {

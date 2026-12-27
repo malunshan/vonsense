@@ -645,7 +645,7 @@
                            Background="Transparent"
                            BorderThickness="0"
                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                           SelectionChanged="OnWorkingFileSelectionChanged">
+                           SelectionChanged="OnWorkingFileSelectionChanged" Tapped="OnSelectedChangeTapped">
                     <ListBox.ItemsPanel>
                       <ItemsPanelTemplate>
                         <VirtualizingStackPanel />
@@ -715,7 +715,7 @@
                            Background="Transparent"
                            BorderThickness="0"
                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                           SelectionChanged="OnWorkingFileSelectionChanged">
+                           SelectionChanged="OnWorkingFileSelectionChanged" Tapped="OnSelectedChangeTapped">
                     <ListBox.ItemsPanel>
                       <ItemsPanelTemplate>
                         <VirtualizingStackPanel />
@@ -908,7 +908,7 @@
                          ItemsSource="{Binding CommitFiles}"
                          Background="Transparent"
                          BorderThickness="0"
-                         SelectionChanged="OnCommitFileSelectionChanged">
+                         SelectionChanged="OnCommitFileSelectionChanged" Tapped="OnSelectedChangeTapped">
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:FileChangeItemViewModel">
                       <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
@@ -1005,7 +1005,7 @@
                        ItemsSource="{Binding CompareFiles}"
                        Background="Transparent"
                        BorderThickness="0"
-                       SelectionChanged="OnCompareFileSelectionChanged">
+                       SelectionChanged="OnCompareFileSelectionChanged" Tapped="OnSelectedChangeTapped">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:FileChangeItemViewModel">
                     <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
@@ -1138,7 +1138,7 @@
                          ItemsSource="{Binding StashFiles}"
                          Background="Transparent"
                          BorderThickness="0"
-                         SelectionChanged="OnStashFileSelectionChanged">
+                         SelectionChanged="OnStashFileSelectionChanged" Tapped="OnSelectedChangeTapped">
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:FileChangeItemViewModel">
                       <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5">
@@ -1220,13 +1220,25 @@
                           Command="{Binding GoForwardCommand}">
                     <PathIcon Width="12" Height="12" Data="{StaticResource IconArrowRight}" />
                   </Button>
+                  <Button x:Name="ProjectMapTabBtn"
+                          Classes="subtle compact"
+                          Classes.active="{Binding IsProjectMapActive}"
+                          MinHeight="24"
+                          Padding="7,2"
+                          Margin="4,0,0,0"
+                          Command="{Binding ToggleProjectMapCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <PathIcon Width="12" Height="12" Data="{StaticResource IconProjectMap}" />
+                      <TextBlock FontSize="12" FontWeight="Medium" VerticalAlignment="Center" Text="{loc:Tr Map_TabTitle}" />
+                    </StackPanel>
+                  </Button>
                 </StackPanel>
 
                 <ScrollViewer Grid.Column="1"
                               HorizontalScrollBarVisibility="Auto"
                               VerticalScrollBarVisibility="Disabled"
                               PointerWheelChanged="OnHorizontalTabStripWheel">
-                  <ItemsControl ItemsSource="{Binding OpenTabs}">
+                  <ItemsControl x:Name="CodeTabs" ItemsSource="{Binding OpenTabs}">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
                         <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" />
@@ -1252,7 +1264,7 @@
                               <MenuItem Header="{loc:Tr Tab_CtxCloseAll}" Tag="All" Click="OnCodeTabContextMenuItemClick" />
                             </ContextMenu>
                           </Border.ContextMenu>
-                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
+                          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="2">
                             <Button Grid.Column="0"
                                     Classes="subtle compact"
                                     MinHeight="22"
@@ -1261,13 +1273,20 @@
                                     HorizontalContentAlignment="Left"
                                     ToolTip.Tip="{Binding FullPath}"
                                     Click="OnTabSelectClick">
-                              <TextBlock FontSize="12"
-                                         VerticalAlignment="Center"
-                                         TextTrimming="PrefixCharacterEllipsis"
-                                         FontStyle="{Binding TabFontStyle}"
-                                         Text="{Binding Title}" />
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                                <TextBlock FontSize="12" VerticalAlignment="Center" TextTrimming="PrefixCharacterEllipsis"
+                                           FontStyle="{Binding TabFontStyle}" Text="{Binding Title}" />
+                                <TextBlock Grid.Column="1" IsVisible="{Binding HasSubtitle}" MaxWidth="90" FontSize="10.5"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"
+                                           TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding Subtitle}" Text="{Binding Subtitle}" />
+                              </Grid>
                             </Button>
-                            <Button Grid.Column="1"
+                            <Button Grid.Column="1" Classes="icon-sm" IsVisible="{Binding IsPreview}"
+                                    Width="20" Height="20" MinWidth="20" MinHeight="20"
+                                    ToolTip.Tip="{loc:Tr Keybinding_CmdPinTab}" Click="OnPinTabClick">
+                              <PathIcon Width="12" Height="12" Data="M7,3 L17,3 L17,5 L16,5 L16,11 L19,14 L19,16 L13,16 L13,21 L12,23 L11,21 L11,16 L5,16 L5,14 L8,11 L8,5 L7,5 Z" />
+                            </Button>
+                            <Button Grid.Column="2"
                                     Classes="icon-sm"
                                     Width="20"
                                     Height="20"
@@ -1313,14 +1332,14 @@
 
             <!-- 文件路径 + 三视图切换 [源码 | 对比 | Blame] + Diff 工具栏 -->
             <Border Grid.Row="1"
-                    IsVisible="{Binding HasActiveTab}"
+                    IsVisible="{Binding ShowCodeHeader}"
                     MinHeight="34"
                     Background="{DynamicResource BgHeader}"
                     BorderBrush="{DynamicResource BorderSubtle}"
                     BorderThickness="0,0,0,1"
                     Padding="10,4">
               <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
-                <Grid x:Name="FileIdentity" Grid.Column="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+                <Grid x:Name="FileIdentity" Grid.Column="0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="5" VerticalAlignment="Center">
                   <TextBlock Grid.Column="0"
                              FontSize="12.5"
                              FontWeight="Medium"
@@ -1342,6 +1361,26 @@
                                ToolTip.Tip="{Binding ActiveTab.TargetDisplayTitle}"
                                Text="{Binding ActiveTab.TargetDisplayTitle}" />
                   </Border>
+                  <Button x:Name="LocateTreeBtn"
+                          Grid.Column="2"
+                          Classes="icon-sm"
+                          Width="24"
+                          Height="24"
+                          MinWidth="24"
+                          MinHeight="24"
+                          Command="{Binding LocateCurrentFileInProjectTreeCommand}">
+                    <PathIcon Width="13" Height="13" Data="{StaticResource IconLocateTree}" />
+                  </Button>
+                  <Button x:Name="RelationsDrawerBtn"
+                          Grid.Column="3"
+                          Classes="icon-sm"
+                          Width="24"
+                          Height="24"
+                          MinWidth="24"
+                          MinHeight="24"
+                          Command="{Binding ToggleRelationsDrawerCommand}">
+                    <PathIcon Width="13" Height="13" Data="{StaticResource IconRelations}" />
+                  </Button>
                 </Grid>
 
                 <!-- 中性抬升三态视图切换 -->
@@ -1429,16 +1468,140 @@
               </Grid>
             </Border>
 
-            <!-- 代码视口 + 右侧可折叠批注抽屉（窄屏下自动浮层覆盖） -->
+            <!-- 项目地图工具栏（地图激活时替代代码工具栏） -->
+            <Border x:Name="ProjectMapHeaderBar"
+                    Grid.Row="1"
+                    IsVisible="{Binding IsProjectMapActive}"
+                    MinHeight="34"
+                    Background="{DynamicResource BgHeader}"
+                    BorderBrush="{DynamicResource BorderSubtle}"
+                    BorderThickness="0,0,0,1"
+                    Padding="10,4">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Border Background="{DynamicResource BgBadge}"
+                          BorderBrush="{DynamicResource BorderSubtle}"
+                          BorderThickness="1"
+                          CornerRadius="5"
+                          MaxWidth="180"
+                          Padding="6,2">
+                    <TextBlock FontSize="11"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource FgSecondary}"
+                               Text="{Binding ProjectMap.TargetTitle}" />
+                  </Border>
+                  <Button x:Name="MapDrillUpBtn"
+                          Classes="icon-sm"
+                          Width="24"
+                          Height="24"
+                          IsEnabled="{Binding ProjectMap.CanDrillUp}"
+                          ToolTip.Tip="{loc:Tr Map_TipDrillUp}"
+                          Command="{Binding ProjectMap.DrillUpCommand}">
+                    <PathIcon Width="12" Height="12" Data="{StaticResource IconArrowUp}" />
+                  </Button>
+                </StackPanel>
+
+                <!-- 范围面包屑 -->
+                <ScrollViewer Grid.Column="1"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled"
+                              VerticalAlignment="Center">
+                  <ItemsControl ItemsSource="{Binding ProjectMap.Breadcrumbs}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ProjectMapBreadcrumbItem">
+                        <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                          <Button Classes="subtle compact"
+                                  MinHeight="22"
+                                  Padding="5,1"
+                                  FontSize="11.5"
+                                  Content="{Binding DisplayName}"
+                                  Click="OnMapBreadcrumbClick" />
+                          <TextBlock IsVisible="{Binding !IsCurrent}"
+                                     VerticalAlignment="Center"
+                                     FontSize="11"
+                                     Foreground="{DynamicResource FgMuted}"
+                                     Text="/" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+
+                <!-- 视角切换、筛选与操作 -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock VerticalAlignment="Center"
+                             Margin="0,0,4,0"
+                             FontSize="11"
+                             Foreground="{DynamicResource FgMuted}"
+                             IsVisible="{Binding ProjectMap.SummaryBadgeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             Text="{Binding ProjectMap.SummaryBadgeText}" />
+                  <Border Background="{DynamicResource BgSegTrack}"
+                          BorderBrush="{DynamicResource BorderSubtle}"
+                          BorderThickness="1"
+                          CornerRadius="7"
+                          Padding="2">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <Button x:Name="MapFocusChangedBtn"
+                              Classes="seg"
+                              Classes.active="{Binding ProjectMap.FocusChangedOnly}"
+                              Padding="6,2"
+                              FontSize="11"
+                              Content="{loc:Tr Map_FocusChangedBtn}"
+                              Command="{Binding ProjectMap.SetFocusChangedModeCommand}" />
+                      <Button x:Name="MapOverviewBtn"
+                              Classes="seg"
+                              Classes.active="{Binding !ProjectMap.FocusChangedOnly}"
+                              Padding="6,2"
+                              FontSize="11"
+                              Content="{loc:Tr Map_OverviewBtn}"
+                              Command="{Binding ProjectMap.SetOverviewModeCommand}" />
+                    </StackPanel>
+                  </Border>
+                  <Button x:Name="MapDiffOnlyBtn"
+                          Classes="pill compact"
+                          Classes.active="{Binding ProjectMap.DiffEdgesOnly}"
+                          FontSize="11"
+                          Content="{loc:Tr Map_DiffOnlyBtn}"
+                          Command="{Binding ProjectMap.ToggleDiffEdgesOnlyCommand}" />
+                  <Button x:Name="MapCandidateLayerBtn"
+                          Classes="pill compact"
+                          Classes.active="{Binding ProjectMap.ShowCandidateLayer}"
+                          FontSize="11"
+                          Content="{loc:Tr Map_CandidateLayerBtn}"
+                          Command="{Binding ProjectMap.ToggleCandidateLayerCommand}" />
+                  <Button x:Name="MapFitViewBtn"
+                          Classes="pill compact"
+                          FontSize="11"
+                          Content="{loc:Tr Map_FitViewBtn}"
+                          Command="{Binding ProjectMap.FitToViewCommand}" />
+                  <Button x:Name="MapReturnToCodeBtn"
+                          Classes="subtle compact"
+                          FontSize="11"
+                          IsVisible="{Binding HasActiveTab}"
+                          Content="{loc:Tr Map_ReturnToCodeBtn}"
+                          Command="{Binding ProjectMap.ReturnToCodeCommand}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- 代码视口 + 项目地图视口 + 右侧可折叠批注/项目抽屉（互斥，窄屏下自动浮层覆盖） -->
             <Grid x:Name="CodeAndCommentsGrid" Grid.Row="2" ColumnDefinitions="*,Auto">
-              <Grid Grid.Column="0" IsVisible="{Binding HasActiveTab}">
+              <Grid Grid.Column="0" IsVisible="{Binding ShowCodeViewers}">
                 <Decorator x:Name="DiffHost" IsVisible="{Binding IsDiffView}" />
                 <Decorator x:Name="SourceHost" IsVisible="{Binding IsSourceView}" />
                 <Decorator x:Name="BlameHost" IsVisible="{Binding IsBlameView}" />
               </Grid>
 
+              <Decorator x:Name="ProjectMapHost" Grid.Column="0" IsVisible="{Binding IsProjectMapActive}" />
+
               <!-- 无打开文件时的空提示 -->
-              <Grid Grid.Column="0" IsVisible="{Binding !HasActiveTab}" Background="{DynamicResource BgCanvas}">
+              <Grid Grid.Column="0" IsVisible="{Binding ShowEmptyCodeHint}" Background="{DynamicResource BgCanvas}">
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" Spacing="12">
                   <TextBlock IsVisible="{Binding !ShowCleanActions}"
                            TextWrapping="Wrap"
@@ -1449,6 +1612,7 @@
                   <TextBlock IsVisible="{Binding ShowCleanActions}" TextAlignment="Center" TextWrapping="Wrap"
                              FontSize="15" FontWeight="SemiBold" Text="{loc:Tr Main_Clean}" />
                   <WrapPanel HorizontalAlignment="Center" IsVisible="{Binding ShowCleanActions}">
+                    <Button x:Name="CleanProjectMapBtn" Classes="primary" Margin="4" Content="{loc:Tr Map_OpenProjectMapBtn}" Command="{Binding OpenProjectMapCommandCommand}" />
                     <Button Classes="pill" Margin="4" Content="{loc:Tr Main_BrowseHistory}" Command="{Binding SwitchToHistoryLogCommand}" />
                     <Button Classes="pill" Margin="4" Content="{loc:Tr Main_BrowseFiles}" Command="{Binding OpenQuickOpenCommand}" />
                   </WrapPanel>
@@ -1537,6 +1701,17 @@
                     </ListBox.ItemTemplate>
                   </ListBox>
                 </Grid>
+              </Border>
+
+              <!-- 右侧共享项目抽屉（目录 / 关系 / 证据，与批注抽屉互斥，窄屏自动浮层） -->
+              <Border x:Name="ProjectDrawer"
+                      Grid.Column="1"
+                      Width="300"
+                      IsVisible="{Binding IsProjectDrawerVisible}"
+                      Background="{DynamicResource BgElevated}"
+                      BorderBrush="{DynamicResource BorderSubtle}"
+                      BorderThickness="1,0,0,0">
+                <controls:ProjectDrawerControl x:Name="ProjectDrawerControl" />
               </Border>
             </Grid>
           </Grid>

@@ -2,6 +2,7 @@ using System.Windows.Input;
 using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using VonSense.Core.Localization;
+using VonSense.Core.Helpers;
 using VonSense.Core.Models;
 
 namespace VonSense.App.ViewModels;
@@ -206,10 +207,11 @@ public sealed partial class RepoTabViewModel(string repoPath, string displayName
     public string? CompareBaseRef { get; set; }
     public string? CompareTargetRef { get; set; }
     public bool CompareThreeDot { get; set; } = true;
-    public List<BlameTrailEntry> BlameTrail { get; } = [];
-    public string? OverrideBlameRevision { get; set; }
-    public string? OverrideBlameFilePath { get; set; }
     public string CommitMessage { get; set; } = string.Empty;
     public bool IsAmend { get; set; }
     public string NewStashMessage { get; set; } = string.Empty;
+
+    public Guid Session { get; } = Guid.NewGuid();
+    public TabMru<CodeTabViewModel> RecentTabs { get; } = new();
+    public ProjectMapRepoState ProjectMapState { get; } = new();
 }
