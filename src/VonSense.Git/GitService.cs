@@ -512,14 +512,15 @@ public sealed class GitService : IGitService
     public async Task<IReadOnlyList<string>> ListRepositoryFilesAsync(
         string repoPath,
         string? revision = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool indexOnly = false)
     {
         GitCommandResult res;
         if (string.IsNullOrWhiteSpace(revision))
         {
             res = await _runner.RunAsync(
                 repoPath,
-                ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+                indexOnly ? ["ls-files", "--cached", "-z"] : ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
                 ct: ct).ConfigureAwait(false);
         }
         else
@@ -543,7 +544,8 @@ public sealed class GitService : IGitService
         string query,
         string? revision = null,
         int maxResults = 100,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool indexOnly = false)
     {
         if (string.IsNullOrWhiteSpace(query) || maxResults <= 0)
         {
@@ -553,7 +555,7 @@ public sealed class GitService : IGitService
         var args = new List<string> { "grep", "-n", "-I", "-F", "-i", "-z", "--max-count=50" };
         if (string.IsNullOrWhiteSpace(revision))
         {
-            args.Add("--untracked");
+            args.Add(indexOnly ? "--cached" : "--untracked");
             args.Add("-e");
             args.Add(query);
         }
@@ -1085,5 +1087,583 @@ public sealed class GitService : IGitService
         var res = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", revSpec], ct: ct)
             .ConfigureAwait(false);
         return res.IsSuccess && !string.IsNullOrWhiteSpace(res.StdOut);
+    }
+
+    // 查找服务读取目标右侧。左侧查询先转换到同一份索引或历史树，回跳仍保留原审查目标。
+    public async Task<ReviewTarget> GetLookupTargetAsync(
+        string repoPath, ReviewTarget target, DiffSide side, CancellationToken ct = default)
+    {
+        if (side == DiffSide.Right) return target;
+        if (target is WorkingTreeTarget wt)
+            return wt.StagedOnly ? new SingleCommitTarget("HEAD") : new WorkingTreeTarget(true);
+
+        var (left, _) = await TryResolveRevisionPairAsync(repoPath, target, ct).ConfigureAwait(false);
+        return new SingleCommitTarget(left);
+    }
+
+    public async Task<ProjectMapSnapshotKey?> ResolveProjectMapSnapshotKeyAsync(
+        string repoPath,
+        ReviewTarget target,
+        long workingTreeGeneration = 0,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        switch (target)
+        {
+            case WorkingTreeTarget { StagedOnly: true }:
+            {
+                var headRes = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", "HEAD"], ct: ct)
+                    .ConfigureAwait(false);
+                var headSha = headRes.IsSuccess ? headRes.StdOut.Trim() : string.Empty;
+                var hasHead = !string.IsNullOrEmpty(headSha);
+                return new ProjectMapSnapshotKey(
+                    repoPath,
+                    target.TargetKey,
+                    hasHead ? ProjectMapSnapshotSideKind.Commit : ProjectMapSnapshotSideKind.Empty,
+                    hasHead ? headSha : EmptyTreeHash,
+                    ProjectMapSnapshotSideKind.Index,
+                    null,
+                    workingTreeGeneration);
+            }
+
+            case WorkingTreeTarget { StagedOnly: false }:
+                return new ProjectMapSnapshotKey(
+                    repoPath,
+                    target.TargetKey,
+                    ProjectMapSnapshotSideKind.Index,
+                    null,
+                    ProjectMapSnapshotSideKind.WorkingDisk,
+                    null,
+                    workingTreeGeneration);
+
+            case SingleCommitTarget commit:
+            {
+                var resolvedHead = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", commit.Sha], ct: ct)
+                    .ConfigureAwait(false);
+                var headSha = resolvedHead.IsSuccess && !string.IsNullOrWhiteSpace(resolvedHead.StdOut)
+                    ? resolvedHead.StdOut.Trim()
+                    : commit.Sha;
+                var parentRes = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", $"{headSha}^1"], ct: ct)
+                    .ConfigureAwait(false);
+                var parentSha = parentRes.IsSuccess ? parentRes.StdOut.Trim() : string.Empty;
+                var hasParent = !string.IsNullOrEmpty(parentSha);
+                return new ProjectMapSnapshotKey(
+                    repoPath,
+                    target.TargetKey,
+                    hasParent ? ProjectMapSnapshotSideKind.Commit : ProjectMapSnapshotSideKind.Empty,
+                    hasParent ? parentSha : EmptyTreeHash,
+                    ProjectMapSnapshotSideKind.Commit,
+                    headSha);
+            }
+
+            case CommitRangeTarget range:
+            {
+                var baseEmpty = string.IsNullOrWhiteSpace(range.BaseSha) ||
+                                string.Equals(range.BaseSha, EmptyTreeHash, StringComparison.OrdinalIgnoreCase);
+                string baseRev = EmptyTreeHash;
+                if (!baseEmpty)
+                {
+                    var baseRes = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", range.BaseSha], ct: ct)
+                        .ConfigureAwait(false);
+                    baseRev = baseRes.IsSuccess && !string.IsNullOrWhiteSpace(baseRes.StdOut)
+                        ? baseRes.StdOut.Trim()
+                        : range.BaseSha;
+                }
+
+                var headRes = await _runner.RunAsync(repoPath, ["rev-parse", "--verify", "-q", range.HeadSha], ct: ct)
+                    .ConfigureAwait(false);
+                var headRev = headRes.IsSuccess && !string.IsNullOrWhiteSpace(headRes.StdOut)
+                    ? headRes.StdOut.Trim()
+                    : range.HeadSha;
+
+                return new ProjectMapSnapshotKey(
+                    repoPath,
+                    target.TargetKey,
+                    baseEmpty ? ProjectMapSnapshotSideKind.Empty : ProjectMapSnapshotSideKind.Commit,
+                    baseRev,
+                    ProjectMapSnapshotSideKind.Commit,
+                    headRev);
+            }
+
+            default:
+                // BranchCompareTarget / StashTarget 留到 v1.5，显式返回 null 触发不支持提示。
+                return null;
+        }
+    }
+
+    public async Task<ProjectSnapshotFileListResult> ListSnapshotFilesAsync(
+        string repoPath,
+        ProjectMapSnapshotSideKind sideKind,
+        string? revision,
+        int maxEntries = 50_000,
+        long maxBytes = 8 * 1024 * 1024,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (maxEntries <= 0 || maxBytes <= 0)
+        {
+            return new ProjectSnapshotFileListResult(ProjectSnapshotListStatus.Truncated, [], [], 0);
+        }
+
+        if (sideKind == ProjectMapSnapshotSideKind.Empty ||
+            (sideKind == ProjectMapSnapshotSideKind.Commit &&
+             string.Equals(revision, EmptyTreeHash, StringComparison.OrdinalIgnoreCase)))
+        {
+            return new ProjectSnapshotFileListResult(ProjectSnapshotListStatus.EmptyRepository, [], [], 0);
+        }
+
+        try
+        {
+            return sideKind switch
+            {
+                ProjectMapSnapshotSideKind.Commit => await ListCommitTreeFilesAsync(repoPath, revision!, maxEntries, maxBytes, ct).ConfigureAwait(false),
+                ProjectMapSnapshotSideKind.Index => await ListIndexFilesAsync(repoPath, maxEntries, maxBytes, ct).ConfigureAwait(false),
+                ProjectMapSnapshotSideKind.WorkingDisk => await ListWorkingDiskFilesAsync(repoPath, maxEntries, maxBytes, ct).ConfigureAwait(false),
+                _ => new ProjectSnapshotFileListResult(ProjectSnapshotListStatus.EmptyRepository, [], [], 0)
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new ProjectSnapshotFileListResult(ProjectSnapshotListStatus.Failed, [], [], 0, ex.Message);
+        }
+    }
+
+    private async Task<ProjectSnapshotFileListResult> ListCommitTreeFilesAsync(
+        string repoPath,
+        string revision,
+        int maxEntries,
+        long maxBytes,
+        CancellationToken ct)
+    {
+        var entries = new List<ProjectSnapshotFileEntry>();
+        long totalBytes = 0;
+        var truncated = false;
+
+        var res = await _runner.RunStreamingAsync(
+            repoPath,
+            ["ls-tree", "-r", "-z", revision],
+            async (reader, token) =>
+            {
+                await foreach (var record in ReadNullTerminatedRecordsAsync(reader, token).ConfigureAwait(false))
+                {
+                    totalBytes += Encoding.UTF8.GetByteCount(record) + 1;
+                    if (totalBytes > maxBytes || entries.Count >= maxEntries)
+                    {
+                        truncated = true;
+                        return true;
+                    }
+
+                    // 格式: "<mode> <type> <object>\t<path>"
+                    var tab = record.IndexOf('\t');
+                    if (tab <= 0 || tab + 1 >= record.Length)
+                    {
+                        continue;
+                    }
+
+                    var meta = record[..tab];
+                    var path = record[(tab + 1)..];
+                    var parts = meta.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length < 3 || !string.Equals(parts[1], "blob", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    entries.Add(new ProjectSnapshotFileEntry(path, parts[2]));
+                }
+
+                return false;
+            },
+            ct).ConfigureAwait(false);
+
+        if (!truncated && !res.IsSuccess)
+        {
+            if (res.StdErr.Contains("Not a valid object name", StringComparison.OrdinalIgnoreCase))
+            {
+                return new ProjectSnapshotFileListResult(ProjectSnapshotListStatus.EmptyRepository, [], [], totalBytes);
+            }
+
+            return new ProjectSnapshotFileListResult(
+                ProjectSnapshotListStatus.Failed, [], [], totalBytes,
+                string.IsNullOrWhiteSpace(res.StdErr) ? res.StdOut.Trim() : res.StdErr.Trim());
+        }
+
+        var status = truncated
+            ? ProjectSnapshotListStatus.Truncated
+            : entries.Count == 0 ? ProjectSnapshotListStatus.EmptyRepository : ProjectSnapshotListStatus.Success;
+        return new ProjectSnapshotFileListResult(status, entries, [], totalBytes);
+    }
+
+    private async Task<ProjectSnapshotFileListResult> ListIndexFilesAsync(
+        string repoPath,
+        int maxEntries,
+        long maxBytes,
+        CancellationToken ct)
+    {
+        var entries = new List<ProjectSnapshotFileEntry>();
+        var conflicted = new HashSet<string>(StringComparer.Ordinal);
+        var seenNormal = new HashSet<string>(StringComparer.Ordinal);
+        long totalBytes = 0;
+        var truncated = false;
+
+        var res = await _runner.RunStreamingAsync(
+            repoPath,
+            ["ls-files", "--stage", "-z"],
+            async (reader, token) =>
+            {
+                await foreach (var record in ReadNullTerminatedRecordsAsync(reader, token).ConfigureAwait(false))
+                {
+                    totalBytes += Encoding.UTF8.GetByteCount(record) + 1;
+                    if (totalBytes > maxBytes || entries.Count + conflicted.Count >= maxEntries)
+                    {
+                        truncated = true;
+                        return true;
+                    }
+
+                    // 格式: "<mode> <object> <stage>\t<path>"
+                    var tab = record.IndexOf('\t');
+                    if (tab <= 0 || tab + 1 >= record.Length)
+                    {
+                        continue;
+                    }
+
+                    var meta = record[..tab];
+                    var path = record[(tab + 1)..];
+                    var parts = meta.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length < 3 || string.Equals(parts[0], "160000", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var stage = parts[2];
+                    if (!string.Equals(stage, "0", StringComparison.Ordinal))
+                    {
+                        conflicted.Add(path);
+                        continue;
+                    }
+
+                    if (seenNormal.Add(path))
+                    {
+                        entries.Add(new ProjectSnapshotFileEntry(path, parts[1]));
+                    }
+                }
+
+                return false;
+            },
+            ct).ConfigureAwait(false);
+
+        if (!truncated && !res.IsSuccess)
+        {
+            return new ProjectSnapshotFileListResult(
+                ProjectSnapshotListStatus.Failed, [], [], totalBytes,
+                string.IsNullOrWhiteSpace(res.StdErr) ? res.StdOut.Trim() : res.StdErr.Trim());
+        }
+
+        if (conflicted.Count > 0)
+        {
+            entries.RemoveAll(e => conflicted.Contains(e.Path));
+            foreach (var cPath in conflicted.OrderBy(p => p, StringComparer.Ordinal))
+            {
+                entries.Add(new ProjectSnapshotFileEntry(cPath, null, IsConflicted: true));
+            }
+        }
+
+        var status = truncated
+            ? ProjectSnapshotListStatus.Truncated
+            : entries.Count == 0 ? ProjectSnapshotListStatus.EmptyRepository : ProjectSnapshotListStatus.Success;
+        return new ProjectSnapshotFileListResult(status, entries, conflicted.OrderBy(p => p, StringComparer.Ordinal).ToArray(), totalBytes);
+    }
+
+    private async Task<ProjectSnapshotFileListResult> ListWorkingDiskFilesAsync(
+        string repoPath,
+        int maxEntries,
+        long maxBytes,
+        CancellationToken ct)
+    {
+        var deletedPaths = new HashSet<string>(StringComparer.Ordinal);
+        var conflictedPaths = new HashSet<string>(StringComparer.Ordinal);
+        long totalBytes = 0;
+
+        // 1. 收集工作区已删除路径（这些路径不应进入工作区磁盘快照，但旧侧索引仍保留删除证据）
+        var deletedRes = await _runner.RunStreamingAsync(
+            repoPath,
+            ["ls-files", "--deleted", "-z"],
+            async (reader, token) =>
+            {
+                await foreach (var path in ReadNullTerminatedRecordsAsync(reader, token).ConfigureAwait(false))
+                {
+                    if (path.Length > 0) deletedPaths.Add(path);
+                    if (deletedPaths.Count >= maxEntries) return true;
+                }
+
+                return false;
+            },
+            ct).ConfigureAwait(false);
+
+        // 2. 收集索引未合并冲突路径
+        var unmergedRes = await _runner.RunStreamingAsync(
+            repoPath,
+            ["ls-files", "--unmerged", "-z"],
+            async (reader, token) =>
+            {
+                await foreach (var record in ReadNullTerminatedRecordsAsync(reader, token).ConfigureAwait(false))
+                {
+                    var tab = record.IndexOf('\t');
+                    if (tab > 0 && tab + 1 < record.Length)
+                    {
+                        conflictedPaths.Add(record[(tab + 1)..]);
+                    }
+
+                    if (conflictedPaths.Count >= maxEntries) return true;
+                }
+
+                return false;
+            },
+            ct).ConfigureAwait(false);
+
+        // 3. 收集未跟踪未忽略路径以标明 IsUntracked
+        var untrackedPaths = new HashSet<string>(StringComparer.Ordinal);
+        await _runner.RunStreamingAsync(
+            repoPath,
+            ["ls-files", "--others", "--exclude-standard", "-z"],
+            async (reader, token) =>
+            {
+                await foreach (var path in ReadNullTerminatedRecordsAsync(reader, token).ConfigureAwait(false))
+                {
+                    if (path.Length > 0) untrackedPaths.Add(path);
+                    if (untrackedPaths.Count >= maxEntries) return true;
+                }
+
+                return false;
+            },
+            ct).ConfigureAwait(false);
+
+        // 4. 枚举全部索引 + 未忽略未跟踪路径，剔除已删除路径并应用硬预算上限
+        var entries = new List<ProjectSnapshotFileEntry>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var truncated = false;
+
+        var listRes = await _runner.RunStreamingAsync(
+            repoPath,
+            ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            async (reader, token) =>
+            {
+                await foreach (var path in ReadNullTerminatedRecordsAsync(reader, token).ConfigureAwait(false))
+                {
+                    if (path.Length == 0) continue;
+                    totalBytes += Encoding.UTF8.GetByteCount(path) + 1;
+                    if (totalBytes > maxBytes || entries.Count >= maxEntries)
+                    {
+                        truncated = true;
+                        return true;
+                    }
+
+                    if (deletedPaths.Contains(path) || !seen.Add(path))
+                    {
+                        continue;
+                    }
+
+                    var fullPath = ToNativePath(repoPath, path);
+                    if (!File.Exists(fullPath))
+                    {
+                        // 过滤子模块目录、失效符号链接或并发刚删除的路径
+                        continue;
+                    }
+
+                    entries.Add(new ProjectSnapshotFileEntry(
+                        path,
+                        BlobId: null,
+                        IsConflicted: conflictedPaths.Contains(path),
+                        IsDeleted: false,
+                        IsUntracked: untrackedPaths.Contains(path)));
+                }
+
+                return false;
+            },
+            ct).ConfigureAwait(false);
+
+        if (!truncated && (!listRes.IsSuccess || !deletedRes.IsSuccess || !unmergedRes.IsSuccess))
+        {
+            var err = !listRes.IsSuccess ? listRes.StdErr : !deletedRes.IsSuccess ? deletedRes.StdErr : unmergedRes.StdErr;
+            return new ProjectSnapshotFileListResult(ProjectSnapshotListStatus.Failed, [], [], totalBytes, err.Trim());
+        }
+
+        var status = truncated
+            ? ProjectSnapshotListStatus.Truncated
+            : entries.Count == 0 ? ProjectSnapshotListStatus.EmptyRepository : ProjectSnapshotListStatus.Success;
+        return new ProjectSnapshotFileListResult(
+            status,
+            entries,
+            conflictedPaths.OrderBy(p => p, StringComparer.Ordinal).ToArray(),
+            totalBytes);
+    }
+
+    public async Task<IReadOnlyDictionary<string, byte[]>> ReadBlobsBatchAsync(
+        string repoPath,
+        IReadOnlyList<string> objectIds,
+        int maxFileBytes = 512 * 1024,
+        long maxTotalBytes = 64 * 1024 * 1024,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var distinctIds = objectIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (distinctIds.Length == 0)
+        {
+            return new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        }
+
+        var results = new Dictionary<string, byte[]>(distinctIds.Length, StringComparer.Ordinal);
+        long totalRead = 0;
+
+        await _runner.RunBatchStreamAsync(
+            repoPath,
+            ["cat-file", "--batch"],
+            async (stdin, token) =>
+            {
+                var sb = new StringBuilder(distinctIds.Length * 42);
+                foreach (var oid in distinctIds)
+                {
+                    sb.Append(oid).Append('\n');
+                }
+
+                var payload = Encoding.UTF8.GetBytes(sb.ToString());
+                await stdin.WriteAsync(payload, token).ConfigureAwait(false);
+            },
+            async (stdout, token) =>
+            {
+                var discardBuf = new byte[8192];
+                for (var i = 0; i < distinctIds.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var header = await ReadAsciiLineAsync(stdout, token).ConfigureAwait(false);
+                    if (header is null)
+                    {
+                        break;
+                    }
+
+                    // 格式: "<oid> missing" 或 "<oid> <type> <size>"
+                    var parts = header.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length < 2 || string.Equals(parts[1], "missing", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (parts.Length < 3 || !long.TryParse(parts[2], out var size) || size < 0)
+                    {
+                        continue;
+                    }
+
+                    var oid = parts[0];
+                    var isBlob = string.Equals(parts[1], "blob", StringComparison.Ordinal);
+
+                    if (!isBlob || size > maxFileBytes || totalRead + size > maxTotalBytes)
+                    {
+                        if (totalRead + size > maxTotalBytes && isBlob && size <= maxFileBytes)
+                        {
+                            // 累计读取已触预算上限，立即提前结束管道
+                            return true;
+                        }
+
+                        await SkipExactlyAsync(stdout, size + 1, discardBuf, token).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    var data = new byte[size];
+                    if (size > 0)
+                    {
+                        await stdout.ReadExactlyAsync(data, token).ConfigureAwait(false);
+                    }
+
+                    // 读取对象末尾分隔符 '\n'
+                    var lf = new byte[1];
+                    await stdout.ReadExactlyAsync(lf, token).ConfigureAwait(false);
+
+                    totalRead += size;
+                    results[oid] = data;
+                }
+
+                return false;
+            },
+            ct).ConfigureAwait(false);
+
+        return results;
+    }
+
+    private static async IAsyncEnumerable<string> ReadNullTerminatedRecordsAsync(
+        StreamReader reader,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var buffer = new char[8192];
+        var current = new StringBuilder(256);
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            var start = 0;
+            while (start < read)
+            {
+                var nul = Array.IndexOf(buffer, '\0', start, read - start);
+                if (nul < 0)
+                {
+                    current.Append(buffer, start, read - start);
+                    break;
+                }
+
+                current.Append(buffer, start, nul - start);
+                yield return current.ToString();
+                current.Clear();
+                start = nul + 1;
+            }
+        }
+
+        if (current.Length > 0)
+        {
+            yield return current.ToString();
+        }
+    }
+
+    private static async Task<string?> ReadAsciiLineAsync(Stream stream, CancellationToken ct)
+    {
+        var bytes = new List<byte>(96);
+        var single = new byte[1];
+        while (true)
+        {
+            var n = await stream.ReadAsync(single, ct).ConfigureAwait(false);
+            if (n == 0)
+            {
+                return bytes.Count == 0 ? null : Encoding.ASCII.GetString(bytes.ToArray());
+            }
+
+            if (single[0] == (byte)'\n')
+            {
+                if (bytes.Count > 0 && bytes[^1] == (byte)'\r')
+                {
+                    bytes.RemoveAt(bytes.Count - 1);
+                }
+
+                return Encoding.ASCII.GetString(bytes.ToArray());
+            }
+
+            bytes.Add(single[0]);
+        }
+    }
+
+    private static async Task SkipExactlyAsync(Stream stream, long count, byte[] scratch, CancellationToken ct)
+    {
+        var remaining = count;
+        while (remaining > 0)
+        {
+            var toRead = (int)Math.Min(remaining, scratch.Length);
+            var n = await stream.ReadAsync(scratch.AsMemory(0, toRead), ct).ConfigureAwait(false);
+            if (n == 0) break;
+            remaining -= n;
+        }
     }
 }

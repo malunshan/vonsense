@@ -70,7 +70,7 @@ public sealed class HybridSymbolService(IGitService git) : ISymbolService, IDisp
         CancellationToken ct = default)
     {
         var settings = _settings;
-        var server = settings.Enabled && target is WorkingTreeTarget && !string.IsNullOrWhiteSpace(repoPath)
+        var server = settings.Enabled && target is WorkingTreeTarget { StagedOnly: false } && !string.IsNullOrWhiteSpace(repoPath)
             ? settings.ResolveForExtension(Path.GetExtension(filePath))
             : null;
         if (server is null || string.IsNullOrWhiteSpace(server.Command))

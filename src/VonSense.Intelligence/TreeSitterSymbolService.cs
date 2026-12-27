@@ -154,7 +154,8 @@ public sealed class TreeSitterSymbolService : ISymbolService
         var normalized = Path.GetFullPath(repoPath);
         var working = MakeCacheKey(normalized, "WORKING");
         var head = MakeCacheKey(normalized, "HEAD");
-        Invalidate(key => key == working || key == head, workingTreeChanged: true);
+        var index = MakeCacheKey(normalized, ":INDEX");
+        Invalidate(key => key == working || key == head || key == index, workingTreeChanged: true);
     }
 
     private async Task<RepoSymbolIndex> GetOrBuildIndexAsync(
@@ -256,7 +257,13 @@ public sealed class TreeSitterSymbolService : ISymbolService
         string? revision,
         CancellationToken ct)
     {
-        var files = await _git.ListRepositoryFilesAsync(repoPath, revision, ct).ConfigureAwait(false);
+        var indexOnly = target is WorkingTreeTarget { StagedOnly: true };
+        var files = await _git.ListRepositoryFilesAsync(repoPath, indexOnly ? null : revision, ct, indexOnly).ConfigureAwait(false);
+        if (target is StashTarget stash)
+        {
+            var extra = await _git.ListRepositoryFilesAsync(repoPath, $"{stash.Revision}^3", ct).ConfigureAwait(false);
+            files = files.Union(extra, StringComparer.Ordinal).ToArray();
+        }
         var candidateFiles = files
             .Where(f => !IsIgnoredPath(f) && TreeSitterSymbolExtractor.DetectLanguage(f) != SupportedSyntaxLanguage.None)
             .Take(4000);
@@ -305,7 +312,7 @@ public sealed class TreeSitterSymbolService : ISymbolService
         CommitRangeTarget r => r.HeadSha,
         BranchCompareTarget b => b.TargetRef,
         StashTarget s => s.Revision,
-        WorkingTreeTarget wt when wt.StagedOnly => "HEAD",
+        WorkingTreeTarget wt when wt.StagedOnly => ":INDEX",
         _ => null
     };
 
@@ -436,7 +443,7 @@ public sealed class TreeSitterSymbolService : ISymbolService
 
     private static bool IsWorkingTreeRevision(string revKey) =>
         string.Equals(revKey, "WORKING", StringComparison.Ordinal) ||
-        string.Equals(revKey, "HEAD", StringComparison.Ordinal);
+        string.Equals(revKey, "HEAD", StringComparison.Ordinal) || revKey == ":INDEX";
 
     private RefCountedLock RentBuildLock(string cacheKey)
     {

@@ -71,14 +71,16 @@ public interface IGitService
     Task<IReadOnlyList<string>> ListRepositoryFilesAsync(
         string repoPath,
         string? revision = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        bool indexOnly = false);
 
     Task<IReadOnlyList<TextSearchMatch>> SearchTextAsync(
         string repoPath,
         string query,
         string? revision = null,
         int maxResults = 100,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        bool indexOnly = false);
 
     Task<IReadOnlyList<FileChangeItem>> GetTargetFilesAsync(
         string repoPath,
@@ -126,5 +128,28 @@ public interface IGitService
         string repoPath,
         ReviewTarget target,
         FileChangeItem file,
+        CancellationToken ct = default);
+
+    Task<ReviewTarget> GetLookupTargetAsync(string repoPath, ReviewTarget target, DiffSide side, CancellationToken ct = default);
+
+    Task<ProjectMapSnapshotKey?> ResolveProjectMapSnapshotKeyAsync(
+        string repoPath,
+        ReviewTarget target,
+        long workingTreeGeneration = 0,
+        CancellationToken ct = default);
+
+    Task<ProjectSnapshotFileListResult> ListSnapshotFilesAsync(
+        string repoPath,
+        ProjectMapSnapshotSideKind sideKind,
+        string? revision,
+        int maxEntries = 50_000,
+        long maxBytes = 8 * 1024 * 1024,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<string, byte[]>> ReadBlobsBatchAsync(
+        string repoPath,
+        IReadOnlyList<string> objectIds,
+        int maxFileBytes = 512 * 1024,
+        long maxTotalBytes = 64 * 1024 * 1024,
         CancellationToken ct = default);
 }

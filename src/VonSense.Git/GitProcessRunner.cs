@@ -163,4 +163,94 @@ public sealed class GitProcessRunner
             }
         }
     }
+
+    /// <summary>
+    /// 面向批量二进制协议（如 git cat-file --batch）的流式通道：同时写入 stdin、排空 stderr 并逐字节读取 stdout。
+    /// </summary>
+    internal async Task<GitCommandResult> RunBatchStreamAsync(
+        string workingDirectory,
+        IEnumerable<string> arguments,
+        Func<Stream, CancellationToken, Task> writeInput,
+        Func<Stream, CancellationToken, Task<bool>> readOutput,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var psi = new ProcessStartInfo
+        {
+            FileName = _gitExecutable,
+            WorkingDirectory = workingDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add("core.quotepath=false");
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add("color.ui=false");
+        foreach (var arg in arguments)
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
+        using var process = new Process { StartInfo = psi };
+        if (!process.Start())
+        {
+            throw new InvalidOperationException(AppLocalization.Format("Git_ProcessStartFailed", _gitExecutable));
+        }
+
+        using var registration = ct.Register(static state => Stop((Process)state!), process);
+        using var errorReader = process.StandardError;
+        var errorTask = errorReader.ReadToEndAsync(ct);
+
+        var writeTask = Task.Run(async () =>
+        {
+            using var input = process.StandardInput;
+            await writeInput(input.BaseStream, ct).ConfigureAwait(false);
+            await input.BaseStream.FlushAsync(ct).ConfigureAwait(false);
+        }, ct);
+
+        try
+        {
+            var stoppedEarly = await readOutput(process.StandardOutput.BaseStream, ct).ConfigureAwait(false);
+            if (stoppedEarly)
+            {
+                if (!Stop(process))
+                {
+                    await process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
+                }
+
+                await writeTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+            else
+            {
+                await writeTask.ConfigureAwait(false);
+            }
+
+            await process.WaitForExitAsync(ct).ConfigureAwait(false);
+            var error = await errorTask.ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return new GitCommandResult(stoppedEarly ? 0 : process.ExitCode, string.Empty, error);
+        }
+        catch
+        {
+            var stopped = Stop(process);
+            var cleanup = Task.WhenAll(errorTask, writeTask);
+            if (stopped)
+            {
+                await process.WaitForExitAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await cleanup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+            else
+            {
+                _ = cleanup.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            throw;
+        }
+    }
 }

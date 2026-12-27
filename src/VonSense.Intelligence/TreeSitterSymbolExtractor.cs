@@ -560,4 +560,11 @@ public static class TreeSitterSymbolExtractor
 
     private static bool IsIdentPart(char c) =>
         IsIdentStart(c) || (c >= '0' && c <= '9');
+
+    internal static Language? TryGetLanguage(SupportedSyntaxLanguage kind) => GetOrLoadLanguage(kind);
+
+    internal static string PrepareSourceForParsing(SupportedSyntaxLanguage kind, string sourceCode) =>
+        kind == SupportedSyntaxLanguage.Cpp && sourceCode.Contains("export", StringComparison.Ordinal)
+            ? SanitizeCppModuleExports(sourceCode)
+            : sourceCode;
 }
