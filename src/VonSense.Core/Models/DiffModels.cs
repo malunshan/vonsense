@@ -8,7 +8,8 @@ public enum FileChangeStatus
     Renamed,
     Copied,
     Untracked,
-    Submodule
+    Submodule,
+    Unchanged
 }
 
 public enum DiffLineKind
