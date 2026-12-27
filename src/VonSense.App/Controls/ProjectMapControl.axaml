@@ -1,0 +1,253 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:VonSense.App.ViewModels"
+             xmlns:controls="clr-namespace:VonSense.App.Controls"
+             xmlns:loc="clr-namespace:VonSense.App.Localization"
+             x:Class="VonSense.App.Controls.ProjectMapControl"
+             x:DataType="vm:ProjectMapViewModel">
+  <Grid RowDefinitions="Auto,Auto,*" Background="{DynamicResource BgCanvas}">
+    <!-- 覆盖率警告或软上限提示条 -->
+    <Border Grid.Row="0"
+            IsVisible="{Binding HasCoverageWarning}"
+            Background="{DynamicResource BgElevated}"
+            BorderBrush="{DynamicResource BorderSubtle}"
+            BorderThickness="0,0,0,1"
+            Padding="10,6">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Grid.Column="0"
+                   VerticalAlignment="Center"
+                   FontSize="11.5"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource WarningBrush}"
+                   Text="{Binding CoverageBannerText}" />
+        <Button Grid.Column="1"
+                Classes="pill compact"
+                FontSize="11"
+                Content="{loc:Tr Map_RetryBtn}"
+                Command="{Binding RetryBuildCommand}" />
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1"
+            IsVisible="{Binding LimitBannerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+            Background="{DynamicResource BgHeader}"
+            BorderBrush="{DynamicResource BorderSubtle}"
+            BorderThickness="0,0,0,1"
+            Padding="10,5">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Grid.Column="0"
+                   VerticalAlignment="Center"
+                   FontSize="11.5"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource FgSecondary}"
+                   Text="{Binding LimitBannerText}" />
+        <Button Grid.Column="1"
+                Classes="pill compact"
+                FontSize="11"
+                IsVisible="{Binding CanExpandToHardLimit}"
+                Content="{loc:Tr Map_ExpandLimitBtn}"
+                Command="{Binding ExpandToHardLimitCommand}" />
+      </Grid>
+    </Border>
+
+    <!-- 主区域：自绘画布 / 超限虚拟化列表 / 状态提示 -->
+    <Grid Grid.Row="2">
+      <!-- 原生 DrawingContext 画布（仅绘制可见节点与边，无整图位图缓存） -->
+      <controls:ProjectMapCanvas x:Name="MapCanvas"
+                                 IsVisible="{Binding ShowCanvas}" />
+
+      <!-- 仅当完整覆盖且无待定仓内未解析引用时展示“此范围未发现直接仓内依赖” -->
+      <Border IsVisible="{Binding HasNoDirectDependencies}"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Bottom"
+              Margin="16"
+              Padding="12,6"
+              CornerRadius="8"
+              Background="{DynamicResource BgElevated}"
+              BorderBrush="{DynamicResource BorderSubtle}"
+              BorderThickness="1">
+        <TextBlock FontSize="12"
+                   Foreground="{DynamicResource FgSecondary}"
+                   Text="{loc:Tr Map_NoDirectDependencies}" />
+      </Border>
+
+      <!-- 超硬上限（>48 节点或 >96 边）平滑切换为虚拟化模块关系列表 -->
+      <Grid x:Name="ListFallbackPanel"
+            IsVisible="{Binding ShowListFallback}"
+            ColumnDefinitions="1.1*,1*"
+            ColumnSpacing="1"
+            Background="{DynamicResource BorderSubtle}">
+        <Grid Grid.Column="0" RowDefinitions="Auto,*" Background="{DynamicResource BgCanvas}">
+          <Border Grid.Row="0" Background="{DynamicResource BgHeader}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="10,6">
+            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Map_FallbackModulesHeader}" />
+          </Border>
+          <ListBox x:Name="FallbackNodesList"
+                   Grid.Row="1"
+                   Classes="compact-list"
+                   ItemsSource="{Binding ListNodes}"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   SelectionChanged="OnFallbackNodeSelected"
+                   DoubleTapped="OnFallbackNodeDoubleTapped">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProjectMapListNodeItem">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                  <Grid Grid.Column="0" Width="14" Height="14" VerticalAlignment="Center">
+                    <PathIcon Width="12" Height="12"
+                              IsVisible="{Binding IsModule}"
+                              Foreground="{DynamicResource FgSecondary}"
+                              Data="{StaticResource IconModule}" />
+                    <PathIcon Width="12" Height="12"
+                              IsVisible="{Binding IsDirectory}"
+                              Foreground="{DynamicResource FgSecondary}"
+                              Data="{StaticResource IconFolderOpen}" />
+                    <PathIcon Width="12" Height="12"
+                              IsVisible="{Binding IsFile}"
+                              Foreground="{DynamicResource FgMuted}"
+                              Data="{StaticResource IconFile}" />
+                  </Grid>
+                  <StackPanel Grid.Column="1" Spacing="1">
+                    <TextBlock FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}" />
+                    <TextBlock FontSize="10.5" Foreground="{DynamicResource FgMuted}" TextTrimming="CharacterEllipsis" Text="{Binding MetaText}" />
+                  </StackPanel>
+                  <Border Grid.Column="2"
+                          IsVisible="{Binding HasChanges}"
+                          VerticalAlignment="Center"
+                          CornerRadius="4"
+                          Padding="5,1"
+                          Background="{DynamicResource BgBadge}">
+                    <TextBlock FontSize="10.5" Foreground="{DynamicResource WarningBrush}" Text="{Binding ChangeBadge}" />
+                  </Border>
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Classes="subtle compact"
+                            FontSize="11"
+                            IsVisible="{Binding CanDrillDown}"
+                            Content="{loc:Tr Map_DrillDownBtn}"
+                            Click="OnFallbackNodeDrillClick" />
+                    <Button Classes="subtle compact"
+                            FontSize="11"
+                            IsVisible="{Binding CanOpenFile}"
+                            Content="{loc:Tr Map_OpenFileBtn}"
+                            Click="OnFallbackNodeDrillClick" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <Grid Grid.Column="1" RowDefinitions="Auto,*" Background="{DynamicResource BgCanvas}">
+          <Border Grid.Row="0" Background="{DynamicResource BgHeader}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="10,6">
+            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Map_FallbackEdgesHeader}" />
+          </Border>
+          <ListBox x:Name="FallbackEdgesList"
+                   Grid.Row="1"
+                   Classes="compact-list"
+                   ItemsSource="{Binding ListEdges}"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   SelectionChanged="OnFallbackEdgeSelected">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProjectMapListEdgeItem">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                  <StackPanel Grid.Column="0" Spacing="1">
+                    <TextBlock FontSize="12" TextTrimming="CharacterEllipsis">
+                      <Run Text="{Binding SourceName}" />
+                      <Run Text=" → " />
+                      <Run Text="{Binding TargetName}" />
+                    </TextBlock>
+                    <TextBlock FontSize="10.5" Foreground="{DynamicResource FgMuted}" Text="{Binding LayerText}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock FontSize="10.5"
+                               Foreground="{DynamicResource WarningBrush}"
+                               IsVisible="{Binding DiffText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               Text="{Binding DiffText}" />
+                    <TextBlock FontSize="11" Foreground="{DynamicResource FgSecondary}" Text="{Binding EvidenceCount, StringFormat='×{0}'}" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Grid>
+
+      <!-- 当前目标暂不支持（如分支对比 / 储藏，绝不静默切换） -->
+      <Border x:Name="UnsupportedPanel"
+              IsVisible="{Binding IsUnsupportedTarget}"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              MaxWidth="420"
+              Padding="24"
+              CornerRadius="10"
+              Background="{DynamicResource BgElevated}"
+              BorderBrush="{DynamicResource BorderSubtle}"
+              BorderThickness="1">
+        <StackPanel Spacing="12" HorizontalAlignment="Center">
+          <TextBlock FontSize="14" FontWeight="SemiBold" TextAlignment="Center" Text="{loc:Tr Map_UnsupportedTitle}" />
+          <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Map_UnsupportedBody}" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+            <Button x:Name="SwitchToWorkingTreeMapBtn"
+                    Classes="primary"
+                    Content="{loc:Tr Map_SwitchToWorkingTreeBtn}"
+                    Command="{Binding SwitchToWorkingTreeCommand}" />
+            <Button Classes="pill"
+                    Content="{loc:Tr Map_ReturnToCodeBtn}"
+                    Command="{Binding ReturnToCodeCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- 空仓库提示 -->
+      <Border IsVisible="{Binding IsEmptyRepository}"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Padding="20"
+              CornerRadius="10"
+              Background="{DynamicResource BgElevated}"
+              BorderBrush="{DynamicResource BorderSubtle}"
+              BorderThickness="1">
+        <TextBlock FontSize="13" Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Map_EmptyRepo}" />
+      </Border>
+
+      <!-- 构建失败提示 -->
+      <Border IsVisible="{Binding IsFailed}"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              MaxWidth="420"
+              Padding="22"
+              CornerRadius="10"
+              Background="{DynamicResource BgElevated}"
+              BorderBrush="{DynamicResource BorderSubtle}"
+              BorderThickness="1">
+        <StackPanel Spacing="10" HorizontalAlignment="Center">
+          <TextBlock FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" TextAlignment="Center" Text="{loc:Tr Map_BuildFailedTitle}" />
+          <TextBlock FontSize="12" Foreground="{DynamicResource FgSecondary}" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding ErrorMessage}" />
+          <Button Classes="pill" HorizontalAlignment="Center" Content="{loc:Tr Map_RetryBtn}" Command="{Binding RetryBuildCommand}" />
+        </StackPanel>
+      </Border>
+
+      <!-- 加载指示 -->
+      <Border IsVisible="{Binding IsLoading}"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Padding="16,10"
+              CornerRadius="8"
+              Background="{DynamicResource BgElevated}"
+              BorderBrush="{DynamicResource BorderSubtle}"
+              BorderThickness="1">
+        <TextBlock FontSize="12.5" Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Map_Loading}" />
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

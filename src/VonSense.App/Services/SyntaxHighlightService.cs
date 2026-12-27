@@ -301,6 +301,7 @@ public sealed class SyntaxHighlightService
             ext.Equals(".cxxm", StringComparison.OrdinalIgnoreCase) ||
             ext.Equals(".c++m", StringComparison.OrdinalIgnoreCase) ||
             ext.Equals(".mpp", StringComparison.OrdinalIgnoreCase) ||
+            ext.Equals(".mxx", StringComparison.OrdinalIgnoreCase) ||
             ext.Equals(".ixx", StringComparison.OrdinalIgnoreCase))
         {
             ext = ".cpp";

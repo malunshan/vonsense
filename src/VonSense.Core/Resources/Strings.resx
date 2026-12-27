@@ -518,4 +518,99 @@
   <data name="Keybinding_CmdCloseAllTabs" xml:space="preserve"><value>Close all code tabs</value></data>
   <data name="Settings_HardwareAcceleration" xml:space="preserve"><value>Use hardware acceleration</value></data>
   <data name="Settings_HardwareAccelerationHint" xml:space="preserve"><value>VonSense uses the GPU by default when available. If you notice display issues or high memory use, try turning off hardware acceleration. Save and restart VonSense to apply this change.</value></data>
+  <data name="Keybinding_CmdRecentTab" xml:space="preserve"><value>Switch tabs by recent use</value></data>
+  <data name="Keybinding_CmdReverseRecentTab" xml:space="preserve"><value>Switch tabs by recent use in reverse</value></data>
+  <data name="Keybinding_CmdPreviousTab" xml:space="preserve"><value>Previous tab</value></data>
+  <data name="Keybinding_CmdNextTab" xml:space="preserve"><value>Next tab</value></data>
+  <data name="Keybinding_CmdPinTab" xml:space="preserve"><value>Keep preview tab open</value></data>
+  <data name="Keybinding_CmdNextUnreviewed" xml:space="preserve"><value>Next unreviewed file</value></data>
+  <data name="Settings_UsePreviewTabs" xml:space="preserve"><value>Use preview tabs for Quick Open and Go to Definition</value></data>
+  <data name="Status_NoUnreviewed" xml:space="preserve"><value>No other unreviewed files in this review</value></data>
+  <data name="QuickOpen_Keep" xml:space="preserve"><value>Keep open</value></data>
+
+  <!-- Project Map & Shared Explorer Drawer -->
+  <data name="Keybinding_CmdToggleProjectMap" xml:space="preserve"><value>Open or return from Project Map</value></data>
+  <data name="Keybinding_CmdLocateInProjectTree" xml:space="preserve"><value>Locate current file in project tree</value></data>
+  <data name="Keybinding_CmdToggleRelationsDrawer" xml:space="preserve"><value>Toggle one-hop relations drawer</value></data>
+  <data name="Map_TabTitle" xml:space="preserve"><value>Project Map</value></data>
+  <data name="Map_OpenProjectMapBtn" xml:space="preserve"><value>Open Project Map</value></data>
+  <data name="Map_TipToggleMap" xml:space="preserve"><value>Open or return from Project Map</value></data>
+  <data name="Map_TipLocateInTree" xml:space="preserve"><value>Locate in project tree</value></data>
+  <data name="Map_TipToggleRelations" xml:space="preserve"><value>One-hop relations</value></data>
+  <data name="Map_TipDrillUp" xml:space="preserve"><value>Up one level</value></data>
+  <data name="Map_RootScope" xml:space="preserve"><value>Repository</value></data>
+  <data name="Map_FocusChangedBtn" xml:space="preserve"><value>Changed Focus</value></data>
+  <data name="Map_OverviewBtn" xml:space="preserve"><value>Full Overview</value></data>
+  <data name="Map_DiffOnlyBtn" xml:space="preserve"><value>Dependency Changes</value></data>
+  <data name="Map_CandidateLayerBtn" xml:space="preserve"><value>Candidates (Dashed)</value></data>
+  <data name="Map_FitViewBtn" xml:space="preserve"><value>Fit</value></data>
+  <data name="Map_ReturnToCodeBtn" xml:space="preserve"><value>Back to Code</value></data>
+  <data name="Map_RetryBtn" xml:space="preserve"><value>Retry</value></data>
+  <data name="Map_ExpandLimitBtn" xml:space="preserve"><value>Expand up to 48 nodes</value></data>
+  <data name="Map_DrillDownBtn" xml:space="preserve"><value>Drill down</value></data>
+  <data name="Map_Loading" xml:space="preserve"><value>Building project map...</value></data>
+  <data name="Map_EmptyRepo" xml:space="preserve"><value>No files in this snapshot yet.</value></data>
+  <data name="Map_BuildFailedTitle" xml:space="preserve"><value>Failed to build project map</value></data>
+  <data name="Map_UnsupportedTitle" xml:space="preserve"><value>Project Map is not yet supported for this target</value></data>
+  <data name="Map_UnsupportedBody" xml:space="preserve"><value>Branch compare and stash map snapshots are planned for a future update. You can explicitly view the working tree map instead.</value></data>
+  <data name="Map_SwitchToWorkingTreeBtn" xml:space="preserve"><value>View Working Tree Map</value></data>
+  <data name="Map_NoDirectDependencies" xml:space="preserve"><value>No direct in-repository dependencies were found in this scope.</value></data>
+  <data name="Map_FallbackModulesHeader" xml:space="preserve"><value>Modules (List View)</value></data>
+  <data name="Map_FallbackEdgesHeader" xml:space="preserve"><value>Aggregated Dependencies</value></data>
+  <data name="Map_SummaryCount" xml:space="preserve"><value>{0} nodes · {1} edges</value></data>
+  <data name="Map_NodeFilesCount" xml:space="preserve"><value>{0} files</value></data>
+  <data name="Map_NodeChangedBadge" xml:space="preserve"><value>{0} changed</value></data>
+  <data name="Map_NodeChangedShort" xml:space="preserve"><value>{0} chg</value></data>
+  <data name="Map_UpstreamCandidateShort" xml:space="preserve"><value>Upstream</value></data>
+  <data name="Map_CycleShort" xml:space="preserve"><value>Cycle</value></data>
+  <data name="Map_LayerVerified" xml:space="preserve"><value>Verified</value></data>
+  <data name="Map_LayerCandidate" xml:space="preserve"><value>Namespace candidate (dashed)</value></data>
+  <data name="Map_LayerCandidateShort" xml:space="preserve"><value>Candidate</value></data>
+  <data name="Map_EdgeAdded" xml:space="preserve"><value>Added</value></data>
+  <data name="Map_EdgeRemoved" xml:space="preserve"><value>Removed</value></data>
+  <data name="Map_TotalUnknown" xml:space="preserve"><value>unknown total</value></data>
+  <data name="Map_PartialCoverageBanner" xml:space="preserve"><value>Partial coverage: scanned {0} of {1} files.</value></data>
+  <data name="Map_PartialCoverageBannerWithReasons" xml:space="preserve"><value>Partial coverage: scanned {0} of {1} files ({2}).</value></data>
+  <data name="Map_HardLimitFallback" xml:space="preserve"><value>Scope has {0} nodes and {1} edges (over the 48/96 canvas limit). Showing virtualized list; drill into a folder to return to the canvas.</value></data>
+  <data name="Map_SoftLimitCollapsed" xml:space="preserve"><value>Showing {0} of {1} nodes and {2} of {3} edges for readability.</value></data>
+  <data name="Map_SideOld" xml:space="preserve"><value>Base</value></data>
+  <data name="Map_SideNew" xml:space="preserve"><value>Head</value></data>
+  <data name="Map_ConditionalTag" xml:space="preserve"><value>Conditional</value></data>
+  <data name="Drawer_TabDirectory" xml:space="preserve"><value>Tree</value></data>
+  <data name="Drawer_TabRelations" xml:space="preserve"><value>Relations</value></data>
+  <data name="Drawer_TabEvidence" xml:space="preserve"><value>Evidence</value></data>
+  <data name="Drawer_TipClose" xml:space="preserve"><value>Close panel</value></data>
+  <data name="Drawer_ProjectLevelHint" xml:space="preserve"><value>Showing project-level relations for the owning project.</value></data>
+  <data name="Drawer_ProjectLevelTag" xml:space="preserve"><value>Project</value></data>
+  <data name="Drawer_NoRelations" xml:space="preserve"><value>No direct one-hop relations for this selection.</value></data>
+  <data name="Drawer_OutgoingHeader" xml:space="preserve"><value>Depends on ({0})</value></data>
+  <data name="Drawer_IncomingHeader" xml:space="preserve"><value>Depended on by ({0})</value></data>
+  <data name="Drawer_IncomingHeaderDiscovered" xml:space="preserve"><value>Depended on by ({0}, discovered)</value></data>
+  <data name="Drawer_UnresolvedHeader" xml:space="preserve"><value>Unresolved references ({0})</value></data>
+  <data name="Drawer_EvidencePageSummary" xml:space="preserve"><value>Showing {0}-{1} of {2}</value></data>
+  <data name="Drawer_CandidateDirs" xml:space="preserve"><value>Defined in: {0}</value></data>
+  <data name="Unresolved_External" xml:space="preserve"><value>External</value></data>
+  <data name="Unresolved_NotFound" xml:space="preserve"><value>Not found</value></data>
+  <data name="Unresolved_Ambiguous" xml:space="preserve"><value>Ambiguous</value></data>
+  <data name="Unresolved_DynamicOrMacro" xml:space="preserve"><value>Dynamic / Macro</value></data>
+  <data name="Unresolved_ConditionalOrVariable" xml:space="preserve"><value>Conditional / Variable</value></data>
+  <data name="Unresolved_ConflictedIndex" xml:space="preserve"><value>Merge conflict</value></data>
+  <data name="Unresolved_SyntaxErrorPartial" xml:space="preserve"><value>Partial syntax</value></data>
+  <data name="Unresolved_BudgetExceeded" xml:space="preserve"><value>Budget limit</value></data>
+  <data name="Map_OpenFileBtn" xml:space="preserve"><value>Open</value></data>
+  <data name="Map_FileStatusAdded" xml:space="preserve"><value>Added</value></data>
+  <data name="Map_FileStatusModified" xml:space="preserve"><value>Modified</value></data>
+  <data name="Map_FileStatusDeleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="Map_FileStatusRenamed" xml:space="preserve"><value>Renamed</value></data>
+  <data name="Map_FileStatusCopied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Map_FileStatusUntracked" xml:space="preserve"><value>Untracked</value></data>
+  <data name="Map_KindCppModuleImport" xml:space="preserve"><value>module import</value></data>
+  <data name="Map_KindCppModuleReExport" xml:space="preserve"><value>export import</value></data>
+  <data name="Map_KindCppPartitionImport" xml:space="preserve"><value>partition import</value></data>
+  <data name="Map_KindCppPartitionReExport" xml:space="preserve"><value>export partition</value></data>
+  <data name="Map_KindCppHeaderUnit" xml:space="preserve"><value>header unit</value></data>
+  <data name="Map_KindCppHeaderUnitReExport" xml:space="preserve"><value>export header</value></data>
+  <data name="Map_KindCppModuleImpl" xml:space="preserve"><value>module impl</value></data>
+  <data name="Drawer_EvidenceEmptyHint" xml:space="preserve"><value>Select a dependency edge on the project map to see its declarations. Click a declaration to open the source.</value></data>
+  <data name="Drawer_UnresolvedHeaderLimited" xml:space="preserve"><value>Unresolved references ({0}, showing first {1})</value></data>
 </root>

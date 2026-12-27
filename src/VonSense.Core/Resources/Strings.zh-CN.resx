@@ -518,4 +518,99 @@
   <data name="Keybinding_CmdCloseAllTabs" xml:space="preserve"><value>关闭全部代码标签页</value></data>
   <data name="Settings_HardwareAcceleration" xml:space="preserve"><value>启用硬件加速</value></data>
   <data name="Settings_HardwareAccelerationHint" xml:space="preserve"><value>默认优先使用 GPU 渲染。若出现显示异常或内存占用过高，可关闭硬件加速。保存并重启 VonSense 后生效。</value></data>
+  <data name="Keybinding_CmdRecentTab" xml:space="preserve"><value>按最近使用顺序切换标签页</value></data>
+  <data name="Keybinding_CmdReverseRecentTab" xml:space="preserve"><value>反向按最近使用顺序切换标签页</value></data>
+  <data name="Keybinding_CmdPreviousTab" xml:space="preserve"><value>上一个标签页</value></data>
+  <data name="Keybinding_CmdNextTab" xml:space="preserve"><value>下一个标签页</value></data>
+  <data name="Keybinding_CmdPinTab" xml:space="preserve"><value>固定预览标签页</value></data>
+  <data name="Keybinding_CmdNextUnreviewed" xml:space="preserve"><value>下一个未审文件</value></data>
+  <data name="Settings_UsePreviewTabs" xml:space="preserve"><value>快搜与定义跳转使用预览标签</value></data>
+  <data name="Status_NoUnreviewed" xml:space="preserve"><value>当前审查没有其他未审文件</value></data>
+  <data name="QuickOpen_Keep" xml:space="preserve"><value>常驻打开</value></data>
+
+  <!-- 项目地图与共享右侧抽屉 -->
+  <data name="Keybinding_CmdToggleProjectMap" xml:space="preserve"><value>打开或返回项目地图</value></data>
+  <data name="Keybinding_CmdLocateInProjectTree" xml:space="preserve"><value>在项目目录中定位当前文件</value></data>
+  <data name="Keybinding_CmdToggleRelationsDrawer" xml:space="preserve"><value>切换一跳关系抽屉</value></data>
+  <data name="Map_TabTitle" xml:space="preserve"><value>项目地图</value></data>
+  <data name="Map_OpenProjectMapBtn" xml:space="preserve"><value>打开项目地图</value></data>
+  <data name="Map_TipToggleMap" xml:space="preserve"><value>打开或返回项目地图</value></data>
+  <data name="Map_TipLocateInTree" xml:space="preserve"><value>在项目目录中定位</value></data>
+  <data name="Map_TipToggleRelations" xml:space="preserve"><value>一跳关系</value></data>
+  <data name="Map_TipDrillUp" xml:space="preserve"><value>返回上一级</value></data>
+  <data name="Map_RootScope" xml:space="preserve"><value>仓库根目录</value></data>
+  <data name="Map_FocusChangedBtn" xml:space="preserve"><value>变更聚焦</value></data>
+  <data name="Map_OverviewBtn" xml:space="preserve"><value>整仓全貌</value></data>
+  <data name="Map_DiffOnlyBtn" xml:space="preserve"><value>依赖变化</value></data>
+  <data name="Map_CandidateLayerBtn" xml:space="preserve"><value>候选虚线</value></data>
+  <data name="Map_FitViewBtn" xml:space="preserve"><value>适应视图</value></data>
+  <data name="Map_ReturnToCodeBtn" xml:space="preserve"><value>返回代码</value></data>
+  <data name="Map_RetryBtn" xml:space="preserve"><value>重试</value></data>
+  <data name="Map_ExpandLimitBtn" xml:space="preserve"><value>展开至 48 节点</value></data>
+  <data name="Map_DrillDownBtn" xml:space="preserve"><value>下钻</value></data>
+  <data name="Map_Loading" xml:space="preserve"><value>正在构建项目地图...</value></data>
+  <data name="Map_EmptyRepo" xml:space="preserve"><value>当前快照暂无文件。</value></data>
+  <data name="Map_BuildFailedTitle" xml:space="preserve"><value>项目地图构建失败</value></data>
+  <data name="Map_UnsupportedTitle" xml:space="preserve"><value>当前目标暂不支持项目地图</value></data>
+  <data name="Map_UnsupportedBody" xml:space="preserve"><value>分支对比与储藏的项目地图快照计划在后续版本支持。你可以显式切换查看当前工作区的项目地图。</value></data>
+  <data name="Map_SwitchToWorkingTreeBtn" xml:space="preserve"><value>改看工作区项目地图</value></data>
+  <data name="Map_NoDirectDependencies" xml:space="preserve"><value>此范围未发现直接仓内依赖。</value></data>
+  <data name="Map_FallbackModulesHeader" xml:space="preserve"><value>模块列表</value></data>
+  <data name="Map_FallbackEdgesHeader" xml:space="preserve"><value>聚合依赖边</value></data>
+  <data name="Map_SummaryCount" xml:space="preserve"><value>{0} 个节点 · {1} 条边</value></data>
+  <data name="Map_NodeFilesCount" xml:space="preserve"><value>{0} 个文件</value></data>
+  <data name="Map_NodeChangedBadge" xml:space="preserve"><value>{0} 变更</value></data>
+  <data name="Map_NodeChangedShort" xml:space="preserve"><value>{0} 改</value></data>
+  <data name="Map_UpstreamCandidateShort" xml:space="preserve"><value>上游候选</value></data>
+  <data name="Map_CycleShort" xml:space="preserve"><value>循环</value></data>
+  <data name="Map_LayerVerified" xml:space="preserve"><value>确定依赖</value></data>
+  <data name="Map_LayerCandidate" xml:space="preserve"><value>命名空间候选（虚线）</value></data>
+  <data name="Map_LayerCandidateShort" xml:space="preserve"><value>候选</value></data>
+  <data name="Map_EdgeAdded" xml:space="preserve"><value>新增</value></data>
+  <data name="Map_EdgeRemoved" xml:space="preserve"><value>移除</value></data>
+  <data name="Map_TotalUnknown" xml:space="preserve"><value>总数未知</value></data>
+  <data name="Map_PartialCoverageBanner" xml:space="preserve"><value>部分覆盖：已扫描 {0} / {1} 个文件。</value></data>
+  <data name="Map_PartialCoverageBannerWithReasons" xml:space="preserve"><value>部分覆盖：已扫描 {0} / {1} 个文件（{2}）。</value></data>
+  <data name="Map_HardLimitFallback" xml:space="preserve"><value>当前范围包含 {0} 个节点、{1} 条边（超过 48/96 画布上限），已自动切换虚拟化列表；可下钻子目录返回画布。</value></data>
+  <data name="Map_SoftLimitCollapsed" xml:space="preserve"><value>为保持可读性，当前显示 {0}/{1} 个节点、{2}/{3} 条边。</value></data>
+  <data name="Map_SideOld" xml:space="preserve"><value>旧侧</value></data>
+  <data name="Map_SideNew" xml:space="preserve"><value>新侧</value></data>
+  <data name="Map_ConditionalTag" xml:space="preserve"><value>条件编译</value></data>
+  <data name="Drawer_TabDirectory" xml:space="preserve"><value>目录</value></data>
+  <data name="Drawer_TabRelations" xml:space="preserve"><value>关系</value></data>
+  <data name="Drawer_TabEvidence" xml:space="preserve"><value>证据</value></data>
+  <data name="Drawer_TipClose" xml:space="preserve"><value>关闭面板</value></data>
+  <data name="Drawer_ProjectLevelHint" xml:space="preserve"><value>当前显示所在项目的关系。</value></data>
+  <data name="Drawer_ProjectLevelTag" xml:space="preserve"><value>所在项目</value></data>
+  <data name="Drawer_NoRelations" xml:space="preserve"><value>当前对象暂无直接一跳关系。</value></data>
+  <data name="Drawer_OutgoingHeader" xml:space="preserve"><value>它依赖谁（{0}）</value></data>
+  <data name="Drawer_IncomingHeader" xml:space="preserve"><value>谁依赖它（{0}）</value></data>
+  <data name="Drawer_IncomingHeaderDiscovered" xml:space="preserve"><value>谁依赖它（已发现 {0}）</value></data>
+  <data name="Drawer_UnresolvedHeader" xml:space="preserve"><value>未解析引用明细（{0}）</value></data>
+  <data name="Drawer_EvidencePageSummary" xml:space="preserve"><value>第 {0}-{1} 条 / 共 {2} 条</value></data>
+  <data name="Drawer_CandidateDirs" xml:space="preserve"><value>定义目录：{0}</value></data>
+  <data name="Unresolved_External" xml:space="preserve"><value>外部引用</value></data>
+  <data name="Unresolved_NotFound" xml:space="preserve"><value>未找到</value></data>
+  <data name="Unresolved_Ambiguous" xml:space="preserve"><value>存在歧义</value></data>
+  <data name="Unresolved_DynamicOrMacro" xml:space="preserve"><value>动态或宏</value></data>
+  <data name="Unresolved_ConditionalOrVariable" xml:space="preserve"><value>条件或变量</value></data>
+  <data name="Unresolved_ConflictedIndex" xml:space="preserve"><value>索引冲突</value></data>
+  <data name="Unresolved_SyntaxErrorPartial" xml:space="preserve"><value>语法不全</value></data>
+  <data name="Unresolved_BudgetExceeded" xml:space="preserve"><value>触发预算</value></data>
+  <data name="Map_OpenFileBtn" xml:space="preserve"><value>打开</value></data>
+  <data name="Map_FileStatusAdded" xml:space="preserve"><value>新增</value></data>
+  <data name="Map_FileStatusModified" xml:space="preserve"><value>已修改</value></data>
+  <data name="Map_FileStatusDeleted" xml:space="preserve"><value>已删除</value></data>
+  <data name="Map_FileStatusRenamed" xml:space="preserve"><value>重命名</value></data>
+  <data name="Map_FileStatusCopied" xml:space="preserve"><value>复制</value></data>
+  <data name="Map_FileStatusUntracked" xml:space="preserve"><value>未跟踪</value></data>
+  <data name="Map_KindCppModuleImport" xml:space="preserve"><value>模块导入</value></data>
+  <data name="Map_KindCppModuleReExport" xml:space="preserve"><value>模块再导出</value></data>
+  <data name="Map_KindCppPartitionImport" xml:space="preserve"><value>分区导入</value></data>
+  <data name="Map_KindCppPartitionReExport" xml:space="preserve"><value>分区再导出</value></data>
+  <data name="Map_KindCppHeaderUnit" xml:space="preserve"><value>头文件单元</value></data>
+  <data name="Map_KindCppHeaderUnitReExport" xml:space="preserve"><value>头文件再导出</value></data>
+  <data name="Map_KindCppModuleImpl" xml:space="preserve"><value>模块实现</value></data>
+  <data name="Drawer_EvidenceEmptyHint" xml:space="preserve"><value>在项目地图中选择一条依赖连线，查看支持它的代码声明；点击声明可跳转到源码。</value></data>
+  <data name="Drawer_UnresolvedHeaderLimited" xml:space="preserve"><value>未解析引用（共 {0} 条，仅展示前 {1} 条）</value></data>
 </root>

@@ -1,0 +1,319 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:VonSense.App.ViewModels"
+             xmlns:loc="clr-namespace:VonSense.App.Localization"
+             x:Class="VonSense.App.Controls.ProjectDrawerControl"
+             x:DataType="vm:ProjectExplorerDrawerViewModel">
+  <Grid RowDefinitions="Auto,*" Background="{DynamicResource BgElevated}">
+    <!-- 顶部三页签切换：目录 / 关系 / 证据 + 关闭按钮 -->
+    <Border Grid.Row="0"
+            Background="{DynamicResource BgHeader}"
+            BorderBrush="{DynamicResource BorderSubtle}"
+            BorderThickness="0,0,0,1"
+            Padding="8,5">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+        <Border Grid.Column="0"
+                Background="{DynamicResource BgSegTrack}"
+                BorderBrush="{DynamicResource BorderSubtle}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="1">
+          <UniformGrid Columns="3">
+            <UniformGrid.Styles>
+              <Style Selector="Button.seg">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="Margin" Value="1" />
+                <Setter Property="Padding" Value="4,3" />
+                <Setter Property="FontSize" Value="11.5" />
+                <Setter Property="FontWeight" Value="Medium" />
+              </Style>
+            </UniformGrid.Styles>
+            <Button x:Name="DirTabBtn"
+                    Classes="seg"
+                    Classes.active="{Binding IsDirectoryTab}"
+                    Content="{loc:Tr Drawer_TabDirectory}"
+                    Command="{Binding SwitchToDirectoryTabCommand}" />
+            <Button x:Name="RelationsTabBtn"
+                    Classes="seg"
+                    Classes.active="{Binding IsRelationsTab}"
+                    Content="{loc:Tr Drawer_TabRelations}"
+                    Command="{Binding SwitchToRelationsTabCommand}" />
+            <Button x:Name="EvidenceTabBtn"
+                    Classes="seg"
+                    Classes.active="{Binding IsEvidenceTab}"
+                    Content="{loc:Tr Drawer_TabEvidence}"
+                    Command="{Binding SwitchToEvidenceTabCommand}" />
+          </UniformGrid>
+        </Border>
+        <Button x:Name="CloseProjectDrawerBtn"
+                Grid.Column="1"
+                Classes="icon-sm"
+                ToolTip.Tip="{loc:Tr Drawer_TipClose}"
+                Command="{Binding CloseDrawerCommand}">
+          <PathIcon Width="10" Height="10" Data="{StaticResource IconClose}" />
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- 页签内容区 -->
+    <Grid Grid.Row="1">
+      <!-- 1. 目录页签（按需展开的虚拟化层级目录树） -->
+      <ListBox x:Name="DirectoryTreeList"
+               IsVisible="{Binding IsDirectoryTab}"
+               Classes="compact-list"
+               ItemsSource="{Binding TreeRows}"
+               Background="Transparent"
+               BorderThickness="0"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               SelectedItem="{Binding SelectedTreeRow, Mode=TwoWay}"
+               Tapped="OnRowTapped" KeyDown="OnRowKeyDown">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ProjectTreeRowViewModel">
+            <Grid Margin="{Binding IndentMargin}" ColumnDefinitions="14,Auto,*,Auto" ColumnSpacing="4">
+              <TextBlock Grid.Column="0"
+                         VerticalAlignment="Center"
+                         HorizontalAlignment="Center"
+                         FontSize="10"
+                         Foreground="{DynamicResource FgMuted}"
+                         Text="{Binding ExpandGlyph}" />
+              <Grid Grid.Column="1" Width="12" Height="12" VerticalAlignment="Center">
+                <PathIcon Width="12"
+                          Height="12"
+                          IsVisible="{Binding IsDirectory}"
+                          Foreground="{DynamicResource FgSecondary}"
+                          Data="{StaticResource IconFolderOpen}" />
+                <PathIcon Width="11"
+                          Height="11"
+                          IsVisible="{Binding IsFile}"
+                          Foreground="{DynamicResource FgMuted}"
+                          Data="{StaticResource IconFile}" />
+              </Grid>
+              <TextBlock Grid.Column="2"
+                         VerticalAlignment="Center"
+                         FontSize="12"
+                         TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding Path}"
+                         Text="{Binding DisplayName}" />
+              <Border Grid.Column="3"
+                      IsVisible="{Binding HasBadge}"
+                      CornerRadius="4"
+                      Padding="4,0"
+                      VerticalAlignment="Center"
+                      Background="{DynamicResource BgBadge}">
+                <TextBlock FontFamily="{StaticResource CodeMonoFont}"
+                           FontSize="10"
+                           Foreground="{DynamicResource WarningBrush}"
+                           Text="{Binding BadgeText}" />
+              </Border>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- 2. 关系页签（它依赖谁 / 谁依赖它） -->
+      <ScrollViewer IsVisible="{Binding IsRelationsTab}" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="8,8" Spacing="10">
+          <StackPanel Spacing="2">
+            <TextBlock FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding RelationsSubjectTitle}" />
+            <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}" TextTrimming="LeadingCharacterEllipsis" Text="{Binding RelationsSubjectPath}" />
+          </StackPanel>
+
+          <Border IsVisible="{Binding IsProjectLevelRelations}"
+                  Padding="8,5"
+                  CornerRadius="6"
+                  Background="{DynamicResource BgCanvas}"
+                  BorderBrush="{DynamicResource BorderSubtle}"
+                  BorderThickness="1">
+            <TextBlock FontSize="11" Foreground="{DynamicResource FgSecondary}" TextWrapping="Wrap" Text="{loc:Tr Drawer_ProjectLevelHint}" />
+          </Border>
+
+          <TextBlock IsVisible="{Binding HasNoRelations}"
+                     FontSize="12"
+                     Foreground="{DynamicResource FgMuted}"
+                     TextWrapping="Wrap"
+                     Text="{loc:Tr Drawer_NoRelations}" />
+
+          <!-- 它依赖谁（出边） -->
+          <StackPanel Spacing="4">
+            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{Binding OutgoingHeader}" />
+            <ItemsControl x:Name="OutgoingRelationsList" ItemsSource="{Binding OutgoingRelations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ProjectRelationRowViewModel">
+                  <Button Classes="subtle"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          Padding="7,5"
+                          Margin="0,1"
+                          Click="OnRelationItemClick">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                      <StackPanel Grid.Column="0" Spacing="1">
+                        <TextBlock FontSize="12" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}" />
+                        <TextBlock FontSize="10.5" Foreground="{DynamicResource FgMuted}" TextTrimming="LeadingCharacterEllipsis" Text="{Binding PathText}" />
+                      </StackPanel>
+                      <Border Grid.Column="1"
+                              IsVisible="{Binding HasChanges}"
+                              CornerRadius="4"
+                              Padding="4,0"
+                              VerticalAlignment="Center"
+                              Background="{DynamicResource BgBadge}">
+                        <TextBlock FontFamily="{StaticResource CodeMonoFont}" FontSize="10" Foreground="{DynamicResource WarningBrush}" Text="{Binding ChangeBadge}" />
+                      </Border>
+                      <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="10.5" Foreground="{DynamicResource FgSecondary}" Text="{Binding MetaBadge}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- 谁依赖它（入边，带变更徽标） -->
+          <StackPanel Spacing="4">
+            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FgMuted}" Text="{Binding IncomingHeader}" />
+            <ItemsControl x:Name="IncomingRelationsList" ItemsSource="{Binding IncomingRelations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ProjectRelationRowViewModel">
+                  <Button Classes="subtle"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          Padding="7,5"
+                          Margin="0,1"
+                          Click="OnRelationItemClick">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                      <StackPanel Grid.Column="0" Spacing="1">
+                        <TextBlock FontSize="12" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}" />
+                        <TextBlock FontSize="10.5" Foreground="{DynamicResource FgMuted}" TextTrimming="LeadingCharacterEllipsis" Text="{Binding PathText}" />
+                      </StackPanel>
+                      <Border Grid.Column="1"
+                              IsVisible="{Binding HasChanges}"
+                              CornerRadius="4"
+                              Padding="4,0"
+                              VerticalAlignment="Center"
+                              Background="{DynamicResource BgBadge}">
+                        <TextBlock FontFamily="{StaticResource CodeMonoFont}" FontSize="10" Foreground="{DynamicResource WarningBrush}" Text="{Binding ChangeBadge}" />
+                      </Border>
+                      <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="10.5" Foreground="{DynamicResource FgSecondary}" Text="{Binding MetaBadge}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- 3. 证据页签（100 条分页 + 未解析引用 + 部分覆盖重试） -->
+      <Grid IsVisible="{Binding IsEvidenceTab}" RowDefinitions="Auto,Auto,*,Auto">
+        <!-- 部分覆盖提示与重试 -->
+        <Border Grid.Row="0"
+                IsVisible="{Binding HasPartialCoverage}"
+                Margin="8,8,8,0"
+                Padding="8,6"
+                CornerRadius="6"
+                Background="{DynamicResource BgCanvas}"
+                BorderBrush="{DynamicResource BorderSubtle}"
+                BorderThickness="1">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBlock Grid.Column="0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Text="{Binding PartialCoverageText}" />
+            <Button Grid.Column="1" Classes="pill compact" FontSize="10.5" Content="{loc:Tr Map_RetryBtn}" Command="{Binding RetryBuildCommand}" />
+          </Grid>
+        </Border>
+
+        <!-- 选中边标题与分页控件 -->
+        <StackPanel Grid.Row="1" Margin="8,8,8,4" Spacing="4"
+                    IsVisible="{Binding EvidenceEdgeTitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <TextBlock FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding EvidenceEdgeTitle}" />
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+            <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding EvidencePageSummary}" />
+            <Button Grid.Column="1" Classes="pill compact" FontSize="10.5" IsVisible="{Binding HasEvidencePagination}" IsEnabled="{Binding CanPrevEvidencePage}" Content="‹" Command="{Binding PrevEvidencePageCommand}" />
+            <Button Grid.Column="2" Classes="pill compact" FontSize="10.5" IsVisible="{Binding HasEvidencePagination}" IsEnabled="{Binding CanNextEvidencePage}" Content="›" Command="{Binding NextEvidencePageCommand}" />
+          </Grid>
+        </StackPanel>
+
+        <!-- 声明证据列表（每页最多 100 条） -->
+        <ListBox x:Name="EvidenceList"
+                 Grid.Row="2"
+                 Classes="compact-list"
+                 ItemsSource="{Binding PagedEvidences}"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 SelectedItem="{Binding SelectedEvidenceRow, Mode=TwoWay}"
+                 Tapped="OnRowTapped" KeyDown="OnRowKeyDown">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ProjectEvidenceRowViewModel">
+              <Border Padding="0,2">
+                <StackPanel Spacing="2">
+                  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+                    <TextBlock Grid.Column="0" FontSize="11" FontWeight="Medium" TextTrimming="LeadingCharacterEllipsis" Text="{Binding SourceFile}" />
+                    <Border Grid.Column="1"
+                            IsVisible="{Binding HasKindBadge}"
+                            CornerRadius="3"
+                            Padding="4,0"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource BgBadge}">
+                      <TextBlock FontSize="9.5" Foreground="{DynamicResource FgSecondary}" Text="{Binding KindBadge}" />
+                    </Border>
+                    <TextBlock Grid.Column="2" FontFamily="{StaticResource CodeMonoFont}" FontSize="10.5" Foreground="{DynamicResource FgMuted}" Text="{Binding LineText}" />
+                    <TextBlock Grid.Column="3" FontSize="10" Foreground="{DynamicResource FgSecondary}" Text="{Binding SideBadge}" />
+                    <TextBlock Grid.Column="4" FontFamily="{StaticResource CodeMonoFont}" FontSize="10.5" Foreground="{DynamicResource WarningBrush}" Text="{Binding DiffBadge}" />
+                  </Grid>
+                  <TextBlock FontFamily="{StaticResource CodeMonoFont}" FontSize="11" Foreground="{DynamicResource FgSecondary}" TextTrimming="CharacterEllipsis" Text="{Binding RawText}" />
+                  <TextBlock IsVisible="{Binding HasCondition}" FontSize="10" Foreground="{DynamicResource WarningBrush}" TextTrimming="CharacterEllipsis" Text="{Binding ConditionText}" />
+                  <TextBlock IsVisible="{Binding HasCandidateDirs}" FontSize="10" Foreground="{DynamicResource FgMuted}" TextWrapping="Wrap" Text="{Binding CandidateDirsText}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <TextBlock x:Name="EvidenceEmptyHint" Grid.Row="2" Margin="16,8"
+                   VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                   Foreground="{DynamicResource FgMuted}" IsHitTestVisible="False"
+                   IsVisible="{Binding ShowEvidenceEmptyHint}" Text="{loc:Tr Drawer_EvidenceEmptyHint}" />
+
+        <!-- 未解析引用明细折叠区 -->
+        <Expander x:Name="UnresolvedExpander" Grid.Row="3"
+                  Margin="6,4,6,6"
+                  Header="{Binding UnresolvedHeader}"
+                  IsExpanded="False"
+                  HorizontalAlignment="Stretch">
+          <ListBox x:Name="UnresolvedList"
+                   MaxHeight="220"
+                   Classes="compact-list"
+                   ItemsSource="{Binding UnresolvedItems}"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   SelectedItem="{Binding SelectedUnresolvedRow, Mode=TwoWay}"
+                   Tapped="OnRowTapped" KeyDown="OnRowKeyDown">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProjectUnresolvedRowViewModel">
+                <StackPanel Spacing="1">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                    <TextBlock Grid.Column="0" FontSize="11" TextTrimming="LeadingCharacterEllipsis" Text="{Binding LocationText}" />
+                    <TextBlock Grid.Column="1" FontSize="10" Foreground="{DynamicResource WarningBrush}" Text="{Binding ReasonText}" />
+                  </Grid>
+                  <TextBlock FontFamily="{StaticResource CodeMonoFont}" FontSize="10.5" Foreground="{DynamicResource FgMuted}" TextTrimming="CharacterEllipsis" Text="{Binding RawText}" />
+                  <TextBlock IsVisible="{Binding HasCandidates}" FontSize="10" Foreground="{DynamicResource FgSecondary}" TextTrimming="CharacterEllipsis" Text="{Binding CandidatesText}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Expander>
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -1,0 +1,786 @@
+using System.Collections.ObjectModel;
+using Avalonia;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using VonSense.Core.Helpers;
+using VonSense.Core.Localization;
+using VonSense.Core.Models;
+
+namespace VonSense.App.ViewModels;
+
+public sealed partial class ProjectTreeRowViewModel : ObservableObject
+{
+    public ProjectTreeRowViewModel(
+        string path,
+        string displayName,
+        int depth,
+        bool isDirectory,
+        bool isExpanded,
+        bool hasChildren,
+        int fileCount,
+        int changedCount,
+        int reviewedCount,
+        FileChangeStatus changeStatus,
+        bool isReviewed)
+    {
+        Path = path;
+        DisplayName = displayName;
+        Depth = depth;
+        IsDirectory = isDirectory;
+        _isExpanded = isExpanded;
+        HasChildren = hasChildren;
+        FileCount = fileCount;
+        ChangedCount = changedCount;
+        ReviewedCount = reviewedCount;
+        ChangeStatus = changeStatus;
+        IsReviewed = isReviewed;
+    }
+
+    public string Path { get; }
+    public string DisplayName { get; }
+    public int Depth { get; }
+    public bool IsDirectory { get; }
+    public bool IsFile => !IsDirectory;
+    public bool HasChildren { get; }
+    public int FileCount { get; }
+    public int ChangedCount { get; }
+    public int ReviewedCount { get; }
+    public FileChangeStatus ChangeStatus { get; }
+    public bool IsReviewed { get; }
+    public bool HasChanges => ChangedCount > 0 || ChangeStatus != FileChangeStatus.Unchanged;
+    public Thickness IndentMargin => new(Depth * 14.0, 0, 0, 0);
+    public string ExpandGlyph => !IsDirectory || !HasChildren ? string.Empty : IsExpanded ? "▾" : "▸";
+
+    public string BadgeText
+    {
+        get
+        {
+            if (IsDirectory)
+            {
+                if (ChangedCount == 0) return string.Empty;
+                return $"{ReviewedCount}/{ChangedCount}";
+            }
+
+            return ChangeStatus == FileChangeStatus.Unchanged
+                ? string.Empty
+                : ChangeStatus switch
+                {
+                    FileChangeStatus.Added => "A",
+                    FileChangeStatus.Modified => "M",
+                    FileChangeStatus.Deleted => "D",
+                    FileChangeStatus.Renamed => "R",
+                    FileChangeStatus.Copied => "C",
+                    FileChangeStatus.Untracked => "U",
+                    _ => "M"
+                };
+        }
+    }
+
+    public bool HasBadge => BadgeText.Length > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExpandGlyph))]
+    private bool _isExpanded;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+public sealed record ProjectRelationRowViewModel(
+    FileRelationEntry Model,
+    string DisplayName,
+    string PathText,
+    string MetaBadge,
+    string ChangeBadge,
+    bool HasChanges,
+    bool IsCandidateLayer,
+    bool IsOutgoing);
+
+public sealed record ProjectEvidenceRowViewModel(
+    DependencyEvidence Model,
+    string SourceFile,
+    int LineNumber,
+    string LineText,
+    string RawText,
+    string SideBadge,
+    string DiffBadge,
+    string ConditionText,
+    string CandidateDirsText,
+    bool HasCondition,
+    bool HasCandidateDirs,
+    string KindBadge = "",
+    bool HasKindBadge = false);
+
+public sealed record ProjectUnresolvedRowViewModel(
+    UnresolvedReference Model,
+    string LocationText,
+    string RawText,
+    string ReasonText,
+    string DetailText,
+    string CandidatesText,
+    bool HasCandidates);
+
+/// <summary>
+/// 中央地图与代码阅读页共享的右侧抽屉 ViewModel：目录（虚拟化按需展开） / 关系（一跳正反向） / 证据（100 条分页 + 未解析）。
+/// </summary>
+public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
+{
+    public const int EvidencePageSize = 100;
+
+    private sealed class TreeDirNode
+    {
+        public string Path { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public Dictionary<string, TreeDirNode> SubDirs { get; } = new(StringComparer.Ordinal);
+        public List<string> Files { get; } = [];
+        public int TotalFiles { get; set; }
+        public int ChangedFiles { get; set; }
+        public int ReviewedFiles { get; set; }
+    }
+
+    private TreeDirNode _treeRoot = new();
+    private HashSet<string> _expandedDirs = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, FileChangeItem> _changedFiles = new Dictionary<string, FileChangeItem>(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, bool> _reviewedFiles = new Dictionary<string, bool>(StringComparer.Ordinal);
+    private IReadOnlyList<DependencyEvidence> _allEdgeEvidences = [];
+
+    public ObservableCollection<ProjectTreeRowViewModel> TreeRows { get; } = [];
+    public ObservableCollection<ProjectRelationRowViewModel> OutgoingRelations { get; } = [];
+    public ObservableCollection<ProjectRelationRowViewModel> IncomingRelations { get; } = [];
+    public ObservableCollection<ProjectEvidenceRowViewModel> PagedEvidences { get; } = [];
+    public ObservableCollection<ProjectUnresolvedRowViewModel> UnresolvedItems { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDirectoryTab))]
+    [NotifyPropertyChangedFor(nameof(IsRelationsTab))]
+    [NotifyPropertyChangedFor(nameof(IsEvidenceTab))]
+    private ProjectDrawerTab _activeTab = ProjectDrawerTab.Directory;
+
+    [ObservableProperty]
+    private string? _selectedTreePath;
+
+    [ObservableProperty]
+    private string _relationsSubjectTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _relationsSubjectPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _isProjectLevelRelations;
+
+    [ObservableProperty]
+    private string _outgoingHeader = string.Empty;
+
+    [ObservableProperty]
+    private string _incomingHeader = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasNoRelations;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEvidenceEmptyHint))]
+    private string _evidenceEdgeTitle = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEvidenceEmptyHint))]
+    private int _evidenceTotalCount;
+
+    [ObservableProperty]
+    private int _evidencePageIndex;
+
+    [ObservableProperty]
+    private string _evidencePageSummary = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasEvidencePagination;
+
+    [ObservableProperty]
+    private bool _canPrevEvidencePage;
+
+    [ObservableProperty]
+    private bool _canNextEvidencePage;
+
+    [ObservableProperty]
+    private int _unresolvedCount;
+
+    [ObservableProperty]
+    private string _unresolvedHeader = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasPartialCoverage;
+
+    [ObservableProperty]
+    private string _partialCoverageText = string.Empty;
+
+    public bool IsDirectoryTab => ActiveTab == ProjectDrawerTab.Directory;
+    public bool IsRelationsTab => ActiveTab == ProjectDrawerTab.Relations;
+    public bool IsEvidenceTab => ActiveTab == ProjectDrawerTab.Evidence;
+
+    public event Action<string>? FileOpenRequested;
+    public event Action<string>? DirectoryLocateInMapRequested;
+    public event Action<ProjectRelationRowViewModel>? RelationClicked;
+    public event Action<DependencyEvidence>? EvidenceClicked;
+    public event Action<UnresolvedReference>? UnresolvedClicked;
+    public event Action? RetryBuildRequested;
+    public event Action? CloseRequested;
+    public event Action<ProjectTreeRowViewModel>? ScrollToTreeRowRequested;
+
+    public ProjectExplorerDrawerViewModel()
+    {
+        RefreshEmptyHeaders();
+    }
+
+    public void Clear()
+    {
+        _treeRoot = new TreeDirNode();
+        _edgePages.Clear();
+        _edgeId = null;
+        IsMapLoading = false;
+        SelectedTreeRow = null;
+        SelectedEvidenceRow = null;
+        SelectedUnresolvedRow = null;
+        _allEdgeEvidences = [];
+        TreeRows.Clear();
+        OutgoingRelations.Clear();
+        IncomingRelations.Clear();
+        PagedEvidences.Clear();
+        UnresolvedItems.Clear();
+        SelectedTreePath = null;
+        RelationsSubjectTitle = string.Empty;
+        RelationsSubjectPath = string.Empty;
+        IsProjectLevelRelations = false;
+        HasNoRelations = true;
+        EvidenceEdgeTitle = string.Empty;
+        EvidenceTotalCount = 0;
+        EvidencePageIndex = 0;
+        EvidencePageSummary = string.Empty;
+        HasEvidencePagination = false;
+        CanPrevEvidencePage = false;
+        CanNextEvidencePage = false;
+        UnresolvedCount = 0;
+        HasPartialCoverage = false;
+        PartialCoverageText = string.Empty;
+        RefreshEmptyHeaders();
+    }
+
+    public void LoadSnapshot(ProjectMapSnapshot snapshot, HashSet<string> expandedDirs)
+    {
+        SelectedEvidenceRow = null;
+        _expandedDirs = expandedDirs;
+        _changedFiles = snapshot.ChangedFiles;
+        _reviewedFiles = snapshot.ReviewedFiles;
+
+        BuildDirectoryTreeIndex(snapshot.AllFiles);
+        if (_expandedDirs.Count == 0)
+        {
+            // 首次打开时默认展开首层目录（若首层数量适中）
+            if (_treeRoot.SubDirs.Count <= 6)
+            {
+                foreach (var dir in _treeRoot.SubDirs.Keys)
+                {
+                    _expandedDirs.Add(dir);
+                }
+            }
+        }
+
+        RebuildVisibleTreeRows();
+        LoadUnresolvedAndCoverage(snapshot);
+    }
+
+    public void LocatePath(string path, bool selectDirectoryInTree = false)
+    {
+        var norm = ProjectMapGraphBuilder.NormalizeGitPath(path);
+        if (string.IsNullOrEmpty(norm))
+        {
+            return;
+        }
+
+        // 展开所有祖先目录
+        var segments = norm.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var limit = selectDirectoryInTree ? segments.Length : Math.Max(0, segments.Length - 1);
+        var acc = string.Empty;
+        for (var i = 0; i < limit; i++)
+        {
+            acc = string.IsNullOrEmpty(acc) ? segments[i] : $"{acc}/{segments[i]}";
+            _expandedDirs.Add(acc);
+        }
+
+        SelectedTreePath = norm;
+        RebuildVisibleTreeRows();
+
+        if (SelectedTreeRow is { } row)
+        {
+            ScrollToTreeRowRequested?.Invoke(row);
+        }
+    }
+
+    public void ToggleDirectoryExpanded(ProjectTreeRowViewModel row)
+    {
+        if (!row.IsDirectory) return;
+        if (!_expandedDirs.Add(row.Path))
+        {
+            _expandedDirs.Remove(row.Path);
+        }
+
+        RebuildVisibleTreeRows();
+    }
+
+    public void ActivateTreeRow(ProjectTreeRowViewModel row)
+    {
+        SelectedTreeRow = row;
+
+        if (row.IsDirectory)
+        {
+            ToggleDirectoryExpanded(row);
+            DirectoryLocateInMapRequested?.Invoke(row.Path);
+        }
+        else
+        {
+            FileOpenRequested?.Invoke(row.Path);
+        }
+    }
+
+    public void ShowRelations(FileRelationsSummary summary)
+    {
+        RelationsSubjectTitle = summary.SubjectDisplayName;
+        RelationsSubjectPath = string.IsNullOrEmpty(summary.SubjectPath) ? "/" : summary.SubjectPath;
+        IsProjectLevelRelations = summary.IsProjectLevelFallback;
+
+        OutgoingRelations.Clear();
+        foreach (var entry in summary.Outgoing)
+        {
+            OutgoingRelations.Add(CreateRelationRow(entry, isOutgoing: true));
+        }
+
+        IncomingRelations.Clear();
+        foreach (var entry in summary.Incoming)
+        {
+            IncomingRelations.Add(CreateRelationRow(entry, isOutgoing: false));
+        }
+
+        OutgoingHeader = AppLocalization.Format("Drawer_OutgoingHeader", OutgoingRelations.Count);
+        IncomingHeader = summary.ReverseScanComplete
+            ? AppLocalization.Format("Drawer_IncomingHeader", IncomingRelations.Count)
+            : AppLocalization.Format("Drawer_IncomingHeaderDiscovered", IncomingRelations.Count);
+        HasNoRelations = OutgoingRelations.Count == 0 && IncomingRelations.Count == 0;
+    }
+
+    public void ShowEdgeEvidence(DependencyEdge edge, string sourceName, string targetName, ProjectMapSnapshot snapshot)
+    {
+        _edgeId = edge.Id;
+        EvidenceEdgeTitle = $"{sourceName} → {targetName}";
+        _allEdgeEvidences = edge.Evidences;
+        EvidenceTotalCount = _allEdgeEvidences.Count;
+        EvidencePageIndex = _edgePages.GetValueOrDefault(edge.Id);
+        RebuildEvidencePage();
+        LoadUnresolvedAndCoverage(snapshot);
+    }
+
+    public void ClearEdgeEvidence(ProjectMapSnapshot? snapshot)
+    {
+        _edgeId = null;
+        EvidenceEdgeTitle = string.Empty;
+        _allEdgeEvidences = [];
+        EvidenceTotalCount = 0;
+        EvidencePageIndex = 0;
+        RebuildEvidencePage();
+        if (snapshot is not null)
+        {
+            LoadUnresolvedAndCoverage(snapshot);
+        }
+    }
+
+    public void RequestOpenRelation(ProjectRelationRowViewModel row) => RelationClicked?.Invoke(row);
+    public void RequestOpenEvidence(ProjectEvidenceRowViewModel row) => EvidenceClicked?.Invoke(row.Model);
+    public void RequestOpenUnresolved(ProjectUnresolvedRowViewModel row) => UnresolvedClicked?.Invoke(row.Model);
+
+    [RelayCommand]
+    private void SwitchToDirectoryTab() => ActiveTab = ProjectDrawerTab.Directory;
+
+    [RelayCommand]
+    private void SwitchToRelationsTab() => ActiveTab = ProjectDrawerTab.Relations;
+
+    [RelayCommand]
+    private void SwitchToEvidenceTab() => ActiveTab = ProjectDrawerTab.Evidence;
+
+    [RelayCommand]
+    private void PrevEvidencePage()
+    {
+        if (EvidencePageIndex <= 0) return;
+        EvidencePageIndex--;
+        RebuildEvidencePage();
+    }
+
+    [RelayCommand]
+    private void NextEvidencePage()
+    {
+        if (!CanNextEvidencePage) return;
+        EvidencePageIndex++;
+        RebuildEvidencePage();
+    }
+
+    [RelayCommand]
+    private void RetryBuild() => RetryBuildRequested?.Invoke();
+
+    [RelayCommand]
+    private void CloseDrawer() => CloseRequested?.Invoke();
+
+    public void RefreshLocalization()
+    {
+        OutgoingHeader = AppLocalization.Format("Drawer_OutgoingHeader", OutgoingRelations.Count);
+        IncomingHeader = AppLocalization.Format("Drawer_IncomingHeader", IncomingRelations.Count);
+        UpdateUnresolvedHeader();
+        RebuildEvidencePage();
+    }
+
+    private void RefreshEmptyHeaders()
+    {
+        OutgoingHeader = AppLocalization.Format("Drawer_OutgoingHeader", 0);
+        IncomingHeader = AppLocalization.Format("Drawer_IncomingHeader", 0);
+        UnresolvedHeader = AppLocalization.Format("Drawer_UnresolvedHeader", 0);
+    }
+
+    private void LoadUnresolvedAndCoverage(ProjectMapSnapshot snapshot)
+    {
+        SelectedUnresolvedRow = null;
+        UnresolvedItems.Clear();
+        // 仅展示未解析总数与前 200 条代表明细（优先仓内未解析，其次外部）
+        var ordered = snapshot.UnresolvedReferences
+            .OrderByDescending(u => u.IsPendingInRepo)
+            .ThenBy(u => u.SourceFile, StringComparer.Ordinal)
+            .ThenBy(u => u.LineNumber)
+            .Take(UnresolvedLimit)
+            .ToArray();
+
+        UnresolvedCount = snapshot.UnresolvedReferences.Count;
+        UpdateUnresolvedHeader();
+
+        foreach (var item in ordered)
+        {
+            var reasonText = item.Reason switch
+            {
+                UnresolvedReason.External => AppLocalization.GetString("Unresolved_External"),
+                UnresolvedReason.NotFound => AppLocalization.GetString("Unresolved_NotFound"),
+                UnresolvedReason.Ambiguous => AppLocalization.GetString("Unresolved_Ambiguous"),
+                UnresolvedReason.DynamicOrMacro => AppLocalization.GetString("Unresolved_DynamicOrMacro"),
+                UnresolvedReason.ConditionalOrVariable => AppLocalization.GetString("Unresolved_ConditionalOrVariable"),
+                UnresolvedReason.ConflictedIndex => AppLocalization.GetString("Unresolved_ConflictedIndex"),
+                UnresolvedReason.SyntaxErrorPartial => AppLocalization.GetString("Unresolved_SyntaxErrorPartial"),
+                UnresolvedReason.BudgetExceeded => AppLocalization.GetString("Unresolved_BudgetExceeded"),
+                _ => item.Reason.ToString()
+            };
+
+            var candidatesText = item.Candidates is { Count: > 0 }
+                ? string.Join(", ", item.Candidates.Take(4))
+                : string.Empty;
+
+            UnresolvedItems.Add(new ProjectUnresolvedRowViewModel(
+                item,
+                $"{item.SourceFile}:{item.LineNumber}",
+                item.RawText,
+                reasonText,
+                item.Detail ?? string.Empty,
+                candidatesText,
+                !string.IsNullOrEmpty(candidatesText)));
+        }
+
+        HasPartialCoverage = snapshot.Coverage.Status == ProjectMapBuildStatus.Partial;
+        if (HasPartialCoverage)
+        {
+            var total = snapshot.Coverage.TotalFiles?.ToString() ?? AppLocalization.GetString("Map_TotalUnknown");
+            PartialCoverageText = AppLocalization.Format("Map_PartialCoverageBanner", snapshot.Coverage.ScannedFiles, total);
+        }
+        else
+        {
+            PartialCoverageText = string.Empty;
+        }
+    }
+
+    private void RebuildEvidencePage()
+    {
+        SelectedEvidenceRow = null;
+        SelectedUnresolvedRow = null;
+        PagedEvidences.Clear();
+        if (_allEdgeEvidences.Count == 0)
+        {
+            EvidencePageSummary = string.Empty;
+            HasEvidencePagination = false;
+            CanPrevEvidencePage = false;
+            CanNextEvidencePage = false;
+            return;
+        }
+
+        var totalPages = Math.Max(1, (_allEdgeEvidences.Count + EvidencePageSize - 1) / EvidencePageSize);
+        EvidencePageIndex = Math.Clamp(EvidencePageIndex, 0, totalPages - 1);
+        if (_edgeId is not null)
+        {
+            if (EvidencePageIndex == 0) _edgePages.Remove(_edgeId);
+            else _edgePages[_edgeId] = EvidencePageIndex;
+        }
+        var skip = EvidencePageIndex * EvidencePageSize;
+        var pageItems = _allEdgeEvidences.Skip(skip).Take(EvidencePageSize);
+
+        foreach (var ev in pageItems)
+        {
+            var sideBadge = ev.Side == DiffSide.Left
+                ? AppLocalization.GetString("Map_SideOld")
+                : AppLocalization.GetString("Map_SideNew");
+            var diffBadge = ev.DiffKind switch
+            {
+                DependencyDiffKind.Added => "+",
+                DependencyDiffKind.Removed => "-",
+                _ => string.Empty
+            };
+            var condText = ev.IsConditional
+                ? (string.IsNullOrWhiteSpace(ev.ConditionExpression)
+                    ? AppLocalization.GetString("Map_ConditionalTag")
+                    : ev.ConditionExpression)
+                : ev.IsTypeOnly ? "type-only" : string.Empty;
+            var candDirs = ev.CandidateDirectories is { Count: > 0 }
+                ? AppLocalization.Format("Drawer_CandidateDirs", string.Join(", ", ev.CandidateDirectories.Take(4)))
+                : string.Empty;
+            var kindBadge = FormatEvidenceKindBadge(ev);
+
+            PagedEvidences.Add(new ProjectEvidenceRowViewModel(
+                ev,
+                ev.SourceFile,
+                ev.LineNumber,
+                $"L{ev.LineNumber}",
+                ev.RawText,
+                sideBadge,
+                diffBadge,
+                condText,
+                candDirs,
+                !string.IsNullOrEmpty(condText),
+                !string.IsNullOrEmpty(candDirs),
+                kindBadge,
+                !string.IsNullOrEmpty(kindBadge)));
+        }
+
+        var from = skip + 1;
+        var to = Math.Min(skip + EvidencePageSize, _allEdgeEvidences.Count);
+        EvidencePageSummary = AppLocalization.Format("Drawer_EvidencePageSummary", from, to, _allEdgeEvidences.Count);
+        HasEvidencePagination = totalPages > 1;
+        CanPrevEvidencePage = EvidencePageIndex > 0;
+        CanNextEvidencePage = EvidencePageIndex + 1 < totalPages;
+    }
+
+    private static string FormatEvidenceKindBadge(DependencyEvidence ev) => ev.Kind switch
+    {
+        DependencyReferenceKind.CppModuleImport => ev.IsReExport
+            ? AppLocalization.GetString("Map_KindCppModuleReExport")
+            : AppLocalization.GetString("Map_KindCppModuleImport"),
+        DependencyReferenceKind.CppModulePartitionImport => ev.IsReExport
+            ? AppLocalization.GetString("Map_KindCppPartitionReExport")
+            : AppLocalization.GetString("Map_KindCppPartitionImport"),
+        DependencyReferenceKind.CppHeaderUnitImport => ev.IsReExport
+            ? AppLocalization.GetString("Map_KindCppHeaderUnitReExport")
+            : AppLocalization.GetString("Map_KindCppHeaderUnit"),
+        DependencyReferenceKind.CppModuleImplementationOf => AppLocalization.GetString("Map_KindCppModuleImpl"),
+        _ => string.Empty
+    };
+
+    private static ProjectRelationRowViewModel CreateRelationRow(FileRelationEntry entry, bool isOutgoing)
+    {
+        var layerTag = entry.Layer == DependencyLayer.Candidate
+            ? AppLocalization.GetString("Map_LayerCandidateShort")
+            : entry.IsProjectLevelOnly
+                ? AppLocalization.GetString("Drawer_ProjectLevelTag")
+                : string.Empty;
+        var diffTag = entry.DiffKind switch
+        {
+            DependencyDiffKind.Added => "+",
+            DependencyDiffKind.Removed => "-",
+            _ => string.Empty
+        };
+        var meta = string.Join(" · ", new[] { layerTag, diffTag, $"×{entry.EvidenceCount}" }.Where(s => !string.IsNullOrEmpty(s)));
+        var changeBadge = entry.HasChanges
+            ? entry.ChangeStatus switch
+            {
+                FileChangeStatus.Added => "A",
+                FileChangeStatus.Deleted => "D",
+                FileChangeStatus.Renamed => "R",
+                FileChangeStatus.Untracked => "U",
+                _ => "M"
+            }
+            : string.Empty;
+
+        return new ProjectRelationRowViewModel(
+            entry,
+            entry.TargetDisplayName,
+            entry.TargetPath,
+            meta,
+            changeBadge,
+            entry.HasChanges,
+            entry.Layer == DependencyLayer.Candidate,
+            isOutgoing);
+    }
+
+    private void BuildDirectoryTreeIndex(IReadOnlyList<ProjectSnapshotFileEntry> files)
+    {
+        var root = new TreeDirNode();
+        foreach (var entry in files)
+        {
+            if (entry.IsDeleted) continue;
+            var norm = ProjectMapGraphBuilder.NormalizeGitPath(entry.Path);
+            if (norm.Length == 0) continue;
+
+            var parts = norm.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var curr = root;
+            var acc = string.Empty;
+            for (var i = 0; i < parts.Length - 1; i++)
+            {
+                var seg = parts[i];
+                acc = string.IsNullOrEmpty(acc) ? seg : $"{acc}/{seg}";
+                if (!curr.SubDirs.TryGetValue(seg, out var child))
+                {
+                    child = new TreeDirNode { Path = acc, Name = seg };
+                    curr.SubDirs[seg] = child;
+                }
+
+                curr = child;
+            }
+
+            curr.Files.Add(norm);
+        }
+
+        ComputeDirStats(root);
+        _treeRoot = root;
+    }
+
+    private (int Total, int Changed, int Reviewed) ComputeDirStats(TreeDirNode dir)
+    {
+        var total = 0;
+        var changed = 0;
+        var reviewed = 0;
+
+        foreach (var sub in dir.SubDirs.Values)
+        {
+            var stats = ComputeDirStats(sub);
+            total += stats.Total;
+            changed += stats.Changed;
+            reviewed += stats.Reviewed;
+        }
+
+        foreach (var file in dir.Files)
+        {
+            total++;
+            if (_changedFiles.ContainsKey(file))
+            {
+                changed++;
+                if (_reviewedFiles.TryGetValue(file, out var isRev) && isRev)
+                {
+                    reviewed++;
+                }
+            }
+        }
+
+        dir.TotalFiles = total;
+        dir.ChangedFiles = changed;
+        dir.ReviewedFiles = reviewed;
+        return (total, changed, reviewed);
+    }
+
+    private void RebuildVisibleTreeRows()
+    {
+        // ListBox clears its selection during Reset. Keep the path until the new rows exist.
+        SelectedTreeRow = null;
+        TreeRows.Clear();
+        AppendChildren(_treeRoot, depth: 0);
+        SelectedTreeRow = TreeRows.FirstOrDefault(r => r.Path == SelectedTreePath);
+    }
+
+    private void AppendChildren(TreeDirNode dir, int depth)
+    {
+        foreach (var sub in dir.SubDirs.Values.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var isExpanded = _expandedDirs.Contains(sub.Path);
+            var hasChildren = sub.SubDirs.Count > 0 || sub.Files.Count > 0;
+            var row = new ProjectTreeRowViewModel(
+                sub.Path,
+                sub.Name,
+                depth,
+                isDirectory: true,
+                isExpanded,
+                hasChildren,
+                sub.TotalFiles,
+                sub.ChangedFiles,
+                sub.ReviewedFiles,
+                sub.ChangedFiles > 0 ? FileChangeStatus.Modified : FileChangeStatus.Unchanged,
+                isReviewed: sub.ChangedFiles > 0 && sub.ReviewedFiles >= sub.ChangedFiles)
+            {
+                IsSelected = string.Equals(SelectedTreePath, sub.Path, StringComparison.Ordinal)
+            };
+            TreeRows.Add(row);
+
+            if (isExpanded)
+            {
+                AppendChildren(sub, depth + 1);
+            }
+        }
+
+        foreach (var file in dir.Files.OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+        {
+            _changedFiles.TryGetValue(file, out var change);
+            var isReviewed = _reviewedFiles.TryGetValue(file, out var rev) && rev;
+            var row = new ProjectTreeRowViewModel(
+                file,
+                Path.GetFileName(file),
+                depth,
+                isDirectory: false,
+                isExpanded: false,
+                hasChildren: false,
+                fileCount: 1,
+                changedCount: change is not null ? 1 : 0,
+                reviewedCount: isReviewed ? 1 : 0,
+                changeStatus: change?.Status ?? FileChangeStatus.Unchanged,
+                isReviewed: isReviewed)
+            {
+                IsSelected = string.Equals(SelectedTreePath, file, StringComparison.Ordinal)
+            };
+            TreeRows.Add(row);
+        }
+    }
+
+    private const int UnresolvedLimit = 200;
+    private readonly Dictionary<string, int> _edgePages = new(StringComparer.Ordinal);
+    private string? _edgeId;
+
+    [ObservableProperty]
+    private ProjectTreeRowViewModel? _selectedTreeRow;
+
+    [ObservableProperty]
+    private ProjectEvidenceRowViewModel? _selectedEvidenceRow;
+
+    [ObservableProperty]
+    private ProjectUnresolvedRowViewModel? _selectedUnresolvedRow;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEvidenceEmptyHint))]
+    private bool _isMapLoading;
+
+    public bool ShowEvidenceEmptyHint => !IsMapLoading && EvidenceTotalCount == 0 && EvidenceEdgeTitle.Length == 0;
+
+    partial void OnSelectedTreeRowChanged(ProjectTreeRowViewModel? oldValue, ProjectTreeRowViewModel? newValue)
+    {
+        if (oldValue is not null) oldValue.IsSelected = false;
+        if (newValue is null) return;
+        SelectedTreePath = newValue.Path;
+        newValue.IsSelected = true;
+    }
+
+    partial void OnSelectedEvidenceRowChanged(ProjectEvidenceRowViewModel? value)
+    {
+        if (value is not null) SelectedUnresolvedRow = null;
+    }
+
+    partial void OnSelectedUnresolvedRowChanged(ProjectUnresolvedRowViewModel? value)
+    {
+        if (value is not null) SelectedEvidenceRow = null;
+    }
+
+    private void UpdateUnresolvedHeader() =>
+        UnresolvedHeader = UnresolvedCount > UnresolvedLimit
+            ? AppLocalization.Format("Drawer_UnresolvedHeaderLimited", UnresolvedCount, UnresolvedLimit)
+            : AppLocalization.Format("Drawer_UnresolvedHeader", UnresolvedCount);
+}
