@@ -273,4 +273,15 @@ public sealed class ReviewStorageAndExportTests : IDisposable
             Directory.Delete(_tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task PreviewTabs_DefaultOnAndPersistWhenDisabled()
+    {
+        var paths = new AppPaths(_tempDir);
+        var storage = new SqliteStorage(paths);
+        var settings = await storage.GetSettingsAsync();
+        Assert.True(settings.UsePreviewTabs);
+        await storage.SaveSettingsAsync(settings with { UsePreviewTabs = false });
+        Assert.False((await new SqliteStorage(paths).GetSettingsAsync()).UsePreviewTabs);
+    }
 }

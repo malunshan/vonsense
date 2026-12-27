@@ -343,4 +343,27 @@ public sealed class GitIntegrationTests : IDisposable
 
         Directory.Delete(path, recursive: true);
     }
+
+    [Fact]
+    public async Task NavigationLookup_SearchAndSymbolsUseIndexForUnstagedLeftAndStagedRight()
+    {
+        (await _runner.RunAsync(_repoDir, ["init"])).EnsureSuccess();
+        const string path = "文件 example.cs";
+        var fullPath = Path.Combine(_repoDir, path);
+        await File.WriteAllTextAsync(fullPath, "public class OnlyInIndex {}");
+        (await _runner.RunAsync(_repoDir, ["add", "--", path])).EnsureSuccess();
+        await File.WriteAllTextAsync(fullPath, "public class OnlyOnDisk {}");
+        await File.WriteAllTextAsync(Path.Combine(_repoDir, "new.cs"), "public class Untracked {}");
+        var staged = new WorkingTreeTarget(true);
+        Assert.Equal(staged, await _git.GetLookupTargetAsync(_repoDir, new WorkingTreeTarget(), DiffSide.Left));
+        Assert.Equal(staged, await _git.GetLookupTargetAsync(_repoDir, staged, DiffSide.Right));
+        Assert.Equal(new SingleCommitTarget("HEAD"), await _git.GetLookupTargetAsync(_repoDir, staged, DiffSide.Left));
+        Assert.Equal(path, Assert.Single(await _git.ListRepositoryFilesAsync(_repoDir, indexOnly: true)));
+        Assert.Equal(path, Assert.Single(await _git.SearchTextAsync(_repoDir, "OnlyInIndex", indexOnly: true)).FilePath);
+        Assert.Empty(await _git.SearchTextAsync(_repoDir, "OnlyOnDisk", indexOnly: true));
+        var symbols = new VonSense.Intelligence.TreeSitterSymbolService(_git);
+        Assert.NotEmpty(await symbols.SearchSymbolsAsync(_repoDir, staged, "OnlyInIndex"));
+        Assert.Empty(await symbols.SearchSymbolsAsync(_repoDir, staged, "OnlyOnDisk"));
+        Assert.NotEmpty(await symbols.SearchSymbolsAsync(_repoDir, new WorkingTreeTarget(), "OnlyOnDisk"));
+    }
 }

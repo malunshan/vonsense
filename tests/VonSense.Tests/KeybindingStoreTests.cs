@@ -85,4 +85,33 @@ public sealed class KeybindingStoreTests : IDisposable
             Directory.Delete(_tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void NavigationDefaults_ResolveAndAllowRebinding()
+    {
+        var paths = new AppPaths(_tempDir);
+        var store = new KeybindingStore(paths);
+        Assert.Equal(AppCommandIds.RecentTab, store.ResolveCommand("Ctrl+Tab"));
+        Assert.Equal(AppCommandIds.ReverseRecentTab, store.ResolveCommand("Ctrl+Shift+Tab"));
+        Assert.Equal(AppCommandIds.PreviousTab, store.ResolveCommand("Primary+PageUp"));
+        Assert.Equal(AppCommandIds.NextTab, store.ResolveCommand("Primary+PageDown"));
+        Assert.Equal(AppCommandIds.PinTab, store.ResolveCommand("Primary+Shift+Enter"));
+        Assert.Equal(AppCommandIds.NextUnreviewed, store.ResolveCommand("Alt+N"));
+        store.SetBinding(AppCommandIds.NextUnreviewed, "Alt+F8");
+        Assert.Equal(AppCommandIds.NextUnreviewed, new KeybindingStore(paths).ResolveCommand("Alt+F8"));
+    }
+
+    [Theory]
+    [InlineData("pageup", "PageUp", AppCommandIds.PreviousTab)]
+    [InlineData("Prior", "PageUp", AppCommandIds.PreviousTab)]
+    [InlineData("pRiOr", "PageUp", AppCommandIds.PreviousTab)]
+    [InlineData("pagedown", "PageDown", AppCommandIds.NextTab)]
+    [InlineData("Next", "PageDown", AppCommandIds.NextTab)]
+    [InlineData("nExT", "PageDown", AppCommandIds.NextTab)]
+    public void PageKeyAliases_ResolveWithCanonicalCase(string alias, string canonical, string command)
+    {
+        var store = new KeybindingStore(new AppPaths(_tempDir));
+        Assert.Equal($"Primary+{canonical}", KeybindingStore.NormalizeGesture($"Primary+{alias}"));
+        Assert.Equal(command, store.ResolveCommand($"Primary+{alias}"));
+    }
 }

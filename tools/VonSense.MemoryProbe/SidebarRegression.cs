@@ -22,6 +22,9 @@ internal static partial class Program
         public TaskCompletionSource<IReadOnlyList<GitBranch>>? Branches { get; set; }
         public TaskCompletionSource<IReadOnlyList<FileChangeItem>>? Files { get; set; }
         public int FileWrites { get; private set; }
+        public TaskCompletionSource<BlameDocument>? Blame { get; set; }
+        public CancellationToken BlameToken { get; private set; }
+        public CancellationToken FilesToken { get; private set; }
 
         private async Task CommitAfterAsync(Task gate, MethodInfo method, object?[]? args)
         {
@@ -48,7 +51,16 @@ internal static partial class Program
             if (method.Name == nameof(IGitService.GetBranchesAsync) && Branches is { } branches)
                 return branches.Task;
             if (method.Name is nameof(IGitService.GetTargetFilesAsync) or nameof(IGitService.GetCommitFilesAsync)
-                && Files is { } files) return files.Task;
+                && Files is { } files)
+            {
+                FilesToken = args!.OfType<CancellationToken>().Single();
+                return files.Task;
+            }
+            if (method.Name == nameof(IGitService.GetBlameAsync) && Blame is { } blame)
+            {
+                BlameToken = args!.OfType<CancellationToken>().Single();
+                return blame.Task;
+            }
             if (method.Name is nameof(IGitService.DiscardFileAsync) or nameof(IGitService.StageHunkAsync)
                 or nameof(IGitService.UnstageHunkAsync) or nameof(IGitService.DiscardHunkAsync))
             {
@@ -63,6 +75,8 @@ internal static partial class Program
             return result;
         }
     }
+
+    private static IGitService CreateDelayedGit() => DispatchProxy.Create<IGitService, DelayedGit>();
 
     private static async Task CheckSidebarRacesAsync(string root, SqliteStorage storage, KeybindingStore keys)
     {
@@ -79,7 +93,7 @@ internal static partial class Program
         RunGit(a, "add", "file.txt");
         RunGit(a, "commit", "-qm", "initial");
         RunGit(a, "branch", "other");
-        var git = DispatchProxy.Create<IGitService, DelayedGit>();
+        var git = CreateDelayedGit();
         var delayed = (DelayedGit)git;
         using var vm = new MainWindowViewModel(git, storage, keys, new NullSymbolService());
         await vm.InitializeAsync([b, a]);

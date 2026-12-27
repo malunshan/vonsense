@@ -189,6 +189,113 @@ public sealed class TreeSitterSymbolTests : IDisposable
     }
 
     [Fact]
+    public void Extractor_ShouldPreserveCpp20SymbolsAfterConditionalImportInsideIfdef()
+    {
+        var ixx = """
+            module;
+            #include <vector>
+            export module mushroom.render;
+            #ifdef USE_VULKAN
+            export import mushroom.vk;
+            #else
+            import mushroom.gl;
+            #endif
+            export namespace mushroom::render {
+            export class FrameGraph {
+            public:
+                void Execute();
+            };
+            export int BuildPasses(int count) { return count; }
+            }
+            """;
+
+        var syms = TreeSitterSymbolExtractor.ExtractSymbols("src/render/frame_graph.mxx", ixx);
+        Assert.Contains(syms, s => s.SymbolName == "FrameGraph" && s.LineNumber == 10);
+        Assert.Contains(syms, s => s.SymbolName == "Execute" && s.LineNumber == 12);
+        Assert.Contains(syms, s => s.SymbolName == "BuildPasses" && s.LineNumber == 14);
+    }
+
+    [Fact]
+    public void Extractor_ShouldHandleBomU8CharLiteralAndPrefixedRawStringsWithIfdefImport()
+    {
+        var ixx =
+            "\uFEFF#ifdef USE_V2\n" +
+            "export import mushroom.v2;\n" +
+            "#endif\n" +
+            "export module mushroom.edges;\n" +
+            "constexpr char8_t kOpen = u8'{';\n" +
+            "constexpr int kMask = 0b1010'0101;\n" +
+            "const char8_t* kRaw = u8R\"tag(\n" +
+            "export class FakeInU8Raw {};\n" +
+            ")tag\";\n" +
+            "const wchar_t* kWide = LR\"(\n" +
+            "export class FakeInWideRaw {};\n" +
+            ")\";\n" +
+            "export class RealAfterEdges {\n" +
+            "public:\n" +
+            "    void Tick();\n" +
+            "};\n";
+
+        var syms = TreeSitterSymbolExtractor.ExtractSymbols("src/edges.ixx", ixx);
+        Assert.Contains(syms, s => s.SymbolName == "RealAfterEdges" && s.LineNumber == 13);
+        Assert.Contains(syms, s => s.SymbolName == "Tick" && s.LineNumber == 15);
+        Assert.DoesNotContain(syms, s => s.SymbolName is "FakeInU8Raw" or "FakeInWideRaw");
+    }
+
+    [Fact]
+    public void Extractor_ShouldHandleSpacedHashIfLineSplicesAndQuotedBracketsInImportAttr()
+    {
+        var ixx =
+            "# if USE_V2\n" +
+            "import mushroom.v2 [[vendor::tag(\"]]\")]];\n" +
+            "import \\\n" +
+            " mushroom.v3;\n" +
+            "# endif\n" +
+            "// hidden \\\n" +
+            "class FakeCommented {};\n" +
+            "#define X /*\n" +
+            "class FakeInMacroComment {};\n" +
+            "*/\n" +
+            "class RealSymbolAfterSplices {\n" +
+            "public:\n" +
+            "    void Run();\n" +
+            "};\n";
+
+        var sanitized = TreeSitterSymbolExtractor.PrepareSourceForParsing(SupportedSyntaxLanguage.Cpp, ixx);
+        Assert.DoesNotContain("mushroom.v2", sanitized, StringComparison.Ordinal);
+        Assert.DoesNotContain("mushroom.v3", sanitized, StringComparison.Ordinal);
+
+        var syms = TreeSitterSymbolExtractor.ExtractSymbols("src/spaced.ixx", ixx);
+        Assert.Contains(syms, s => s.SymbolName == "RealSymbolAfterSplices" && s.LineNumber == 11);
+        Assert.Contains(syms, s => s.SymbolName == "Run" && s.LineNumber == 13);
+        Assert.DoesNotContain(syms, s => s.SymbolName is "FakeCommented" or "FakeInMacroComment");
+    }
+
+    [Fact]
+    public void Extractor_ShouldHandlePreprocessorDigitSeparatorAndRawStringBeforeSymbols()
+    {
+        var cpp =
+            "#define N 1'000 /*\n" +
+            "class FakeInDigitComment {};\n" +
+            "*/\n" +
+            "class RealAfterDigitMacro {};\n" +
+            "#define MSG R\"(text\n" +
+            "class FakeInRawMacro {};\n" +
+            ")\"\n" +
+            "class RealAfterRawMacro {};\n" +
+            "#ifdef USE_MOD\n" +
+            "export import mushroom.core;\n" +
+            "#endif\n" +
+            "export class RealAfterCondImport {};\n";
+
+        var syms = TreeSitterSymbolExtractor.ExtractSymbols("src/pp_edges.ixx", cpp);
+        Assert.Contains(syms, s => s.SymbolName == "RealAfterDigitMacro" && s.LineNumber == 4);
+        Assert.Contains(syms, s => s.SymbolName == "RealAfterRawMacro" && s.LineNumber == 8);
+        Assert.Contains(syms, s => s.SymbolName == "RealAfterCondImport" && s.LineNumber == 12);
+        Assert.DoesNotContain(syms, s => s.SymbolName is "FakeInDigitComment" or "FakeInRawMacro");
+    }
+
+    [Fact]
     public async Task SymbolService_ShouldJumpFromCppToCppmModuleDefinition()
     {
         var repoDir = Path.Combine(Path.GetTempPath(), "VonSense_CppmTests_" + Guid.NewGuid().ToString("N"));

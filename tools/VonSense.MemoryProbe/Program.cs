@@ -33,7 +33,7 @@ internal static partial class Program
         {
             var repo = temp.CreateSubdirectory("repo").FullName;
             RunGit(repo, "init", "-q");
-            if (args is ["--desktop"])
+            if (args is ["--desktop"] or ["--navigation"] or ["--project-map"])
             {
                 PrepareDesktopRepo(repo);
                 VonSense.App.Program.BuildAvaloniaApp().SetupWithoutStarting();
@@ -43,7 +43,7 @@ internal static partial class Program
                 {
                     try
                     {
-                        await MeasureDesktopAsync(repo, Path.Combine(temp.FullName, "settings"));
+                        await MeasureDesktopAsync(repo, Path.Combine(temp.FullName, "settings"), args[0]);
                         result.SetResult();
                     }
                     catch (Exception ex)
@@ -157,6 +157,7 @@ internal static partial class Program
         var lines = Enumerable.Range(0, 6000).Select(i => $"// example line {i}").ToArray();
         var small = lines.Take(200).ToArray();
         small[0] = "public class ProbeDestination {}";
+        small[50] = "// " + new string('x', 400); // 测试水平滚动与光标独立保存。
         foreach (var file in files) File.WriteAllLines(file, file == files[0] ? small : lines);
         RunGit(repo, "add", "--", ".");
         RunGit(repo, "-c", "user.name=Probe", "-c", "user.email=probe@example.invalid",
@@ -165,7 +166,7 @@ internal static partial class Program
         foreach (var file in files) File.WriteAllLines(file, file == files[0] ? small : lines);
     }
 
-    private static async Task MeasureDesktopAsync(string repo, string settings)
+    private static async Task MeasureDesktopAsync(string repo, string settings, string mode)
     {
         var paths = new AppPaths(settings);
         var git = new GitService();
@@ -183,6 +184,16 @@ internal static partial class Program
             await vm.InitializeAsync([]);
             var host = window.GetControl<Border>("WorkspaceHost");
             if (host.Child is not null) throw new InvalidDataException("Workspace created before opening");
+            if (mode == "--navigation")
+            {
+                await CheckTabNavigationAsync(window, vm, host, repo, storage, keys);
+                return;
+            }
+            if (mode == "--project-map")
+            {
+                await CheckProjectMapAsync(window, vm, host, Path.GetDirectoryName(repo)!, storage, keys);
+                return;
+            }
             // 跳过 glyf 后，首屏可能还没有发生 GC。只在启动采样前主动回收一次。
             await SnapshotAsync("startup", collect: true);
             for (var pass = 1; pass <= 5; pass++)
@@ -210,6 +221,8 @@ internal static partial class Program
             await CheckDefinitionNavigationAsync(vm);
             await CheckMultiRepoAndVirtualizationAsync(vm, host, storage, repo);
             await CheckSidebarRacesAsync(Path.GetDirectoryName(repo)!, storage, keys);
+            await CheckTabNavigationAsync(window, vm, host, repo, storage, keys);
+            await CheckProjectMapAsync(window, vm, host, Path.GetDirectoryName(repo)!, storage, keys);
             CheckGrammarBudget();
             CheckLocalizedBindings(window);
         }
