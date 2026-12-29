@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Platform;
+using VonSense.Core.Models;
 using VonSense.Core.Helpers;
 
 namespace VonSense.App.Services;
@@ -19,7 +21,13 @@ internal static class Win32GraphicsHelper
 
     private static readonly Guid IdxgiFactory1Iid = new("770aae78-f26f-4dba-a829-253c83d1b387");
 
-    public static Win32PlatformOptions? TryCreatePlatformOptions(bool hardwareAcceleration)
+    private static readonly Guid IdxgiFactory6Iid = new("c1b6694f-ff09-44a9-b03c-77900a0a1d17");
+    private static readonly Guid IdxgiAdapter1Iid = new("29038f61-3839-4626-91fd-086879011a05");
+
+    public static bool SupportsGpuPreference => OperatingSystem.IsWindows() &&
+        WindowsRenderingPolicyHelper.IsNativeX64(RuntimeInformation.ProcessArchitecture, RuntimeInformation.OSArchitecture);
+
+    public static Win32PlatformOptions? TryCreatePlatformOptions(WindowsRenderingModePreference saved)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -27,7 +35,18 @@ internal static class Win32GraphicsHelper
         }
 
         var preference = WindowsRenderingPolicyHelper.ResolvePreference(
-            Environment.GetEnvironmentVariable(WindowsRenderingPolicyHelper.RenderingModeEnvVar), hardwareAcceleration);
+            Environment.GetEnvironmentVariable(WindowsRenderingPolicyHelper.RenderingModeEnvVar), saved);
+
+        if (preference is WindowsRenderingPreference.HighPerformanceGpu or WindowsRenderingPreference.PowerSavingGpu)
+        {
+            // 不干预 ARM64 上 Avalonia 的 Adreno 兼容逻辑。
+            if (!SupportsGpuPreference) return null;
+            return new Win32PlatformOptions
+            {
+                RenderingMode = [Win32RenderingMode.AngleEgl, Win32RenderingMode.Software],
+                GraphicsAdapterSelectionCallback = adapters => SelectAdapter(adapters, preference)
+            };
+        }
 
         WindowsGraphicsAdapterInfo? primaryAdapter = null;
         if (preference == WindowsRenderingPreference.Auto)
@@ -148,6 +167,55 @@ internal static class Win32GraphicsHelper
         var vtable = *(nint**)comObject;
         var release = (delegate* unmanaged[Stdcall]<nint, uint>)vtable[2];
         _ = release(comObject);
+    }
+
+    // 设备重建时重新枚举。DXGI 的偏好顺序与 Avalonia 列表顺序可能不同。
+    private static unsafe int SelectAdapter(
+        IReadOnlyList<PlatformGraphicsDeviceAdapterDescription> adapters, WindowsRenderingPreference preference)
+    {
+        nint factory = 0;
+        try
+        {
+            if (adapters.Count == 0) return 0;
+            var factoryId = IdxgiFactory6Iid;
+            if (CreateDXGIFactory1(&factoryId, &factory) != 0 || factory == 0) return 0;
+
+            var luids = adapters.Select(a => a.DeviceLuid).ToArray();
+            var adapterId = IdxgiAdapter1Iid;
+            // IDXGIFactory6::EnumAdapterByGpuPreference，HIGH_PERFORMANCE=2，MINIMUM_POWER=1。
+            var enumerate = (delegate* unmanaged[Stdcall]<nint, uint, int, Guid*, nint*, int>)(*(nint**)factory)[29];
+            var order = preference == WindowsRenderingPreference.HighPerformanceGpu ? 2 : 1;
+            for (uint i = 0; ; i++)
+            {
+                nint adapter = 0;
+                try
+                {
+                    // DXGI_ERROR_NOT_FOUND（枚举结束）与其他失败均回到默认索引。
+                    if (enumerate(factory, i, order, &adapterId, &adapter) != 0 || adapter == 0) return 0;
+                    var getDesc = (delegate* unmanaged[Stdcall]<nint, DxgiAdapterDesc1*, int>)(*(nint**)adapter)[10];
+                    DxgiAdapterDesc1 desc = default;
+                    if (getDesc(adapter, &desc) != 0) return 0;
+                    uint? type = TryQueryAdapterTypeFlags(desc.AdapterLuid, out var flags) ? flags : null;
+                    if (!WindowsRenderingPolicyHelper.IsRenderingAdapter(desc.Flags, type)) continue;
+
+                    var luid = ((ulong)unchecked((uint)desc.AdapterLuid.HighPart) << 32) | desc.AdapterLuid.LowPart;
+                    var index = WindowsRenderingPolicyHelper.FindAdapterIndex(luid, luids);
+                    if (index >= 0) return index;
+                }
+                finally
+                {
+                    ReleaseComPointer(adapter);
+                }
+            }
+        }
+        catch
+        {
+            return 0;
+        }
+        finally
+        {
+            ReleaseComPointer(factory);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

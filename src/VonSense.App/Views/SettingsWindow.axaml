@@ -107,9 +107,13 @@
               </Border>
               <Border Classes="group" IsVisible="{Binding IsWindows}">
                 <StackPanel Spacing="4">
-                  <CheckBox IsChecked="{Binding WindowsHardwareAcceleration}" MinWidth="0"
-                            Content="{loc:Tr Settings_HardwareAcceleration}" />
-                  <TextBlock Classes="hint" TextWrapping="Wrap" Text="{loc:Tr Settings_HardwareAccelerationHint}" />
+                  <TextBlock Classes="label" Text="{loc:Tr Settings_RenderingMode}" />
+                  <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding RenderingOptions}"
+                            SelectedItem="{Binding SelectedRenderingOption, Mode=TwoWay}" />
+                  <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding SupportsGpuPreference}"
+                             Text="{loc:Tr Settings_RenderingHint}" />
+                  <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding !SupportsGpuPreference}"
+                             Text="{loc:Tr Settings_RenderingBasicHint}" />
                 </StackPanel>
               </Border>
               <Border Classes="group">

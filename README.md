@@ -127,7 +127,8 @@ dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop
 通过右上角的设置按钮或 `Primary+,` 打开设置。同一主窗口会记住上次打开的分区。
 
 - **常规** 可切换界面语言、主题和默认差异布局，也可浏览或检查 Git 路径。切换主题会保留当前文件的分栏或单栏布局。
-- **Windows 渲染** 默认优先使用硬件加速，GPU 不可用时回退到软件渲染。可在「常规」取消勾选「启用硬件加速」以使用软件渲染，保存并重启后生效。环境变量 `VONSENSE_RENDERING_MODE` 可临时覆盖开关，支持 `software`、`hardware` 和按显卡类型选择的 `auto`。
+- **Windows 渲染** 在「常规」中选择渲染偏好，保存并重启后生效。默认使用「系统默认」，也可选择 CPU 软件渲染。原生 Windows x64 另提供高性能 GPU 优先（通常为独显）和节能 GPU 优先（通常为核显）。按 Windows 排序选择可用设备，未检测到独显时可选核显。硬件初始化失败时可能直接回退到 CPU。
+  - 环境变量 `VONSENSE_RENDERING_MODE` 可临时覆盖偏好。`software` / `sw` / `cpu` 强制软件渲染，`hardware` / `hw` / `gpu` / `angle` 使用默认硬件路径，`auto` 按主适配器类型决定是否使用软件渲染。`high-performance` / `high_performance` 和 `power-saving` / `power_saving` 分别优先高性能和节能 GPU，在非原生 x64 上使用系统默认。
 - **编辑器与差异** 默认内置开源 **JetBrains Mono** 字体（SIL OFL 1.1，见 `src/VonSense.App/Assets/Fonts/OFL.txt`），不依赖系统预装字体；其余快捷字体预设会自动检测本机已安装的等宽字体，切换或手动输入其他系统字体时也会自动回退到内置等宽字体。可预览代码字体、字号和亮暗配色；自定义色值无效时，保存操作会定位到错误字段并保留输入。
 - **快捷键** 支持按命令名、分类、命令 ID 或实际按键（如 `Ctrl+P`）搜索。可以只看已修改的绑定，重置全部后可在下次修改前撤销。
 - **代码智能** 可配置各语言的 LSP 命令和参数。路径检查只查找可执行文件，不会启动 Git 或语言服务器。

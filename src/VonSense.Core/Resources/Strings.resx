@@ -613,4 +613,12 @@
   <data name="Map_KindCppModuleImpl" xml:space="preserve"><value>module impl</value></data>
   <data name="Drawer_EvidenceEmptyHint" xml:space="preserve"><value>Select a dependency edge on the project map to see its declarations. Click a declaration to open the source.</value></data>
   <data name="Drawer_UnresolvedHeaderLimited" xml:space="preserve"><value>Unresolved references ({0}, showing first {1})</value></data>
+  <data name="Settings_RenderingMode" xml:space="preserve"><value>Rendering preference</value></data>
+  <data name="Settings_RenderingDefault" xml:space="preserve"><value>System default</value></data>
+  <data name="Settings_RenderingHighPerformance" xml:space="preserve"><value>Prefer high-performance GPU</value></data>
+  <data name="Settings_RenderingPowerSaving" xml:space="preserve"><value>Prefer power-saving GPU</value></data>
+  <data name="Settings_RenderingSoftware" xml:space="preserve"><value>CPU software rendering</value></data>
+  <data name="Settings_RenderingHint" xml:space="preserve"><value>High performance prefers a discrete GPU and can use an integrated GPU if none is detected. If hardware initialization fails, rendering may fall back directly to the CPU. Save and restart VonSense to apply.</value></data>
+  <data name="Settings_RenderingBasicHint" xml:space="preserve"><value>Only system default and CPU software rendering are available on this device. Save and restart VonSense to apply.</value></data>
+  <data name="Settings_RenderingSaved" xml:space="preserve"><value>Saved. Restart VonSense to apply the rendering preference.</value></data>
 </root>

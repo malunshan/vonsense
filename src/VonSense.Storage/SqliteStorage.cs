@@ -212,12 +212,19 @@ public sealed class SqliteStorage : IAppStorage
             : defaults.Language;
 
         var preindex = bool.TryParse(map.GetValueOrDefault("preindex_symbols"), out var enabled) && enabled;
-        var acceleration = bool.TryParse(map.GetValueOrDefault("windows_hardware_acceleration"), out var hardware)
-            ? hardware
-            : defaults.WindowsHardwareAcceleration;
+        var preference = map.GetValueOrDefault("windows_gpu_preference") switch
+        {
+            "default" => WindowsRenderingModePreference.SystemDefault,
+            "high_performance" => WindowsRenderingModePreference.HighPerformanceGpu,
+            "power_saving" => WindowsRenderingModePreference.PowerSavingGpu,
+            "software" => WindowsRenderingModePreference.Software,
+            _ => bool.TryParse(map.GetValueOrDefault("windows_hardware_acceleration"), out var hardware) && !hardware
+                ? WindowsRenderingModePreference.Software : WindowsRenderingModePreference.SystemDefault
+        };
         var previewTabs = map.TryGetValue("use_preview_tabs", out var rawPreview) && bool.TryParse(rawPreview, out var preview)
             ? preview : defaults.UsePreviewTabs;
-        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings, language, preindex, acceleration, previewTabs);
+        return new AppSettings(theme, fontFamily, fontSize, diffLayout, customGit, diffColors, lspSettings, language, preindex, UsePreviewTabs: previewTabs)
+        { WindowsGpuPreference = preference };
     }
 
     public async Task SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
@@ -237,6 +244,13 @@ public sealed class SqliteStorage : IAppStorage
             ("custom_git_path", settings.CustomGitPath),
             ("diff_color_palette", paletteJson),
             ("preindex_symbols", settings.PreindexSymbols.ToString()),
+            ("windows_gpu_preference", settings.WindowsGpuPreference switch
+            {
+                WindowsRenderingModePreference.HighPerformanceGpu => "high_performance",
+                WindowsRenderingModePreference.PowerSavingGpu => "power_saving",
+                WindowsRenderingModePreference.Software => "software",
+                _ => "default"
+            }),
             ("windows_hardware_acceleration", settings.WindowsHardwareAcceleration.ToString()),
             ("lsp_settings", lspJson),
             ("language", settings.Language.ToString()),

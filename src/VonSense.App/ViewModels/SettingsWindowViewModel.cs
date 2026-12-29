@@ -30,6 +30,11 @@ public sealed record DiffPresetOption(DiffColorPreset Preset, string DisplayName
     public override string ToString() => DisplayName;
 }
 
+public sealed record RenderingOption(WindowsRenderingModePreference Mode, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
 public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposable
 {
     private readonly IKeybindingService _keybindingService;
@@ -78,7 +83,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     private DiffPresetOption _selectedDiffPresetOption = null!;
 
     [ObservableProperty] private bool _preindexSymbols;
-    [ObservableProperty] private bool _windowsHardwareAcceleration;
+    [ObservableProperty] private RenderingOption _selectedRenderingOption = null!;
     [ObservableProperty] private bool _usePreviewTabs;
     public bool IsWindows => OperatingSystem.IsWindows();
     [ObservableProperty] private bool _lspEnabled;
@@ -126,13 +131,12 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         _customGitPath = currentSettings.CustomGitPath;
 
         var palette = currentSettings.EffectiveDiffColors;
-        RebuildLocalizedOptions(currentSettings.Language, currentSettings.Theme, currentSettings.DefaultDiffLayout, palette.Preset);
+        RebuildLocalizedOptions(currentSettings.Language, currentSettings.Theme, currentSettings.DefaultDiffLayout, palette.Preset, currentSettings.WindowsGpuPreference);
         Dark = new(palette.Dark, OnColorEdited);
         Light = new(palette.Light, OnColorEdited);
         _isLightPreview = currentSettings.Theme == AppThemeMode.Light;
         var lsp = currentSettings.EffectiveLsp;
         _preindexSymbols = currentSettings.PreindexSymbols;
-        _windowsHardwareAcceleration = currentSettings.WindowsHardwareAcceleration;
         _usePreviewTabs = currentSettings.UsePreviewTabs;
         _lspEnabled = lsp.Enabled;
         Servers =
@@ -162,6 +166,9 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
 
     partial void OnKeybindingSearchQueryChanged(string value) => ReloadKeybindings();
     partial void OnOnlyCustomizedChanged(bool value) => ReloadKeybindings();
+    public IReadOnlyList<RenderingOption> RenderingOptions { get; private set; } = [];
+    public bool SupportsGpuPreference => Win32GraphicsHelper.SupportsGpuPreference;
+
     partial void OnSelectedLanguageOptionChanged(LanguageOption value)
     {
         if (_suppressOptionSync || value is null) return;
@@ -323,7 +330,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
     }
     partial void OnCodeFontSizeChanged(double value) => RefreshChanges();
     partial void OnPreindexSymbolsChanged(bool value) => RefreshChanges();
-    partial void OnWindowsHardwareAccelerationChanged(bool value) => RefreshChanges();
+    partial void OnSelectedRenderingOptionChanged(RenderingOption value) => RefreshChanges();
     partial void OnUsePreviewTabsChanged(bool value) => RefreshChanges();
     partial void OnLspEnabledChanged(bool value) => RefreshChanges();
 
@@ -334,7 +341,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         var saved = _lastSavedSettings;
         HasGeneralChanges = draft.Theme != saved.Theme || draft.DefaultDiffLayout != saved.DefaultDiffLayout
             || draft.CustomGitPath != saved.CustomGitPath
-            || draft.WindowsHardwareAcceleration != saved.WindowsHardwareAcceleration
+            || draft.WindowsGpuPreference != saved.WindowsGpuPreference
             || draft.UsePreviewTabs != saved.UsePreviewTabs;
         HasEditorChanges = draft.CodeFontFamily != saved.CodeFontFamily || draft.CodeFontSize != saved.CodeFontSize
             || draft.EffectiveDiffColors != saved.EffectiveDiffColors;
@@ -383,6 +390,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         {
             IsSaving = true;
             var updated = BuildUpdatedSettings();
+            var renderingChanged = updated.WindowsGpuPreference != _lastSavedSettings.WindowsGpuPreference;
             FontFamily.Parse(updated.CodeFontFamily);
             CodeFontService.Parse(updated.CodeFontFamily);
             await _storage.SaveSettingsAsync(updated);
@@ -390,7 +398,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
             OnPropertyChanged(nameof(EngineLabel));
             _lastSavedSettings = updated;
             RefreshChanges();
-            SetLocalizedStatus(() => AppLocalization.GetString("Settings_AllSaved"));
+            SetLocalizedStatus(() => AppLocalization.GetString(renderingChanged ? "Settings_RenderingSaved" : "Settings_AllSaved"));
             return true;
         }
         catch (Exception ex)
@@ -419,7 +427,20 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
             SettingsHelper.NormalizeExecutablePath(CustomGitPath),
             new DiffColorPaletteConfig(SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft, Dark.Colors, Light.Colors),
             new LspSettings(LspEnabled, Servers[0].Config, Servers[1].Config, Servers[2].Config, Servers[3].Config),
-            _lastSavedSettings.Language, PreindexSymbols, WindowsHardwareAcceleration, UsePreviewTabs);
+            _lastSavedSettings.Language, PreindexSymbols, UsePreviewTabs: UsePreviewTabs)
+        {
+            WindowsGpuPreference = GetRenderingPreference()
+        };
+    }
+
+    private WindowsRenderingModePreference GetRenderingPreference()
+    {
+        var saved = _lastSavedSettings.WindowsGpuPreference;
+        if (!IsWindows || SelectedRenderingOption is null) return saved;
+        // 非 x64 仅显示默认和软件两档，保存其他设置时保留原来的 GPU 偏好。
+        if (!SupportsGpuPreference && SelectedRenderingOption.Mode == WindowsRenderingModePreference.SystemDefault &&
+            saved != WindowsRenderingModePreference.Software) return saved;
+        return SelectedRenderingOption.Mode;
     }
 
     private async Task PersistLanguageAsync(AppSettings updated)
@@ -455,7 +476,7 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         var currentLayout = SelectedDiffLayoutOption?.Layout ?? _lastSavedSettings.DefaultDiffLayout;
         var currentPreset = SelectedDiffPresetOption?.Preset ?? DiffColorPreset.Soft;
 
-        RebuildLocalizedOptions(currentLang, currentTheme, currentLayout, currentPreset);
+        RebuildLocalizedOptions(currentLang, currentTheme, currentLayout, currentPreset, GetRenderingPreference());
         ReloadKeybindings();
         foreach (var field in Dark.Fields.Concat(Light.Fields)) field.RefreshLabel();
         OnPropertyChanged(nameof(EngineLabel));
@@ -470,7 +491,8 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
         AppLanguageMode languageMode,
         AppThemeMode themeMode,
         DiffLayoutMode diffLayout,
-        DiffColorPreset diffPreset)
+        DiffColorPreset diffPreset,
+        WindowsRenderingModePreference renderingMode)
     {
         _suppressOptionSync = true;
         try
@@ -499,6 +521,20 @@ public sealed partial class SettingsWindowViewModel : ObservableObject, IDisposa
                 new(DiffColorPreset.HighContrast, AppLocalization.GetString("Settings_DiffPresetHighContrast")),
                 new(DiffColorPreset.Custom, AppLocalization.GetString("Settings_DiffPresetCustom"))
             ];
+
+            var rendering = new List<RenderingOption>
+            {
+                new(WindowsRenderingModePreference.SystemDefault, AppLocalization.GetString("Settings_RenderingDefault"))
+            };
+            if (SupportsGpuPreference)
+            {
+                rendering.Add(new(WindowsRenderingModePreference.HighPerformanceGpu, AppLocalization.GetString("Settings_RenderingHighPerformance")));
+                rendering.Add(new(WindowsRenderingModePreference.PowerSavingGpu, AppLocalization.GetString("Settings_RenderingPowerSaving")));
+            }
+            rendering.Add(new(WindowsRenderingModePreference.Software, AppLocalization.GetString("Settings_RenderingSoftware")));
+            RenderingOptions = rendering;
+            OnPropertyChanged(nameof(RenderingOptions));
+            SelectedRenderingOption = RenderingOptions.FirstOrDefault(o => o.Mode == renderingMode) ?? RenderingOptions[0];
 
             OnPropertyChanged(nameof(LanguageOptions));
             OnPropertyChanged(nameof(ThemeOptions));

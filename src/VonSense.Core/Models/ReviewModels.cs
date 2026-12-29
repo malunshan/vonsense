@@ -63,6 +63,20 @@ public sealed record AppSettings(
     bool WindowsHardwareAcceleration = true,
     bool UsePreviewTabs = true)
 {
+    public WindowsRenderingModePreference WindowsGpuPreference { get; init; } =
+        WindowsHardwareAcceleration ? WindowsRenderingModePreference.SystemDefault : WindowsRenderingModePreference.Software;
+
+    // 旧位置构造与 with 表达式仍可用，记录相等性只比较实际偏好。
+    public bool WindowsHardwareAcceleration
+    {
+        get => WindowsGpuPreference != WindowsRenderingModePreference.Software;
+        init
+        {
+            if (!value) WindowsGpuPreference = WindowsRenderingModePreference.Software;
+            else if (!WindowsHardwareAcceleration) WindowsGpuPreference = WindowsRenderingModePreference.SystemDefault;
+        }
+    }
+
     public DiffColorPaletteConfig EffectiveDiffColors => DiffColors ?? DiffColorPaletteConfig.DefaultSoft;
 
     public LspSettings EffectiveLsp => Lsp ?? LspSettings.Default;
@@ -167,3 +181,11 @@ public sealed record WindowBoundsState(
     double Width,
     double Height,
     bool IsMaximized);
+
+public enum WindowsRenderingModePreference
+{
+    SystemDefault,
+    HighPerformanceGpu,
+    PowerSavingGpu,
+    Software
+}

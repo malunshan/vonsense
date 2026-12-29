@@ -52,8 +52,8 @@ public static class Program
             .With(new SkiaOptions { MaxGpuResourceSizeBytes = 48L * 1024 * 1024 })
             .LogToTrace();
 
-        var hardwareAcceleration = (settings ?? AppSettings.Default).WindowsHardwareAcceleration;
-        if (Services.Win32GraphicsHelper.TryCreatePlatformOptions(hardwareAcceleration) is { } win32Options)
+        var preference = (settings ?? AppSettings.Default).WindowsGpuPreference;
+        if (Services.Win32GraphicsHelper.TryCreatePlatformOptions(preference) is { } win32Options)
         {
             builder = builder.With(win32Options);
         }

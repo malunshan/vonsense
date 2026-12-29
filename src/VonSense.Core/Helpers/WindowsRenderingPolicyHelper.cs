@@ -1,10 +1,16 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using VonSense.Core.Models;
+
 namespace VonSense.Core.Helpers;
 
 public enum WindowsRenderingPreference
 {
     Auto,
     Software,
-    Hardware
+    Hardware,
+    HighPerformanceGpu,
+    PowerSavingGpu
 }
 
 public sealed record WindowsGraphicsAdapterInfo(
@@ -13,23 +19,28 @@ public sealed record WindowsGraphicsAdapterInfo(
     bool IsHybridIntegrated,
     bool IsIndirectDisplay);
 
-/// <summary>
-/// Windows 渲染后端选择策略：在集成显卡（UMA 共享系统内存）或虚拟/软件适配器上优先使用
-/// 软件光栅化，避免 ANGLE/D3D11 驱动将大量 Write-Combined 显存池计入进程私有工作集；
-/// 在独立显卡上保持硬件加速。
-/// </summary>
 public static class WindowsRenderingPolicyHelper
 {
     public const string RenderingModeEnvVar = "VONSENSE_RENDERING_MODE";
 
-    // 只有显式指定 auto 才探测显卡。未设置或拼写错误时遵循用户保存的开关。
-    public static WindowsRenderingPreference ResolvePreference(string? rawValue, bool hardwareAcceleration)
+    // 只有显式 auto 才按主适配器决定是否改用软件渲染。
+    public static WindowsRenderingPreference ResolvePreference(string? rawValue, bool hardwareAcceleration) =>
+        ResolvePreference(rawValue, hardwareAcceleration
+            ? WindowsRenderingModePreference.SystemDefault : WindowsRenderingModePreference.Software);
+
+    public static WindowsRenderingPreference ResolvePreference(string? rawValue, WindowsRenderingModePreference saved)
     {
         var mode = ParseOverride(rawValue);
         if (mode != WindowsRenderingPreference.Auto ||
             string.Equals(rawValue?.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
             return mode;
-        return hardwareAcceleration ? WindowsRenderingPreference.Hardware : WindowsRenderingPreference.Software;
+        return saved switch
+        {
+            WindowsRenderingModePreference.Software => WindowsRenderingPreference.Software,
+            WindowsRenderingModePreference.HighPerformanceGpu => WindowsRenderingPreference.HighPerformanceGpu,
+            WindowsRenderingModePreference.PowerSavingGpu => WindowsRenderingPreference.PowerSavingGpu,
+            _ => WindowsRenderingPreference.Hardware
+        };
     }
 
     /// <summary>
@@ -49,6 +60,8 @@ public static class WindowsRenderingPolicyHelper
         {
             "software" or "sw" or "cpu" => WindowsRenderingPreference.Software,
             "hardware" or "hw" or "gpu" or "angle" => WindowsRenderingPreference.Hardware,
+            "high-performance" or "high_performance" => WindowsRenderingPreference.HighPerformanceGpu,
+            "power-saving" or "power_saving" => WindowsRenderingPreference.PowerSavingGpu,
             _ => WindowsRenderingPreference.Auto
         };
     }
@@ -60,8 +73,8 @@ public static class WindowsRenderingPolicyHelper
         return preference switch
         {
             WindowsRenderingPreference.Software => true,
-            WindowsRenderingPreference.Hardware => false,
-            _ => primaryAdapter is not null && IsSharedMemoryOrVirtualAdapter(primaryAdapter)
+            WindowsRenderingPreference.Auto => primaryAdapter is not null && IsSharedMemoryOrVirtualAdapter(primaryAdapter),
+            _ => false
         };
     }
 
@@ -71,5 +84,26 @@ public static class WindowsRenderingPolicyHelper
                adapter.IsSoftwareDevice ||
                adapter.IsIndirectDisplay ||
                adapter.DedicatedVideoMemoryBytes < IntegratedDedicatedVideoMemoryThresholdBytes;
+    }
+
+    public static bool IsNativeX64(Architecture process, Architecture os) =>
+        process == Architecture.X64 && os == Architecture.X64;
+
+    public static bool IsRenderingAdapter(uint dxgiFlags, uint? adapterType)
+    {
+        const uint software = 2; // DXGI_ADAPTER_FLAG_REMOTE (1) 为保留位。
+        const uint renderSupported = 1, softwareDevice = 1 << 2, indirectDisplay = 1 << 6;
+        return (dxgiFlags & software) == 0 && (adapterType is not uint flags ||
+            (flags & (renderSupported | softwareDevice | indirectDisplay)) == renderSupported);
+    }
+
+    public static int FindAdapterIndex(ulong luid, IReadOnlyList<byte[]?> deviceLuids)
+    {
+        for (var i = 0; i < deviceLuids.Count; i++)
+        {
+            if (deviceLuids[i] is { Length: 8 } bytes && BinaryPrimitives.ReadUInt64LittleEndian(bytes) == luid)
+                return i;
+        }
+        return -1;
     }
 }

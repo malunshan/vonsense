@@ -284,4 +284,73 @@ public sealed class ReviewStorageAndExportTests : IDisposable
         await storage.SaveSettingsAsync(settings with { UsePreviewTabs = false });
         Assert.False((await new SqliteStorage(paths).GetSettingsAsync()).UsePreviewTabs);
     }
+
+    [Fact]
+    public void LegacyBooleanAndRecordCopiesUseSingleRenderingPreference()
+    {
+        var settings = new AppSettings(AppThemeMode.System, "font", 13, DiffLayoutMode.Split, "",
+            null, null, AppLanguageMode.System, false, false, false);
+        Assert.Equal(WindowsRenderingModePreference.Software, settings.WindowsGpuPreference);
+        Assert.False(settings.UsePreviewTabs);
+        var enabled = settings with { WindowsHardwareAcceleration = true };
+        Assert.Equal(WindowsRenderingModePreference.SystemDefault, enabled.WindowsGpuPreference);
+        var high = enabled with { WindowsGpuPreference = WindowsRenderingModePreference.HighPerformanceGpu };
+        Assert.NotEqual(enabled, high);
+        Assert.Equal(high, high with { WindowsHardwareAcceleration = true });
+        var disabled = high with { WindowsHardwareAcceleration = false };
+        Assert.Equal(settings, disabled);
+        Assert.Equal(settings.GetHashCode(), disabled.GetHashCode());
+    }
+
+    [Theory]
+    [InlineData(null, null, WindowsRenderingModePreference.SystemDefault)]
+    [InlineData(null, "False", WindowsRenderingModePreference.Software)]
+    [InlineData(null, "True", WindowsRenderingModePreference.SystemDefault)]
+    [InlineData("invalid", "bad", WindowsRenderingModePreference.SystemDefault)]
+    [InlineData("1", "false", WindowsRenderingModePreference.Software)]
+    [InlineData("", "False", WindowsRenderingModePreference.Software)]
+    [InlineData("default", "False", WindowsRenderingModePreference.SystemDefault)]
+    [InlineData("software", "True", WindowsRenderingModePreference.Software)]
+    [InlineData("power_saving", "False", WindowsRenderingModePreference.PowerSavingGpu)]
+    [InlineData("high_performance", "False", WindowsRenderingModePreference.HighPerformanceGpu)]
+    public async Task RenderingPreferenceMigratesLegacySettings(string? mode, string? legacy, WindowsRenderingModePreference expected)
+    {
+        var paths = new AppPaths(_tempDir);
+        await new SqliteStorage(paths).GetSettingsAsync();
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = paths.DatabasePath }.ToString());
+        db.Open();
+        foreach (var (key, value) in new[] { ("windows_gpu_preference", mode), ("windows_hardware_acceleration", legacy) })
+        {
+            if (value is null) continue;
+            using var insert = db.CreateCommand();
+            insert.CommandText = "INSERT OR REPLACE INTO app_settings(key,value) VALUES ($key,$value)";
+            insert.Parameters.AddWithValue("$key", key);
+            insert.Parameters.AddWithValue("$value", value);
+            insert.ExecuteNonQuery();
+        }
+        Assert.Equal(expected, (await new SqliteStorage(paths).GetSettingsAsync()).WindowsGpuPreference);
+    }
+
+    [Theory]
+    [InlineData(WindowsRenderingModePreference.SystemDefault, "default", "True")]
+    [InlineData(WindowsRenderingModePreference.HighPerformanceGpu, "high_performance", "True")]
+    [InlineData(WindowsRenderingModePreference.PowerSavingGpu, "power_saving", "True")]
+    [InlineData(WindowsRenderingModePreference.Software, "software", "False")]
+    public async Task RenderingPreferenceWritesBothKeys(WindowsRenderingModePreference mode, string token, string legacy)
+    {
+        var paths = new AppPaths(_tempDir);
+        var storage = new SqliteStorage(paths);
+        await storage.SaveSettingsAsync(AppSettings.Default with { WindowsGpuPreference = mode });
+        var loaded = await new SqliteStorage(paths).GetSettingsAsync();
+        Assert.Equal(mode, loaded.WindowsGpuPreference);
+        await storage.SaveSettingsAsync(loaded with { Language = AppLanguageMode.ZhCn });
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = paths.DatabasePath }.ToString());
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT value FROM app_settings WHERE key = $key";
+        var key = cmd.Parameters.AddWithValue("$key", "windows_gpu_preference");
+        Assert.Equal(token, cmd.ExecuteScalar());
+        key.Value = "windows_hardware_acceleration";
+        Assert.Equal(legacy, cmd.ExecuteScalar());
+    }
 }

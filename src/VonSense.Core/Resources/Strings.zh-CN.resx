@@ -613,4 +613,12 @@
   <data name="Map_KindCppModuleImpl" xml:space="preserve"><value>模块实现</value></data>
   <data name="Drawer_EvidenceEmptyHint" xml:space="preserve"><value>在项目地图中选择一条依赖连线，查看支持它的代码声明；点击声明可跳转到源码。</value></data>
   <data name="Drawer_UnresolvedHeaderLimited" xml:space="preserve"><value>未解析引用（共 {0} 条，仅展示前 {1} 条）</value></data>
+  <data name="Settings_RenderingMode" xml:space="preserve"><value>渲染偏好</value></data>
+  <data name="Settings_RenderingDefault" xml:space="preserve"><value>系统默认</value></data>
+  <data name="Settings_RenderingHighPerformance" xml:space="preserve"><value>高性能 GPU 优先（独显优先）</value></data>
+  <data name="Settings_RenderingPowerSaving" xml:space="preserve"><value>节能 GPU 优先（核显优先）</value></data>
+  <data name="Settings_RenderingSoftware" xml:space="preserve"><value>CPU 软件渲染</value></data>
+  <data name="Settings_RenderingHint" xml:space="preserve"><value>高性能模式优先选择独显，未检测到独显时可选核显。硬件初始化失败时可能直接使用 CPU。保存并重启 VonSense 后生效。</value></data>
+  <data name="Settings_RenderingBasicHint" xml:space="preserve"><value>此设备仅支持系统默认和 CPU 软件渲染。保存并重启 VonSense 后生效。</value></data>
+  <data name="Settings_RenderingSaved" xml:space="preserve"><value>已保存。重启 VonSense 后渲染偏好生效。</value></data>
 </root>

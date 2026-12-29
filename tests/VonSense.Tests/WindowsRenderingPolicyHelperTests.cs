@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using VonSense.Core.Models;
 using VonSense.Core.Helpers;
 using Xunit;
 
@@ -112,5 +114,68 @@ public sealed class WindowsRenderingPolicyHelperTests
         Assert.False(WindowsRenderingPolicyHelper.ShouldUseSoftwareRendering(
             WindowsRenderingPreference.Hardware,
             integrated));
+    }
+
+    [Theory]
+    [InlineData(" HIGH-PERFORMANCE ", WindowsRenderingPreference.HighPerformanceGpu)]
+    [InlineData("high_performance", WindowsRenderingPreference.HighPerformanceGpu)]
+    [InlineData("power-saving", WindowsRenderingPreference.PowerSavingGpu)]
+    [InlineData("POWER_SAVING", WindowsRenderingPreference.PowerSavingGpu)]
+    [InlineData("hw", WindowsRenderingPreference.Hardware)]
+    [InlineData("angle", WindowsRenderingPreference.Hardware)]
+    [InlineData("cpu", WindowsRenderingPreference.Software)]
+    [InlineData(" auto ", WindowsRenderingPreference.Auto)]
+    public void ExplicitOverrideWinsOverAllSavedModes(string raw, WindowsRenderingPreference expected)
+    {
+        Assert.Equal(expected, WindowsRenderingPolicyHelper.ParseOverride(raw));
+        foreach (var saved in Enum.GetValues<WindowsRenderingModePreference>())
+            Assert.Equal(expected, WindowsRenderingPolicyHelper.ResolvePreference(raw, saved));
+    }
+
+    [Theory]
+    [InlineData(WindowsRenderingModePreference.SystemDefault, WindowsRenderingPreference.Hardware)]
+    [InlineData(WindowsRenderingModePreference.HighPerformanceGpu, WindowsRenderingPreference.HighPerformanceGpu)]
+    [InlineData(WindowsRenderingModePreference.PowerSavingGpu, WindowsRenderingPreference.PowerSavingGpu)]
+    [InlineData(WindowsRenderingModePreference.Software, WindowsRenderingPreference.Software)]
+    public void MissingOrInvalidOverridePreservesPreference(WindowsRenderingModePreference saved, WindowsRenderingPreference expected)
+    {
+        foreach (var raw in new[] { null, " ", "typo" })
+            Assert.Equal(expected, WindowsRenderingPolicyHelper.ResolvePreference(raw, saved));
+        Assert.Equal(saved == WindowsRenderingModePreference.Software,
+            WindowsRenderingPolicyHelper.ShouldUseSoftwareRendering(expected, new(0, true, true, true)));
+    }
+
+    [Theory]
+    [InlineData(Architecture.X64, Architecture.X64, true)]
+    [InlineData(Architecture.X64, Architecture.Arm64, false)]
+    [InlineData(Architecture.Arm64, Architecture.Arm64, false)]
+    [InlineData(Architecture.X86, Architecture.X64, false)]
+    public void OnlyNativeX64SupportsSelection(Architecture process, Architecture os, bool supported) =>
+        Assert.Equal(supported, WindowsRenderingPolicyHelper.IsNativeX64(process, os));
+
+    [Fact]
+    public void AdapterFilterPreservesRenderOnlyAndIntegratedGpus()
+    {
+        Assert.True(WindowsRenderingPolicyHelper.IsRenderingAdapter(0, 0x232B));
+        Assert.True(WindowsRenderingPolicyHelper.IsRenderingAdapter(0, 0x2313));
+        Assert.True(WindowsRenderingPolicyHelper.IsRenderingAdapter(1, 1));
+        Assert.True(WindowsRenderingPolicyHelper.IsRenderingAdapter(0, null));
+        Assert.False(WindowsRenderingPolicyHelper.IsRenderingAdapter(2, null));
+        Assert.False(WindowsRenderingPolicyHelper.IsRenderingAdapter(0, 0x105));
+        Assert.False(WindowsRenderingPolicyHelper.IsRenderingAdapter(0, 0x343));
+        Assert.False(WindowsRenderingPolicyHelper.IsRenderingAdapter(0, 2));
+    }
+
+    [Fact]
+    public void MatchUsesExactLittleEndianLuidAndOriginalIndex()
+    {
+        byte[] integrated = [10, 49, 1, 0, 0, 0, 0, 0];
+        byte[] discrete = [27, 81, 1, 0, 0, 0, 0, 128];
+        byte[]?[] list = [integrated, null, discrete, [], discrete[..7], [.. discrete, 0]];
+        Assert.Equal(2, WindowsRenderingPolicyHelper.FindAdapterIndex(0x800000000001511B, list));
+        Assert.Equal(0, WindowsRenderingPolicyHelper.FindAdapterIndex(0x1310A, list));
+        Assert.Equal(-1, WindowsRenderingPolicyHelper.FindAdapterIndex(0x800000000001511B, list[3..]));
+        Assert.Equal(-1, WindowsRenderingPolicyHelper.FindAdapterIndex(0x1511B, list));
+        Assert.Equal(-1, WindowsRenderingPolicyHelper.FindAdapterIndex(0, []));
     }
 }

@@ -343,4 +343,33 @@ public sealed partial class LocalizationTests : IDisposable
             Directory.Delete(_tempDir, recursive: true);
         }
     }
+
+    [Theory]
+    [InlineData("Mode")]
+    [InlineData("Default")]
+    [InlineData("HighPerformance")]
+    [InlineData("PowerSaving")]
+    [InlineData("Software")]
+    [InlineData("Hint")]
+    [InlineData("BasicHint")]
+    [InlineData("Saved")]
+    public void RenderingLabelsFollowLanguageChanges(string suffix)
+    {
+        var original = AppLocalization.CurrentMode;
+        var key = "Settings_Rendering" + suffix;
+        try
+        {
+            AppLocalization.SetLanguage(AppLanguageMode.EnUs);
+            var english = AppLocalization.GetString(key);
+            AppLocalization.SetLanguage(AppLanguageMode.ZhCn);
+            var chinese = AppLocalization.GetString(key);
+            Assert.NotEqual(key, english);
+            Assert.NotEqual(key, chinese);
+            Assert.NotEqual(english, chinese);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(original);
+        }
+    }
 }
