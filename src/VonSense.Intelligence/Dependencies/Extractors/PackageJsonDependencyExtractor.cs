@@ -177,4 +177,62 @@ public sealed class PackageJsonDependencyExtractor : IDependencyExtractor
 
         return 1;
     }
+
+    internal static ContentFacts BinFacts(string content)
+    {
+        var utf8 = System.Text.Encoding.UTF8.GetBytes(content);
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip, MaxDepth = 32 });
+        var items = new List<SignalEvidence>();
+        try
+        {
+            while (reader.Read())
+            {
+                if (reader.CurrentDepth != 1 || reader.TokenType != JsonTokenType.PropertyName || !reader.ValueTextEquals("bin") || !reader.Read()) continue;
+                bool many = reader.TokenType == JsonTokenType.StartObject;
+                do
+                {
+                    if ((!many || reader.CurrentDepth == 2) &&
+                        reader.TokenType == JsonTokenType.String &&
+                        reader.GetString() is { } rawPath &&
+                        TryNormalizeBinPath(rawPath, out var cleanPath))
+                    {
+                        var line = 1 + utf8.AsSpan(0, (int)reader.TokenStartIndex).Count((byte)'\n');
+                        items.Add(new(SignalKind.Entry, "", line, "Bin", Detail: cleanPath));
+                        if (items.Count == 32) return new(items,true);
+                    }
+                } while (many && reader.Read() && reader.CurrentDepth > 1);
+            }
+        }
+        catch (JsonException) { return new([],true); }
+        return new(items);
+    }
+
+    private static bool TryNormalizeBinPath(string rawPath, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPath) || rawPath.Length > 256 ||
+            Path.IsPathRooted(rawPath) || rawPath.Contains(':'))
+        {
+            return false;
+        }
+
+        var slashed = rawPath.Replace('\\', '/').Trim();
+        if (slashed.Length == 0 || slashed.StartsWith('/'))
+        {
+            return false;
+        }
+
+        var segments = slashed.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var clean = new List<string>(segments.Length);
+        foreach (var seg in segments)
+        {
+            if (seg == "..") return false;
+            if (seg == ".") continue;
+            clean.Add(seg);
+        }
+
+        if (clean.Count == 0) return false;
+        normalized = string.Join('/', clean);
+        return true;
+    }
 }

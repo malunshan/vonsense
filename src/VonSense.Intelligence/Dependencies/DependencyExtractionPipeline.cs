@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using VonSense.Intelligence.Signals;
 using System.Security.Cryptography;
 using System.Text;
 using VonSense.Core.Helpers;
@@ -56,6 +57,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
 
     // 仅保留 1 份活动图
     private readonly object _activeSync = new();
+    private readonly SignalFactsCache _signalCache = new();
     private ProjectMapSnapshot? _activeSnapshot;
     private bool _disposed;
 
@@ -134,7 +136,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
         {
             var existing = ActiveSnapshot;
             if (existing is not null &&
-                existing.SnapshotKey is not null &&
+                existing.SnapshotKey is not null && existing.Signals?.IncludeAll == request.IncludeAllSignals &&
                 string.Equals(existing.SnapshotKey.CacheKey, snapshotKey.CacheKey, StringComparison.Ordinal) &&
                 existing.Coverage.Status is ProjectMapBuildStatus.Complete or ProjectMapBuildStatus.EmptyRepository)
             {
@@ -370,6 +372,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
         // 4. 筛选两侧需要解析的文件，并按优先级排序：清单 -> 变更文件 -> 聚焦目录 -> 其他
         var focusDir = ProjectMapGraphBuilder.NormalizeGitPath(request.FocusDirectory ?? string.Empty);
 
+        await using var analysis = new SignalAnalysisSession(_signalCache, request.IncludeAllSignals, ct);
         var headSideResult = await ExtractAndBindSideAsync(
             request.RepoPath,
             key.HeadKind,
@@ -381,7 +384,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
             focusDir,
             budgetState,
             skipReasons,
-            ct).ConfigureAwait(false);
+            ct, analysis).ConfigureAwait(false);
 
         var canCompareBase = key.BaseKind != ProjectMapSnapshotSideKind.Empty &&
                              !headPathTruncated &&
@@ -470,7 +473,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
             ErrorMessage: null,
             HasPendingInRepoUnresolved: hasPendingInRepo);
 
-        return new ProjectMapSnapshot(
+        var snapshot = new ProjectMapSnapshot(
             SnapshotKey: key,
             Target: request.Target,
             Coverage: coverage,
@@ -485,6 +488,9 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
             UnresolvedReferences: unresolved,
             EstimatedMemoryBytes: estimatedGraphBytes,
             HasManifestBoundaries: partition.HasManifestBoundaries);
+        var facts = await analysis.FinishAsync().ConfigureAwait(false);
+        return snapshot with { Signals = ProjectSignalProjection.Build(snapshot, facts, headSideResult.Evidences,
+            request.IncludeAllSignals, !coverage.ReverseScanComplete || coverage.HasPendingInRepoUnresolved) };
     }
 
     private async Task<SideBindingResult> ExtractAndBindSideAsync(
@@ -498,7 +504,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
         string focusDir,
         BuildBudgetState budgetState,
         ConcurrentDictionary<string, byte> skipReasons,
-        CancellationToken ct)
+        CancellationToken ct, SignalAnalysisSession? analysis = null)
     {
         var unresolved = new List<UnresolvedReference>();
         const int unresolvedCap = MaxRetainedUnresolvedPerSide;
@@ -575,7 +581,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
             {
                 var variant = item.Extractor.GetCacheVariant(item.NormPath);
                 var cacheKey = new ExtractionCacheKey(item.Entry.BlobId, item.Extractor.Id, item.Extractor.RuleVersion, variant);
-                if (TryGetCachedExtraction(cacheKey, out var cached))
+                if (TryGetCachedExtraction(cacheKey, out var cached) && (analysis?.Cached(item.NormPath, cacheKey.Fingerprint) ?? true))
                 {
                     if (!budgetState.TryReserveDeclarations(CountExtractionBudgetItems(cached)))
                     {
@@ -672,7 +678,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
 
                 var variant = item.Extractor.GetCacheVariant(item.NormPath);
                 var cacheKey = new ExtractionCacheKey(oid, item.Extractor.Id, item.Extractor.RuleVersion, variant);
-                if (parsedInBatch.TryGetValue(cacheKey, out var alreadyParsed))
+                if (parsedInBatch.TryGetValue(cacheKey, out var alreadyParsed) && (analysis?.Cached(item.NormPath, cacheKey.Fingerprint) ?? true))
                 {
                     if (!budgetState.TryReserveDeclarations(CountExtractionBudgetItems(alreadyParsed)))
                     {
@@ -706,6 +712,13 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                 var capturedBytes = rawBytes;
                 var capturedKey = cacheKey;
 
+                // Bound outstanding producers too: a full channel must not pin an unbounded list of source buffers.
+                if (tasks.Count >= Math.Max(1, _budgets.MaxParseConcurrency))
+                {
+                    var completed = await Task.WhenAny(tasks).ConfigureAwait(false);
+                    tasks.Remove(completed);
+                    await completed.ConfigureAwait(false);
+                }
                 await parseGate.WaitAsync(ct).ConfigureAwait(false);
                 if (!Volatile.Read(ref sideComplete))
                 {
@@ -713,13 +726,14 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                     break;
                 }
 
-                tasks.Add(Task.Run(() =>
+                tasks.Add(Task.Run(async () =>
                 {
                     try
                     {
                         ct.ThrowIfCancellationRequested();
                         var text = DecodeUtf8WithoutBom(capturedBytes);
-                        var res = capturedItem.Extractor.Extract(capturedItem.NormPath, text, ct);
+                        var res = analysis?.Extract(capturedItem.Extractor, capturedItem.NormPath, capturedKey.Fingerprint, text)
+                            ?? capturedItem.Extractor.Extract(capturedItem.NormPath, text, ct);
                         PutCachedExtraction(capturedKey, res);
                         parsedInBatch[capturedKey] = res;
 
@@ -739,6 +753,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                     {
                         parseGate.Release();
                     }
+                    if (analysis != null) await analysis.QueueAsync(capturedItem.NormPath, capturedBytes).ConfigureAwait(false);
                 }, ct));
             }
 
@@ -812,7 +827,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                 var fingerprint = ComputeContentFingerprint(bytes);
                 var variant = item.Extractor.GetCacheVariant(item.NormPath);
                 var cacheKey = new ExtractionCacheKey(fingerprint, item.Extractor.Id, item.Extractor.RuleVersion, variant);
-                if (parsedInBatch.TryGetValue(cacheKey, out var cached) || TryGetCachedExtraction(cacheKey, out cached))
+                if ((parsedInBatch.TryGetValue(cacheKey, out var cached) || TryGetCachedExtraction(cacheKey, out cached)) && (analysis?.Cached(item.NormPath, cacheKey.Fingerprint) ?? true))
                 {
                     if (!budgetState.TryReserveDeclarations(CountExtractionBudgetItems(cached)))
                     {
@@ -839,6 +854,13 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                 var capturedBytes = bytes;
                 var capturedKey = cacheKey;
 
+                // Bound outstanding producers too: a full channel must not pin an unbounded list of source buffers.
+                if (tasks.Count >= Math.Max(1, _budgets.MaxParseConcurrency))
+                {
+                    var completed = await Task.WhenAny(tasks).ConfigureAwait(false);
+                    tasks.Remove(completed);
+                    await completed.ConfigureAwait(false);
+                }
                 await parseGate.WaitAsync(ct).ConfigureAwait(false);
                 if (!Volatile.Read(ref sideComplete))
                 {
@@ -846,13 +868,14 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                     break;
                 }
 
-                tasks.Add(Task.Run(() =>
+                tasks.Add(Task.Run(async () =>
                 {
                     try
                     {
                         ct.ThrowIfCancellationRequested();
                         var text = DecodeUtf8WithoutBom(capturedBytes);
-                        var res = capturedItem.Extractor.Extract(capturedItem.NormPath, text, ct);
+                        var res = analysis?.Extract(capturedItem.Extractor, capturedItem.NormPath, capturedKey.Fingerprint, text)
+                            ?? capturedItem.Extractor.Extract(capturedItem.NormPath, text, ct);
                         PutCachedExtraction(capturedKey, res);
                         parsedInBatch[capturedKey] = res;
 
@@ -872,6 +895,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                     {
                         parseGate.Release();
                     }
+                    if (analysis != null) await analysis.QueueAsync(capturedItem.NormPath, capturedBytes).ConfigureAwait(false);
                 }, ct));
             }
 

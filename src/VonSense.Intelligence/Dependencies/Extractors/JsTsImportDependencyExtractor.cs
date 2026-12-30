@@ -8,7 +8,7 @@ namespace VonSense.Intelligence.Dependencies.Extractors;
 /// 使用 Tree-sitter JS/TS/TSX 提取静态 import / export from / 字面量 require。
 /// 标注 type-only，并识别别名、动态导入与被局部遮蔽的 require。
 /// </summary>
-public sealed class JsTsImportDependencyExtractor : IDependencyExtractor
+public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
 {
     public const int CurrentRuleVersion = 1;
 
@@ -19,8 +19,15 @@ public sealed class JsTsImportDependencyExtractor : IDependencyExtractor
         TreeSitterSymbolExtractor.DetectLanguage(filePath) is
             SupportedSyntaxLanguage.TypeScript or SupportedSyntaxLanguage.Tsx or SupportedSyntaxLanguage.JavaScript;
 
-    public RawExtractionResult Extract(string filePath, string content, CancellationToken ct = default)
+    public RawExtractionResult Extract(string filePath, string content, CancellationToken ct = default) =>
+        ExtractCore(filePath, content, false, out _, ct);
+
+    public RawExtractionResult ExtractWithFacts(string filePath, string content, out ContentFacts facts, CancellationToken ct) =>
+        ExtractCore(filePath, content, true, out facts, ct);
+
+    private RawExtractionResult ExtractCore(string filePath, string content, bool analyze, out ContentFacts facts, CancellationToken ct)
     {
+        facts = new([], false);
         if (string.IsNullOrWhiteSpace(content))
         {
             return RawExtractionResult.Empty(Id, RuleVersion);
@@ -51,6 +58,11 @@ public sealed class JsTsImportDependencyExtractor : IDependencyExtractor
             }
 
             hasSyntaxError = root.HasError;
+            if (analyze)
+            {
+                try { facts = Signals.SyntaxSignalWalker.Walk(root, TreeSitterSymbolExtractor.DetectLanguage(filePath), ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { facts = new([], true); }
+            }
             var scopes = new Stack<HashSet<string>>();
             scopes.Push(new HashSet<string>(StringComparer.Ordinal));
             CollectHoistedBindings(root, scopes.Peek());
@@ -458,4 +470,5 @@ public sealed class JsTsImportDependencyExtractor : IDependencyExtractor
         var idx = text.IndexOfAny(['\r', '\n']);
         return (idx >= 0 ? text[..idx] : text).Trim();
     }
+    public string GetCacheVariant(string filePath) => TreeSitterSymbolExtractor.DetectLanguage(filePath).ToString();
 }

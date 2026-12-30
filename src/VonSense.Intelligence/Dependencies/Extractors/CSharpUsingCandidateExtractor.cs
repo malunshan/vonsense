@@ -8,7 +8,7 @@ namespace VonSense.Intelligence.Dependencies.Extractors;
 /// 使用 Tree-sitter C# 提取真实命名空间声明与普通 using 指令，作为独立虚线候选层输出。
 /// global / static / 别名 / 条件编译内的 using 单列说明；局部语法错误时保留已识别的合法声明并标覆盖不全。
 /// </summary>
-public sealed class CSharpUsingCandidateExtractor : IDependencyExtractor
+public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
 {
     public const int CurrentRuleVersion = 1;
 
@@ -18,8 +18,15 @@ public sealed class CSharpUsingCandidateExtractor : IDependencyExtractor
     public bool CanExtract(string filePath) =>
         TreeSitterSymbolExtractor.DetectLanguage(filePath) == SupportedSyntaxLanguage.CSharp;
 
-    public RawExtractionResult Extract(string filePath, string content, CancellationToken ct = default)
+    public RawExtractionResult Extract(string filePath, string content, CancellationToken ct = default) =>
+        ExtractCore(filePath, content, false, out _, ct);
+
+    public RawExtractionResult ExtractWithFacts(string filePath, string content, out ContentFacts facts, CancellationToken ct) =>
+        ExtractCore(filePath, content, true, out facts, ct);
+
+    private RawExtractionResult ExtractCore(string filePath, string content, bool analyze, out ContentFacts facts, CancellationToken ct)
     {
+        facts = new([], false);
         if (string.IsNullOrWhiteSpace(content))
         {
             return RawExtractionResult.Empty(Id, RuleVersion);
@@ -47,6 +54,11 @@ public sealed class CSharpUsingCandidateExtractor : IDependencyExtractor
             }
 
             hasSyntaxError = root.HasError;
+            if (analyze)
+            {
+                try { facts = Signals.SyntaxSignalWalker.Walk(root, TreeSitterSymbolExtractor.DetectLanguage(filePath), ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { facts = new([], true); }
+            }
             WalkNode(root, namespacePrefix: null, lineConditions, declarations, namespaces, ct);
         }
         catch (OperationCanceledException)
