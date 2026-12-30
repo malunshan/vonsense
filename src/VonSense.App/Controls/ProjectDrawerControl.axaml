@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:VonSense.App.Controls"
              xmlns:vm="clr-namespace:VonSense.App.ViewModels"
              xmlns:loc="clr-namespace:VonSense.App.Localization"
              x:Class="VonSense.App.Controls.ProjectDrawerControl"
@@ -74,7 +75,7 @@
         </ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:ProjectTreeRowViewModel">
-            <Grid Margin="{Binding IndentMargin}" ColumnDefinitions="14,Auto,*,Auto" ColumnSpacing="4">
+            <Grid ContextRequested="OnSignalMenu" Margin="{Binding IndentMargin}" ColumnDefinitions="14,Auto,*,Auto,Auto" ColumnSpacing="4">
               <TextBlock Grid.Column="0"
                          VerticalAlignment="Center"
                          HorizontalAlignment="Center"
@@ -99,7 +100,8 @@
                          TextTrimming="CharacterEllipsis"
                          ToolTip.Tip="{Binding Path}"
                          Text="{Binding DisplayName}" />
-              <Border Grid.Column="3"
+              <controls:SignalBadgeStrip Grid.Column="3" DataContext="{Binding Presentation}"/>
+              <Border Grid.Column="4"
                       IsVisible="{Binding HasBadge}"
                       CornerRadius="4"
                       Padding="4,0"
@@ -123,6 +125,44 @@
             <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}" TextTrimming="LeadingCharacterEllipsis" Text="{Binding RelationsSubjectPath}" />
           </StackPanel>
 
+          <Border IsVisible="{Binding HasCycle}" Background="{DynamicResource BgCanvas}" CornerRadius="6"
+                  BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" Padding="8">
+            <StackPanel Spacing="4">
+              <TextBlock FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding CyclePathText}" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                <TextBlock FontSize="11" VerticalAlignment="Center" Text="{Binding MemberTitle}" />
+                <Button Grid.Column="1" Classes="pill compact" Content="‹" IsVisible="{Binding PageMembers}" Command="{Binding PreviousMembersCommand}" />
+                <Button Grid.Column="2" Classes="pill compact" Content="›" IsVisible="{Binding PageMembers}" Command="{Binding NextMembersCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding CycleMembers}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CycleRow">
+                    <Button Classes="subtle compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            ToolTip.Tip="{loc:Tr Drawer_CycleMemberTip}" Command="{Binding Open}">
+                      <TextBlock FontSize="11" TextWrapping="Wrap" Text="{Binding Label}" />
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                <TextBlock FontSize="11" VerticalAlignment="Center" Text="{Binding CycleEdgeTitle}" />
+                <Button Grid.Column="1" Classes="pill compact" Content="‹" IsVisible="{Binding PageCycleEdges}" Command="{Binding PreviousCycleEdgesCommand}" />
+                <Button Grid.Column="2" Classes="pill compact" Content="›" IsVisible="{Binding PageCycleEdges}" Command="{Binding NextCycleEdgesCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding CycleDependencies}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CycleRow">
+                    <Button Classes="subtle compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            ToolTip.Tip="{loc:Tr Drawer_CycleEdgeTip}" Command="{Binding Open}">
+                      <TextBlock FontSize="11" TextWrapping="Wrap" Text="{Binding Label}" />
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Button Classes="subtle compact" Content="{loc:Tr Map_ShowSignalEvidence}"
+                  ToolTip.Tip="{loc:Tr Signal_AllTip}" Click="OnShowSignals"/>
           <Border IsVisible="{Binding IsProjectLevelRelations}"
                   Padding="8,5"
                   CornerRadius="6"
@@ -207,7 +247,91 @@
       </ScrollViewer>
 
       <!-- 3. 证据页签（100 条分页 + 未解析引用 + 部分覆盖重试） -->
-      <Grid IsVisible="{Binding IsEvidenceTab}" RowDefinitions="Auto,Auto,*,Auto">
+      <DockPanel IsVisible="{Binding IsEvidenceTab}">
+        <TextBlock DockPanel.Dock="Top"
+                   Margin="8,6,8,2"
+                   FontSize="11"
+                   Foreground="{DynamicResource FgMuted}"
+                   IsVisible="{Binding SignalCoverage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   Text="{Binding SignalCoverage}"
+                   TextWrapping="Wrap" />
+        <Grid>
+          <DockPanel IsVisible="{Binding SignalMode}">
+            <StackPanel DockPanel.Dock="Top" Margin="8,4" Spacing="5">
+              <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding SignalTitle}" TextWrapping="Wrap" />
+              <Button Classes="subtle compact" Content="{loc:Tr Drawer_CycleView}" IsVisible="{Binding ShowCycleLink}"
+                      Command="{Binding SwitchToRelationsTabCommand}" />
+              <WrapPanel IsVisible="{Binding ShowSignalCategoryFilter}">
+                <Button Classes="pill compact"
+                        Classes.active="{Binding IsSignalFilterAll}"
+                        Margin="0,0,4,4"
+                        Padding="6,2"
+                        FontSize="10.5"
+                        Content="{loc:Tr Signal_All}"
+                        ToolTip.Tip="{loc:Tr Signal_AllTip}"
+                        AutomationProperties.HelpText="{loc:Tr Signal_AllTip}"
+                        Command="{Binding FilterSignalsAllCommand}" />
+                <Button Classes="pill compact"
+                        Classes.active="{Binding IsSignalFilterHub}"
+                        Margin="0,0,4,4"
+                        Padding="6,2"
+                        FontSize="10.5"
+                        Content="{loc:Tr Signal_Hub}"
+                        ToolTip.Tip="{loc:Tr Signal_HubTip}"
+                        AutomationProperties.HelpText="{loc:Tr Signal_HubTip}"
+                        Command="{Binding FilterSignalsHubCommand}" />
+                <Button Classes="pill compact"
+                        Classes.active="{Binding IsSignalFilterEntry}"
+                        Margin="0,0,4,4"
+                        Padding="6,2"
+                        FontSize="10.5"
+                        Content="{loc:Tr Signal_Entry}"
+                        ToolTip.Tip="{loc:Tr Signal_EntryTip}"
+                        AutomationProperties.HelpText="{loc:Tr Signal_EntryTip}"
+                        Command="{Binding FilterSignalsEntryCommand}" />
+                <Button Classes="pill compact"
+                        Classes.active="{Binding IsSignalFilterComplexity}"
+                        Margin="0,0,4,4"
+                        Padding="6,2"
+                        FontSize="10.5"
+                        Content="{loc:Tr Signal_Complexity}"
+                        ToolTip.Tip="{loc:Tr Signal_ComplexityTip}"
+                        AutomationProperties.HelpText="{loc:Tr Signal_ComplexityTip}"
+                        Command="{Binding FilterSignalsComplexityCommand}" />
+                <Button Classes="pill compact"
+                        Classes.active="{Binding IsSignalFilterRisk}"
+                        Margin="0,0,4,4"
+                        Padding="6,2"
+                        FontSize="10.5"
+                        Content="{loc:Tr Signal_Risk}"
+                        ToolTip.Tip="{loc:Tr Signal_RiskTip}"
+                        AutomationProperties.HelpText="{loc:Tr Signal_RiskTip}"
+                        Command="{Binding FilterSignalsRiskCommand}" />
+              </WrapPanel>
+              <Button Classes="subtle compact"
+                      HorizontalAlignment="Left"
+                      FontSize="11"
+                      Content="{loc:Tr Signal_Back}"
+                      ToolTip.Tip="{loc:Tr Signal_BackTip}"
+                      Command="{Binding ReturnEdgeCommand}"
+                      IsVisible="{Binding LastEdge, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <Button Classes="pill compact" FontSize="10.5" Content="‹" Command="{Binding PreviousSignalCommand}" />
+                <TextBlock Text="{Binding SignalPage}" FontSize="11" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" />
+                <Button Classes="pill compact" FontSize="10.5" Content="›" Command="{Binding NextSignalCommand}" />
+              </StackPanel>
+            </StackPanel>
+            <ListBox ItemsSource="{Binding SignalRows}" Classes="compact-list" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:SignalRow">
+                  <Button Classes="subtle compact" Command="{Binding Jump}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                    <TextBlock FontSize="11" TextWrapping="Wrap" Text="{Binding Text}" />
+                  </Button>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+      <Grid IsVisible="{Binding !SignalMode}" RowDefinitions="Auto,Auto,*,Auto">
         <!-- 部分覆盖提示与重试 -->
         <Border Grid.Row="0"
                 IsVisible="{Binding HasPartialCoverage}"
@@ -226,6 +350,8 @@
         <!-- 选中边标题与分页控件 -->
         <StackPanel Grid.Row="1" Margin="8,8,8,4" Spacing="4"
                     IsVisible="{Binding EvidenceEdgeTitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <Button Classes="subtle compact" Content="{loc:Tr Drawer_CycleReturn}" Command="{Binding ReturnCycleCommand}"
+                  IsVisible="{Binding CycleReturnId, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <TextBlock FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding EvidenceEdgeTitle}" />
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
             <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource FgMuted}" Text="{Binding EvidencePageSummary}" />
@@ -314,6 +440,8 @@
           </ListBox>
         </Expander>
       </Grid>
+        </Grid>
+      </DockPanel>
     </Grid>
   </Grid>
 </UserControl>

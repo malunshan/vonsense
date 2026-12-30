@@ -220,6 +220,18 @@ internal static class NativeDependencies
         }
 
         VerifyFontTables();
+        var temp = Directory.CreateTempSubdirectory("vonsense-signals-");
+        try
+        {
+            var storage = new Storage.SqliteStorage(new Storage.AppPaths(temp.FullName));
+            if (storage.GetProjectMarksAsync(temp.FullName).GetAwaiter().GetResult().Count != 0)
+                throw new InvalidOperationException("SQLite v2");
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            temp.Delete(true);
+        }
 
         var syntax = new SyntaxHighlightService();
         if (syntax.TokenizeLines("Probe.cs", ["public class Probe {}"])[0].Count == 0)
@@ -249,6 +261,10 @@ internal static class NativeDependencies
                 throw new InvalidOperationException($"Tree-sitter failed for .{extension}.");
             }
         }
+        foreach (var (file, code) in new[] { ("p.cs", "class P { static void Main() {} }"),
+                     ("p.cpp", "int main(){return 0;}"), ("p.ts","new Worker('worker.js');") })
+            if (!Intelligence.Signals.SyntaxSignalWalker.Analyze(file,code).Items.Any(e => e.Strong))
+                throw new InvalidOperationException(file);
     }
 
     private static void VerifyFontTables()

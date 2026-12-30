@@ -1055,6 +1055,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         UpdateNavFlags();
         if (loc.IsProjectMap)
         {
+            if (ActiveRepoTab is { } repo && loc.Map is { } map)
+            {
+                repo.ProjectMapState.SignalFilter = map.SignalFilter;
+                repo.ProjectMapState.IncludeAllSignals = map.IncludeAllSignals;
+                repo.ProjectMapState.ShowCandidateLayer = map.Candidates;
+                repo.ProjectMapState.DiffEdgesOnly = map.DiffOnly;
+            }
             await OpenProjectMapAsync(
                 recordHistory: false,
                 scopeOverride: loc.Map!.ScopePath,

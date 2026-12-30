@@ -28,6 +28,7 @@ public partial class ProjectMapControl : UserControl
     {
         if (ReferenceEquals(_vm, vm)) return;
         DetachViewModel();
+        MapCanvas.SignalMap = vm;
         _vm = vm;
         DataContext = vm;
         vm.LayoutChanged += OnViewModelLayoutChanged;
@@ -57,6 +58,7 @@ public partial class ProjectMapControl : UserControl
         if (_vm is null) return;
         _vm.LayoutChanged -= OnViewModelLayoutChanged;
         _vm.FitToViewRequested -= OnFitToViewRequested;
+        MapCanvas.SignalMap = null;
         _vm = null;
     }
 
@@ -132,6 +134,15 @@ public partial class ProjectMapControl : UserControl
         if (sender is ListBox { SelectedItem: ProjectMapListEdgeItem item })
         {
             _vm?.SelectEdge(item.Model);
+        }
+    }
+
+    private void OnSignalMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is Control { DataContext: ProjectMapListNodeItem { Presentation: { } p } } control)
+        {
+            ProjectSignalMenu.Open(control,p);
+            e.Handled = true;
         }
     }
 }

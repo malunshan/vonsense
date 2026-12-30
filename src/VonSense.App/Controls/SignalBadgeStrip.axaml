@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:VonSense.App.ViewModels"
+             x:DataType="vm:SignalPresentation" x:Class="VonSense.App.Controls.SignalBadgeStrip">
+  <UserControl.Styles>
+    <Style Selector="PathIcon.Hub"><Setter Property="Foreground" Value="{DynamicResource SignalHubBrush}"/></Style>
+    <Style Selector="PathIcon.Entry"><Setter Property="Foreground" Value="{DynamicResource SignalEntryBrush}"/></Style>
+    <Style Selector="PathIcon.Complexity"><Setter Property="Foreground" Value="{DynamicResource SignalComplexityBrush}"/></Style>
+    <Style Selector="PathIcon.Risk"><Setter Property="Foreground" Value="{DynamicResource SignalRiskBrush}"/></Style>
+    <Style Selector="PathIcon.Summary"><Setter Property="Foreground" Value="{DynamicResource SignalSummaryBrush}"/></Style>
+  </UserControl.Styles>
+  <ItemsControl ItemsSource="{Binding Badges}">
+    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+    <ItemsControl.ItemTemplate>
+      <DataTemplate x:DataType="vm:SignalBadge">
+        <Button Width="16" Height="20" Padding="2" MinWidth="0" MinHeight="0"
+                Command="{Binding Open}" ToolTip.Tip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}">
+          <Button.Template>
+            <ControlTemplate>
+              <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Content="{TemplateBinding Content}" />
+              </Border>
+            </ControlTemplate>
+          </Button.Template>
+          <PathIcon Width="12" Height="12" Data="{Binding Shape}" Classes.Hub="{Binding IsHub}" Classes.Entry="{Binding IsEntry}" Classes.Complexity="{Binding IsComplexity}" Classes.Risk="{Binding IsRisk}" Classes.Summary="{Binding IsSummary}"/>
+        </Button>
+      </DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+</UserControl>

@@ -50,6 +50,7 @@ public sealed class ProjectMapCanvas : Control
     private double _panY = 24.0;
 
     private bool _isPanning;
+    private bool _panMoved;
     private Point _panStartPointer;
     private double _panStartX;
     private double _panStartY;
@@ -79,10 +80,14 @@ public sealed class ProjectMapCanvas : Control
     {
         if (!ReferenceEquals(_layout, layout))
         {
+            _hoveredNodeId = _hoveredEdgeId = null;
+            ToolTip.SetTip(this, null);
             _cachedGeometryLayout = null;
             _cachedEdgeGeometries = null;
         }
 
+        else if (_hoveredNodeId != null && layout?.Nodes.FirstOrDefault(n => n.Node.Id == _hoveredNodeId) is { } hovered)
+            ToolTip.SetTip(this, NodeTip(hovered, _hoverWorld));
         _layout = layout;
         _selectedNodeId = selectedNodeId;
         _selectedEdgeId = selectedEdgeId;
@@ -179,7 +184,9 @@ public sealed class ProjectMapCanvas : Control
                 var touchesActiveNode = highlightNodeId is not null &&
                     (string.Equals(edge.Edge.SourceNodeId, highlightNodeId, StringComparison.Ordinal) ||
                      string.Equals(edge.Edge.TargetNodeId, highlightNodeId, StringComparison.Ordinal));
-                var dimmed = highlightNodeId is not null && !touchesActiveNode && !isSelected && !isHovered;
+                var onChain = SignalMap is { } map && edge.Edge.DiffKind != DependencyDiffKind.Removed &&
+                    map.Chain.Contains(edge.Edge.SourceNodeId) && map.Chain.Contains(edge.Edge.TargetNodeId);
+                var dimmed = !onChain && highlightNodeId is not null && !touchesActiveNode && !isSelected && !isHovered;
 
                 var strokeBrush = edge.Edge.DiffKind switch
                 {
@@ -195,6 +202,13 @@ public sealed class ProjectMapCanvas : Control
 
                 using (dimmed ? context.PushOpacity(0.28) : default)
                 {
+                    if (onChain)
+                    {
+                        var chainDash = edge.Edge.Layer == DependencyLayer.Candidate || !SignalMap!.ConfirmedChain.Contains(edge.Edge.SourceNodeId)
+                            ? DashStyle.Dash
+                            : null;
+                        context.DrawGeometry(null, new Pen(ResolveBrush("SignalEntryBrush", accentBrush), thickness + 3, chainDash), curveGeom);
+                    }
                     context.DrawGeometry(null, pen, curveGeom);
                     context.DrawGeometry(strokeBrush, null, arrowGeom);
 
@@ -314,7 +328,18 @@ public sealed class ProjectMapCanvas : Control
                 }
 
                 // 容器节点（Module / Directory）标题右侧弱化 › 下钻提示；文件节点无 ›
-                var rightReserve = isContainer ? 20.0 : 10.0;
+                var badges = SignalMap?.Present(new(kind,item.Node.Path)).Badges ?? [];
+                var rightReserve = (isContainer ? 20.0 : 10.0) + (badges.Length == 0 ? 0 : badges.Length * 16 + 4);
+                if (SignalMap?.Chain.Contains(item.Node.Id) == true)
+                    context.DrawRectangle(null,new Pen(ResolveBrush("SignalEntryBrush",accentBrush),2,
+                        SignalMap.ConfirmedChain.Contains(item.Node.Id) ? null : DashStyle.Dash),rect.Inflate(3),8,8);
+                for (int i = 0; i < badges.Length; i++)
+                {
+                    var badge = badges[i];
+                    var x = rect.X + SignalBadgeLayout.Left(kind,badges.Length) + i*16 + 2;
+                    using (context.PushTransform(Matrix.CreateScale(.5,.5)*Matrix.CreateTranslation(x,titleTop+2)))
+                        context.DrawGeometry(ResolveBrush(badge.BrushKey,fgPrimary),null,badge.Shape);
+                }
                 if (isContainer)
                 {
                     var chevronFt = new FormattedText(
@@ -419,6 +444,12 @@ public sealed class ProjectMapCanvas : Control
         Focus();
 
         var props = e.GetCurrentPoint(this).Properties;
+        if (props.IsRightButtonPressed && HitTestNode(ScreenToWorld(e.GetPosition(this))) is { } right && SignalMap != null)
+        {
+            ProjectSignalMenu.Open(this,SignalMap.Present(new(right.Node.Kind,right.Node.Path)));
+            e.Handled = true;
+            return;
+        }
         if (!props.IsLeftButtonPressed)
         {
             return;
@@ -429,6 +460,12 @@ public sealed class ProjectMapCanvas : Control
 
         if (HitTestNode(world) is { } hitNode)
         {
+            if (BadgeAt(hitNode,world) is { } badge)
+            {
+                badge.Open.Execute(null);
+                e.Handled = true;
+                return;
+            }
             _selectedNodeId = hitNode.Node.Id;
             _selectedEdgeId = null;
             _focusedNodeId = hitNode.Node.Id;
@@ -458,6 +495,7 @@ public sealed class ProjectMapCanvas : Control
         }
 
         _isPanning = true;
+        _panMoved = false;
         _panStartPointer = pos;
         _panStartX = _panX;
         _panStartY = _panY;
@@ -472,8 +510,16 @@ public sealed class ProjectMapCanvas : Control
 
         if (_isPanning)
         {
-            _panX = _panStartX + (pos.X - _panStartPointer.X);
-            _panY = _panStartY + (pos.Y - _panStartPointer.Y);
+            var dx = pos.X - _panStartPointer.X;
+            var dy = pos.Y - _panStartPointer.Y;
+            if (!_panMoved && (dx * dx + dy * dy > 16.0))
+            {
+                _panMoved = true;
+                ToolTip.SetTip(this, null);
+            }
+
+            _panX = _panStartX + dx;
+            _panY = _panStartY + dy;
             ViewportChanged?.Invoke(_zoom, _panX, _panY);
             InvalidateVisual();
             e.Handled = true;
@@ -481,7 +527,11 @@ public sealed class ProjectMapCanvas : Control
         }
 
         var world = ScreenToWorld(pos);
-        var nextNode = HitTestNode(world)?.Node.Id;
+        var hit = HitTestNode(world);
+        _hoverWorld = world;
+        var tip = hit == null ? null : NodeTip(hit, world);
+        if (!Equals(ToolTip.GetTip(this),tip)) ToolTip.SetTip(this,tip);
+        var nextNode = hit?.Node.Id;
         var nextEdge = nextNode is null ? HitTestEdge(world)?.Edge.Id : null;
 
         if (!string.Equals(nextNode, _hoveredNodeId, StringComparison.Ordinal) ||
@@ -501,15 +551,32 @@ public sealed class ProjectMapCanvas : Control
         base.OnPointerReleased(e);
         if (_isPanning)
         {
+            var moved = _panMoved;
             _isPanning = false;
+            _panMoved = false;
             e.Pointer.Capture(null);
+            if (!moved)
+            {
+                _selectedNodeId = null;
+                _selectedEdgeId = null;
+                SignalMap?.SelectNode(null);
+                InvalidateVisual();
+            }
             e.Handled = true;
         }
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _isPanning = false;
+        _panMoved = false;
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        ToolTip.SetTip(this,null);
         if (_hoveredNodeId is not null || _hoveredEdgeId is not null)
         {
             _hoveredNodeId = null;
@@ -522,6 +589,14 @@ public sealed class ProjectMapCanvas : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (e.Key == Key.Escape) { SignalMap?.SelectNode(null); e.Handled = true; return; }
+        if (e.Key == Key.F10 && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && SignalMap is { } vm &&
+            _layout?.Nodes.FirstOrDefault(n => n.Node.Id == _focusedNodeId) is { } focus)
+        {
+            ProjectSignalMenu.Open(this,vm.Present(new(focus.Node.Kind,focus.Node.Path)));
+            e.Handled = true;
+            return;
+        }
         if (_layout is not { Nodes.Count: > 0 } layout)
         {
             return;
@@ -772,4 +847,19 @@ public sealed class ProjectMapCanvas : Control
 
     private IBrush ResolveBrush(string key, IBrush fallback) =>
         this.TryFindResource(key, ActualThemeVariant, out var val) && val is IBrush brush ? brush : fallback;
+
+    public ProjectMapViewModel? SignalMap { get; set; }
+    private Point _hoverWorld;
+    public string? NodeTip(ProjectMapLayoutNode hit, Point world) =>
+        BadgeAt(hit, world)?.Tip ?? (hit.IsInCycle ? SignalMap?.CycleTip(hit.Node.Id) : null);
+
+    private SignalBadge? BadgeAt(ProjectMapLayoutNode hit, Point world)
+    {
+        var kind = hit.Node.Kind;
+        var icons = SignalMap?.Present(new(kind,hit.Node.Path)).Badges;
+        if (icons == null) return null;
+        var y = world.Y - hit.Y - SignalBadgeLayout.Top(kind);
+        var x = world.X - hit.X - SignalBadgeLayout.Left(kind,icons.Length);
+        return y is >= 0 and < 16 && x >= 0 && x < icons.Length*16 ? icons[(int)x/16] : null;
+    }
 }

@@ -101,4 +101,15 @@ public partial class ProjectDrawerControl : UserControl
                 break;
         }
     }
+
+    private void OnSignalMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is Control { DataContext: ProjectTreeRowViewModel { Presentation: { } p } } control)
+        {
+            ProjectSignalMenu.Open(control,p);
+            e.Handled = true;
+        }
+    }
+
+    private void OnShowSignals(object? sender, RoutedEventArgs e) => _vm?.ShowCurrentSignals();
 }

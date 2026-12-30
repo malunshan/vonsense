@@ -7,6 +7,11 @@
 
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="SignalHubBrush">#83B7FF</SolidColorBrush>
+      <SolidColorBrush x:Key="SignalEntryBrush">#62D9EA</SolidColorBrush>
+      <SolidColorBrush x:Key="SignalComplexityBrush">#C6A2FF</SolidColorBrush>
+      <SolidColorBrush x:Key="SignalRiskBrush">#FF96DF</SolidColorBrush>
+      <SolidColorBrush x:Key="SignalSummaryBrush">#E9B0DA</SolidColorBrush>
       <!-- Codex Obsidian 单色层级 -->
       <SolidColorBrush x:Key="BgShell">#0D0E10</SolidColorBrush>
       <SolidColorBrush x:Key="BgCanvas">#141518</SolidColorBrush>
@@ -135,6 +140,11 @@
     </ResourceDictionary>
 
     <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="SignalHubBrush">#1554B0</SolidColorBrush>
+      <SolidColorBrush x:Key="SignalEntryBrush">#006677</SolidColorBrush>
+      <SolidColorBrush x:Key="SignalComplexityBrush">#6731AB</SolidColorBrush>
+      <SolidColorBrush x:Key="SignalRiskBrush">#972078</SolidColorBrush>
+      <SolidColorBrush x:Key="SignalSummaryBrush">#713960</SolidColorBrush>
       <!-- Codex Paper 单色层级 -->
       <SolidColorBrush x:Key="BgShell">#F4F4F5</SolidColorBrush>
       <SolidColorBrush x:Key="BgCanvas">#FFFFFF</SolidColorBrush>

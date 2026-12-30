@@ -49,6 +49,7 @@ public sealed partial class ProjectTreeRowViewModel : ObservableObject
     public bool IsReviewed { get; }
     public bool HasChanges => ChangedCount > 0 || ChangeStatus != FileChangeStatus.Unchanged;
     public Thickness IndentMargin => new(Depth * 14.0, 0, 0, 0);
+    public SignalPresentation? Presentation { get; init; }
     public string ExpandGlyph => !IsDirectory || !HasChildren ? string.Empty : IsExpanded ? "▾" : "▸";
 
     public string BadgeText
@@ -232,6 +233,8 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     public void Clear()
     {
+        SetCycle(null, null);
+        ResetSignals();
         _treeRoot = new TreeDirNode();
         _edgePages.Clear();
         _edgeId = null;
@@ -263,8 +266,13 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
         RefreshEmptyHeaders();
     }
 
-    public void LoadSnapshot(ProjectMapSnapshot snapshot, HashSet<string> expandedDirs)
+    public void LoadSnapshot(ProjectMapSnapshot snapshot, HashSet<string> expandedDirs, bool preserveSignals = false)
     {
+        if (!preserveSignals)
+        {
+            ResetSignals();
+        }
+        SetSignalCoverageFromIndex(snapshot.Signals);
         SelectedEvidenceRow = null;
         _expandedDirs = expandedDirs;
         _changedFiles = snapshot.ChangedFiles;
@@ -285,6 +293,19 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
         RebuildVisibleTreeRows();
         LoadUnresolvedAndCoverage(snapshot);
+
+        if (preserveSignals && SignalMode)
+        {
+            if (_signalViewKind == SignalViewModeKind.NodeSignals && Present is not null)
+            {
+                ShowSignals(Present(_signalSubject), _signalKindFilter, activateEvidenceTab: false, preserveOffset: true);
+            }
+            else if (_signalViewKind == SignalViewModeKind.Chain)
+            {
+                RebuildSignalTitleText();
+                RefreshSignalPage();
+            }
+        }
     }
 
     public void LocatePath(string path, bool selectDirectoryInTree = false)
@@ -367,6 +388,11 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     public void ShowEdgeEvidence(DependencyEdge edge, string sourceName, string targetName, ProjectMapSnapshot snapshot)
     {
+        CycleReturnId = null;
+        SignalMode = false;
+        _signalViewKind = SignalViewModeKind.None;
+        NotifySignalFilterChanged();
+        LastEdge = edge.Id;
         _edgeId = edge.Id;
         EvidenceEdgeTitle = $"{sourceName} → {targetName}";
         _allEdgeEvidences = edge.Evidences;
@@ -378,6 +404,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     public void ClearEdgeEvidence(ProjectMapSnapshot? snapshot)
     {
+        CycleReturnId = null;
         _edgeId = null;
         EvidenceEdgeTitle = string.Empty;
         _allEdgeEvidences = [];
@@ -427,10 +454,18 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     public void RefreshLocalization()
     {
+        RefreshCycle();
         OutgoingHeader = AppLocalization.Format("Drawer_OutgoingHeader", OutgoingRelations.Count);
         IncomingHeader = AppLocalization.Format("Drawer_IncomingHeader", IncomingRelations.Count);
         UpdateUnresolvedHeader();
         RebuildEvidencePage();
+        RebuildVisibleTreeRows();
+        RebuildSignalCoverageText();
+        if (SignalMode)
+        {
+            RebuildSignalTitleText();
+            RefreshSignalPage();
+        }
     }
 
     private void RefreshEmptyHeaders()
@@ -709,6 +744,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
                 sub.ChangedFiles > 0 ? FileChangeStatus.Modified : FileChangeStatus.Unchanged,
                 isReviewed: sub.ChangedFiles > 0 && sub.ReviewedFiles >= sub.ChangedFiles)
             {
+                Presentation = Present?.Invoke(new(ProjectMapNodeKind.Directory,sub.Path)),
                 IsSelected = string.Equals(SelectedTreePath, sub.Path, StringComparison.Ordinal)
             };
             TreeRows.Add(row);
@@ -736,6 +772,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
                 changeStatus: change?.Status ?? FileChangeStatus.Unchanged,
                 isReviewed: isReviewed)
             {
+                Presentation = Present?.Invoke(new(ProjectMapNodeKind.File,file)),
                 IsSelected = string.Equals(SelectedTreePath, file, StringComparison.Ordinal)
             };
             TreeRows.Add(row);
@@ -783,4 +820,301 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
         UnresolvedHeader = UnresolvedCount > UnresolvedLimit
             ? AppLocalization.Format("Drawer_UnresolvedHeaderLimited", UnresolvedCount, UnresolvedLimit)
             : AppLocalization.Format("Drawer_UnresolvedHeader", UnresolvedCount);
+
+    private enum SignalCoverageKind { None, Snapshot, Stale, Error }
+    private enum SignalViewModeKind { None, NodeSignals, Chain }
+
+    private SignalCoverageKind _signalCoverageKind;
+    private int _signalExcludedCount;
+    private bool _signalPartialCoverage;
+    private SignalViewModeKind _signalViewKind;
+    private SignalSubject _signalSubject;
+    private SignalKind _signalKindFilter;
+    private SignalEvidence[] _signalSourceEvidence = [];
+
+    public Func<SignalSubject, SignalPresentation>? Present { get; set; }
+    public event Action<SignalEvidence>? SignalJump;
+    [ObservableProperty] private string _signalCoverage = "";
+    [ObservableProperty] private string _signalTitle = "";
+    [ObservableProperty] private string _signalPage = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSignalCategoryFilter))]
+    [NotifyPropertyChangedFor(nameof(ShowCycleLink))]
+    private bool _signalMode;
+    [ObservableProperty] private IReadOnlyList<SignalRow> _signalRows = [];
+    private SignalEvidence[] _allSignals = [];
+    private int _signalOffset;
+
+    public bool ShowSignalCategoryFilter => SignalMode && _signalViewKind == SignalViewModeKind.NodeSignals;
+    public bool IsSignalFilterAll => _signalKindFilter == SignalKind.All;
+    public bool IsSignalFilterHub => _signalKindFilter == SignalKind.Hub;
+    public bool IsSignalFilterEntry => _signalKindFilter == SignalKind.Entry;
+    public bool IsSignalFilterComplexity => (_signalKindFilter & SignalKind.Complexity) != 0;
+    public bool IsSignalFilterRisk => (_signalKindFilter & SignalKind.Risk) != 0;
+
+    public void SetSignalCoverageStale()
+    {
+        _signalCoverageKind = SignalCoverageKind.Stale;
+        RebuildSignalCoverageText();
+    }
+
+    public void SetSignalCoverageError()
+    {
+        _signalCoverageKind = SignalCoverageKind.Error;
+        RebuildSignalCoverageText();
+    }
+
+    public bool TryGetChainSubject(out SignalSubject subject)
+    {
+        if (SignalMode && _signalViewKind == SignalViewModeKind.Chain)
+        {
+            subject = _signalSubject;
+            return true;
+        }
+        subject = default;
+        return false;
+    }
+
+    private void SetSignalCoverageFromIndex(SignalIndex? index)
+    {
+        if (index is null)
+        {
+            _signalCoverageKind = SignalCoverageKind.None;
+            _signalExcludedCount = 0;
+            _signalPartialCoverage = false;
+        }
+        else
+        {
+            _signalCoverageKind = SignalCoverageKind.Snapshot;
+            _signalExcludedCount = index.Excluded;
+            _signalPartialCoverage = index.Partial;
+        }
+        RebuildSignalCoverageText();
+    }
+
+    private void RebuildSignalCoverageText()
+    {
+        SignalCoverage = _signalCoverageKind switch
+        {
+            SignalCoverageKind.Snapshot => AppLocalization.Format("Signal_Excluded", _signalExcludedCount) +
+                (_signalPartialCoverage ? " · " + AppLocalization.GetString("Signal_Partial") : ""),
+            SignalCoverageKind.Stale => AppLocalization.GetString("Signal_Stale"),
+            SignalCoverageKind.Error => AppLocalization.GetString("Signal_Error"),
+            _ => ""
+        };
+    }
+
+    private void RebuildSignalTitleText()
+    {
+        SignalTitle = _signalViewKind switch
+        {
+            SignalViewModeKind.NodeSignals => _signalSubject.Path +
+                (_signalSubject.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                    ? " · " + AppLocalization.GetString("Signal_Missing")
+                    : ""),
+            SignalViewModeKind.Chain => AppLocalization.GetString(
+                _signalSubject.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                    ? "Signal_Module" : "Signal_ChainTitle") + " · " + _signalSubject.Path,
+            _ => ""
+        };
+    }
+
+    private void NotifySignalFilterChanged()
+    {
+        OnPropertyChanged(nameof(ShowCycleLink));
+        OnPropertyChanged(nameof(ShowSignalCategoryFilter));
+        OnPropertyChanged(nameof(IsSignalFilterAll));
+        OnPropertyChanged(nameof(IsSignalFilterHub));
+        OnPropertyChanged(nameof(IsSignalFilterEntry));
+        OnPropertyChanged(nameof(IsSignalFilterComplexity));
+        OnPropertyChanged(nameof(IsSignalFilterRisk));
+    }
+
+    private void ResetSignals()
+    {
+        _signalCoverageKind = SignalCoverageKind.None;
+        _signalExcludedCount = 0;
+        _signalPartialCoverage = false;
+        _signalViewKind = SignalViewModeKind.None;
+        _signalKindFilter = SignalKind.All;
+        _signalSourceEvidence = [];
+        LastEdge = null;
+        SignalRows = [];
+        _allSignals = [];
+        SignalMode = false;
+        SignalTitle = SignalCoverage = "";
+        NotifySignalFilterChanged();
+    }
+
+    public void ShowSignals(SignalPresentation p, SignalKind kind, bool activateEvidenceTab = true, bool preserveOffset = false)
+    {
+        _signalViewKind = SignalViewModeKind.NodeSignals;
+        _signalSubject = p.Subject;
+        _signalSourceEvidence = p.Signals.Evidence.ToArray();
+        _signalKindFilter = kind == SignalKind.Summary ? ProjectSignalProjection.SummarySources : kind;
+        ApplyFilteredNodeSignals(preserveOffset);
+        RebuildSignalTitleText();
+        NotifySignalFilterChanged();
+        SignalMode = true;
+        if (activateEvidenceTab)
+        {
+            ActiveTab = ProjectDrawerTab.Evidence;
+        }
+    }
+
+    private void ApplyFilteredNodeSignals(bool preserveOffset)
+    {
+        var filter = _signalKindFilter == SignalKind.Summary ? ProjectSignalProjection.SummarySources : _signalKindFilter;
+        _allSignals = _signalSourceEvidence.Where(e => filter == SignalKind.All || (e.Kind & filter) != 0)
+            .OrderBy(e => e.Kind).ThenBy(e => e.Risk).ThenByDescending(e => e.Strong)
+            .ThenByDescending(e => e.Score).ThenBy(e => e.Path, StringComparer.Ordinal).ThenBy(e => e.Line).ToArray();
+        if (preserveOffset && _allSignals.Length > 0)
+        {
+            var maxOffset = ((_allSignals.Length - 1) / EvidencePageSize) * EvidencePageSize;
+            _signalOffset = Math.Clamp(_signalOffset, 0, maxOffset);
+        }
+        else
+        {
+            _signalOffset = 0;
+        }
+        RefreshSignalPage();
+    }
+
+    private void SetSignalCategoryFilter(SignalKind kind)
+    {
+        if (_signalViewKind != SignalViewModeKind.NodeSignals) return;
+        _signalKindFilter = kind == SignalKind.Summary ? ProjectSignalProjection.SummarySources : kind;
+        ApplyFilteredNodeSignals(preserveOffset: false);
+        NotifySignalFilterChanged();
+    }
+
+    [RelayCommand] private void FilterSignalsAll() => SetSignalCategoryFilter(SignalKind.All);
+    [RelayCommand] private void FilterSignalsHub() => SetSignalCategoryFilter(SignalKind.Hub);
+    [RelayCommand] private void FilterSignalsEntry() => SetSignalCategoryFilter(SignalKind.Entry);
+    [RelayCommand] private void FilterSignalsComplexity() => SetSignalCategoryFilter(SignalKind.Complexity);
+    [RelayCommand] private void FilterSignalsRisk() => SetSignalCategoryFilter(SignalKind.Risk);
+
+    private void RefreshSignalPage()
+    {
+        SignalRows = _allSignals.Skip(_signalOffset).Take(EvidencePageSize)
+            .Select(e => new SignalRow(SignalPresentation.Describe(e), new RelayCommand(() => SignalJump?.Invoke(e), () => e.Line > 0))).ToArray();
+        SignalPage = _allSignals.Length == 0 ? AppLocalization.GetString("Signal_Empty") :
+            $"{_signalOffset+1}–{_signalOffset+SignalRows.Count} / {_allSignals.Length}";
+    }
+
+    [RelayCommand] private void PreviousSignal() { _signalOffset = Math.Max(0,_signalOffset-EvidencePageSize); RefreshSignalPage(); }
+    [RelayCommand] private void NextSignal() { if (_signalOffset+EvidencePageSize < _allSignals.Length) _signalOffset += EvidencePageSize; RefreshSignalPage(); }
+    [ObservableProperty] private string? _lastEdge;
+    public Action<string>? RestoreEdge { get; set; }
+    [RelayCommand] private void ReturnEdge()
+    {
+        if (LastEdge != null) RestoreEdge?.Invoke(LastEdge);
+    }
+
+
+    public Action? ShowSelected { get; set; }
+    public void ShowCurrentSignals() => ShowSelected?.Invoke();
+
+    public void ShowChain(SignalSubject subject, IReadOnlyList<SignalEvidence> rows, bool activateEvidenceTab = true)
+    {
+        _signalViewKind = SignalViewModeKind.Chain;
+        _signalSubject = subject;
+        _signalKindFilter = SignalKind.All;
+        _signalSourceEvidence = rows.ToArray();
+        _allSignals = _signalSourceEvidence;
+        _signalOffset = 0;
+        RebuildSignalTitleText();
+        NotifySignalFilterChanged();
+        RefreshSignalPage();
+        SignalMode = true;
+        if (activateEvidenceTab)
+        {
+            ActiveTab = ProjectDrawerTab.Evidence;
+        }
+    }
+
+    private const int MemberPageSize = 8;
+    private const int CycleEdgePageSize = 12;
+    private ProjectMapCycleDetails? _cycle;
+    private ProjectMapNode? _origin;
+    private IReadOnlyList<DependencyEdge> _cyclePath = [];
+    private DependencyEdge[] _cycleEdges = [];
+    private int _memberOffset, _edgeOffset;
+    public event Action<ProjectMapCycleDetails, string>? CycleMemberRequested;
+    public event Action<ProjectMapCycleDetails, string, string>? CycleEdgeRequested;
+    [ObservableProperty] private string? _cycleReturnId;
+    [ObservableProperty] private string _cyclePathText = "";
+    [ObservableProperty] private string _memberTitle = "";
+    [ObservableProperty] private string _cycleEdgeTitle = "";
+    [ObservableProperty] private IReadOnlyList<CycleRow> _cycleMembers = [];
+    [ObservableProperty] private IReadOnlyList<CycleRow> _cycleDependencies = [];
+    public bool PageMembers => HasPreviousMembers || HasNextMembers;
+    public bool PageCycleEdges => HasPreviousEdges || HasNextEdges;
+    public bool HasCycle => _origin != null;
+    public bool ShowCycleLink => ShowSignalCategoryFilter && _origin is { } node &&
+        _signalSubject == new SignalSubject(node.Kind, node.Path);
+
+    public void SetCycle(ProjectMapCycleDetails? index, ProjectMapNode? node)
+    {
+        CycleReturnId = null;
+        _origin = node != null && index?.IsInCycle(node.Id) == true ? node : null;
+        _cycle = _origin == null ? null : index;
+        _memberOffset = _edgeOffset = 0;
+        _cyclePath = _cycle?.ShortestCycle(_origin!.Id) ?? [];
+        _cycleEdges = _cycle == null ? [] : _cyclePath.Concat(_cycle.Edges(_origin!.Id))
+            .DistinctBy(e => e.Id, StringComparer.Ordinal).ToArray();
+        OnPropertyChanged(nameof(HasCycle));
+        OnPropertyChanged(nameof(ShowCycleLink));
+        RefreshCycle();
+    }
+
+    private void RefreshCycle()
+    {
+        if (_cycle is not { } index || _origin is not { } origin)
+        {
+            CycleMembers = CycleDependencies = [];
+            CyclePathText = MemberTitle = CycleEdgeTitle = "";
+            return;
+        }
+        var members = index.Members(origin.Id);
+        var path = _cyclePath.Take(8).Select(e => index.Label(e.TargetNodeId)).Prepend(index.Label(origin.Id));
+        CyclePathText = AppLocalization.Format("Drawer_CyclePath", _cyclePath.Count) + "\n" +
+            string.Join(" → ", path) + (_cyclePath.Count > 8 ? " → …" : "");
+        MemberTitle = AppLocalization.Format("Drawer_CycleMembers", members.Count);
+        CycleEdgeTitle = AppLocalization.Format("Drawer_CycleEdges", _cycleEdges.Length);
+        CycleMembers = members.Skip(_memberOffset).Take(MemberPageSize).Select(n =>
+            new CycleRow(index.Label(n.Id), new RelayCommand(() => CycleMemberRequested?.Invoke(index, n.Id)))).ToArray();
+        CycleDependencies = _cycleEdges.Skip(_edgeOffset).Take(CycleEdgePageSize).Select(e =>
+            new CycleRow($"{index.Label(e.SourceNodeId)} → {index.Label(e.TargetNodeId)} ×{e.EvidenceCount}",
+                new RelayCommand(() => CycleEdgeRequested?.Invoke(index, origin.Id, e.Id)))).ToArray();
+        OnPropertyChanged(nameof(PageMembers));
+        OnPropertyChanged(nameof(PageCycleEdges));
+        PreviousMembersCommand.NotifyCanExecuteChanged();
+        NextMembersCommand.NotifyCanExecuteChanged();
+        PreviousCycleEdgesCommand.NotifyCanExecuteChanged();
+        NextCycleEdgesCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool HasPreviousMembers => _memberOffset > 0;
+    private bool HasNextMembers => _cycle != null && _memberOffset + MemberPageSize < _cycle.Members(_origin!.Id).Count;
+    private bool HasPreviousEdges => _edgeOffset > 0;
+    private bool HasNextEdges => _edgeOffset + CycleEdgePageSize < _cycleEdges.Length;
+
+    [RelayCommand(CanExecute = nameof(HasPreviousMembers))]
+    private void PreviousMembers() { _memberOffset -= MemberPageSize; RefreshCycle(); }
+    [RelayCommand(CanExecute = nameof(HasNextMembers))]
+    private void NextMembers() { _memberOffset += MemberPageSize; RefreshCycle(); }
+    [RelayCommand(CanExecute = nameof(HasPreviousEdges))]
+    private void PreviousCycleEdges() { _edgeOffset -= CycleEdgePageSize; RefreshCycle(); }
+    [RelayCommand(CanExecute = nameof(HasNextEdges))]
+    private void NextCycleEdges() { _edgeOffset += CycleEdgePageSize; RefreshCycle(); }
+
+    public event Action<string>? CycleReturnRequested;
+    [RelayCommand]
+    private void ReturnCycle()
+    {
+        if (CycleReturnId is { } id) CycleReturnRequested?.Invoke(id);
+    }
 }
+
+public sealed record CycleRow(string Label, IRelayCommand Open);

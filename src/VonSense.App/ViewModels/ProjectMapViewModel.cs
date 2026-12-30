@@ -27,6 +27,8 @@ public sealed class ProjectMapRepoState
     public bool? FocusChangedOnly { get; set; }
     public bool DiffEdgesOnly { get; set; }
     public bool ShowCandidateLayer { get; set; }
+    public int SignalFilter { get; set; }
+    public bool IncludeAllSignals { get; set; }
     public bool ManualExpandLimit { get; set; }
     public double Zoom { get; set; } = 1.0;
     public double PanX { get; set; }
@@ -50,6 +52,8 @@ public sealed class ProjectMapRepoState
         DiffEdgesOnly = false;
         ShowCandidateLayer = false;
         ManualExpandLimit = false;
+        SignalFilter = 0;
+        IncludeAllSignals = false;
         Zoom = 1.0;
         PanX = 0;
         PanY = 0;
@@ -73,8 +77,9 @@ public sealed record ProjectMapListNodeItem(
     string ChangeBadge,
     bool HasChanges,
     bool IsUpstreamCandidate,
-    bool CanDrillDown)
+    bool CanDrillDown, SignalPresentation? Presentation = null, string? CycleTip = null)
 {
+    public bool HasCycle => CycleTip != null;
     public bool IsModule => Kind == ProjectMapNodeKind.Module;
     public bool IsDirectory => Kind == ProjectMapNodeKind.Directory;
     public bool IsFile => Kind == ProjectMapNodeKind.File;
@@ -177,11 +182,16 @@ public sealed partial class ProjectMapViewModel : ObservableObject
 
     public ProjectMapSnapshot? Snapshot { get; private set; }
     public ProjectMapViewGraph? ViewGraph { get; private set; }
+    public ProjectMapCycleDetails? Cycles { get; private set; }
+    public event Action? CycleContextChanged;
     public ProjectMapLayoutResult? Layout { get; private set; }
 
     public bool CanDrillUp => !string.IsNullOrEmpty(ScopePath);
     public bool ShowCanvas => HasCanvasContent && !IsListFallbackMode && !IsUnsupportedTarget && !IsEmptyRepository && !IsFailed;
     public bool ShowListFallback => IsListFallbackMode && !IsUnsupportedTarget && !IsEmptyRepository && !IsFailed;
+    public bool ShowSignalBar =>
+        !IsLoading && !IsUnsupportedTarget && !IsEmptyRepository && !IsFailed &&
+        (ShowCanvas || ShowListFallback || HasChain || !string.IsNullOrEmpty(SignalStatus));
 
     public event Action? LayoutChanged;
     public event Action? ViewGraphUpdated;
@@ -196,6 +206,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
     public event Action? FilterChanged;
 
     partial void OnScopePathChanged(string value) => OnPropertyChanged(nameof(CanDrillUp));
+    partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(ShowSignalBar));
     partial void OnHasCanvasContentChanged(bool value) => NotifyPresentationFlags();
     partial void OnIsListFallbackModeChanged(bool value) => NotifyPresentationFlags();
     partial void OnIsUnsupportedTargetChanged(bool value) => NotifyPresentationFlags();
@@ -206,11 +217,19 @@ public sealed partial class ProjectMapViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ShowCanvas));
         OnPropertyChanged(nameof(ShowListFallback));
+        OnPropertyChanged(nameof(ShowSignalBar));
     }
 
     public void Clear()
     {
         ++_layoutVersion;
+        _presentations.Clear();
+        HasChain = false;
+        Chain.Clear();
+        ConfirmedChain.Clear();
+        SignalStatus = "";
+        Cycles = null;
+        CycleContextChanged?.Invoke();
         Snapshot = null;
         ViewGraph = null;
         Layout = null;
@@ -248,6 +267,10 @@ public sealed partial class ProjectMapViewModel : ObservableObject
             FocusChangedOnly = state.FocusChangedOnly.Value;
         }
         DiffEdgesOnly = state.DiffEdgesOnly;
+        _restoring = true;
+        IncludeAllSignals = state.IncludeAllSignals;
+        SignalFilter = state.SignalFilter;
+        _restoring = false;
         ShowCandidateLayer = state.ShowCandidateLayer;
         ManualExpandLimit = state.ManualExpandLimit;
         Zoom = state.Zoom is >= 0.25 and <= 2.5 ? state.Zoom : 1.0;
@@ -262,6 +285,8 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         state.SelectedEdgeId = SelectedEdgeId;
         state.FocusChangedOnly = FocusChangedOnly;
         state.DiffEdgesOnly = DiffEdgesOnly;
+        state.SignalFilter = SignalFilter;
+        state.IncludeAllSignals = IncludeAllSignals;
         state.ShowCandidateLayer = ShowCandidateLayer;
         state.ManualExpandLimit = ManualExpandLimit;
         state.Zoom = Zoom;
@@ -274,6 +299,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         bool? explicitFocusChanged,
         CancellationToken ct = default)
     {
+        _presentations.Clear();
         Snapshot = snapshot;
         TargetTitle = snapshot.Target.DisplayTitle;
         HasAnyChanges = snapshot.HasAnyChanges;
@@ -286,6 +312,8 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         if (IsUnsupportedTarget || IsEmptyRepository || IsFailed)
         {
             ++_layoutVersion;
+            Cycles = null;
+            CycleContextChanged?.Invoke();
             ViewGraph = null;
             Layout = null;
             HasCanvasContent = false;
@@ -330,25 +358,29 @@ public sealed partial class ProjectMapViewModel : ObservableObject
             MaxCanvasNodes: maxNodes,
             MaxCanvasEdges: maxEdges,
             HardMaxCanvasNodes: 48,
-            HardMaxCanvasEdges: 96);
+            HardMaxCanvasEdges: 96, SignalFilter: FilterKind);
 
         var viewGraph = await Task.Run(() => ProjectMapGraphBuilder.BuildViewGraph(snapshot, filter), ct);
         if (ct.IsCancellationRequested || version != _layoutVersion) return;
 
+        var cycles = await Task.Run(() => new ProjectMapCycleDetails(viewGraph.Nodes, viewGraph.Edges, ct), ct);
+        if (ct.IsCancellationRequested || version != _layoutVersion || !ReferenceEquals(snapshot, Snapshot)) return;
         ProjectMapLayoutResult? layout = null;
         if (!viewGraph.ExceedsHardCanvasLimit && viewGraph.Nodes.Count > 0)
         {
-            layout = await Task.Run(() => ProjectMapLayoutEngine.ComputeLayout(viewGraph.Nodes, viewGraph.Edges), ct);
+            layout = await Task.Run(() => ProjectMapLayoutEngine.ComputeLayout(cycles, viewGraph.Edges), ct);
             if (ct.IsCancellationRequested || version != _layoutVersion) return;
         }
 
         if (!ReferenceEquals(snapshot, Snapshot)) return;
+        Cycles = cycles;
         ViewGraph = viewGraph;
         Layout = layout;
         IsListFallbackMode = viewGraph.ExceedsHardCanvasLimit;
         WasCollapsedToLimit = viewGraph.WasCollapsedToLimit;
         CanExpandToHardLimit = viewGraph.CanExpandToHardLimit;
         HasCanvasContent = viewGraph.Nodes.Count > 0;
+        UpdateChain(viewGraph.Nodes.FirstOrDefault(n => n.Id == SelectedNodeId));
 
         UpdateLimitBanner(viewGraph);
 
@@ -373,6 +405,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         }
 
         LayoutChanged?.Invoke();
+        CycleContextChanged?.Invoke();
         ViewGraphUpdated?.Invoke();
     }
 
@@ -380,6 +413,8 @@ public sealed partial class ProjectMapViewModel : ObservableObject
     {
         SelectedEdgeId = null;
         SelectedNodeId = node?.Id;
+        CycleContextChanged?.Invoke();
+        UpdateChain(node);
         LayoutChanged?.Invoke();
         if (node is not null)
         {
@@ -391,6 +426,8 @@ public sealed partial class ProjectMapViewModel : ObservableObject
     {
         SelectedNodeId = null;
         SelectedEdgeId = edge?.Id;
+        CycleContextChanged?.Invoke();
+        UpdateChain(null);
         LayoutChanged?.Invoke();
         if (edge is not null)
         {
@@ -467,6 +504,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         ScopePath = normalized;
         SelectedNodeId = null;
         SelectedEdgeId = null;
+        CycleContextChanged?.Invoke();
         ScopeChangedByUser?.Invoke(normalized);
         _ = RebuildViewAndLayoutAsync();
     }
@@ -481,6 +519,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
 
     public void RefreshLocalization()
     {
+        _presentations.Clear();
         if (Snapshot is { } snap)
         {
             TargetTitle = snap.Target.DisplayTitle;
@@ -492,8 +531,10 @@ public sealed partial class ProjectMapViewModel : ObservableObject
                 RebuildBreadcrumbs(ScopePath);
                 UpdateLimitBanner(vg);
                 RebuildListFallbackCollections(vg);
+                UpdateChain(vg.Nodes.FirstOrDefault(n => n.Id == SelectedNodeId));
             }
         }
+        LayoutChanged?.Invoke();
     }
 
     private void UpdateLimitBanner(ProjectMapViewGraph viewGraph)
@@ -565,7 +606,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
     {
         ListNodes.Clear();
         ListEdges.Clear();
-        if (!graph.ExceedsHardCanvasLimit)
+        if (!IsListFallbackMode && !graph.ExceedsHardCanvasLimit)
         {
             return;
         }
@@ -595,7 +636,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
                 badge,
                 node.HasChanges,
                 node.IsDirectUpstreamCandidate,
-                canDrill));
+                canDrill, Present(new(node.Kind,node.Path)), CycleTip(node.Id)));
         }
 
         foreach (var edge in graph.Edges.OrderByDescending(e => e.DiffKind != DependencyDiffKind.Unchanged)
@@ -656,4 +697,91 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         FileChangeStatus.Untracked => AppLocalization.GetString("Map_FileStatusUntracked"),
         _ => string.Empty
     };
+
+    private bool _restoring;
+    private readonly Dictionary<SignalSubject,SignalPresentation> _presentations = [];
+    public event Action<SignalSubject,SignalKind>? ShowSignals;
+    public event Action<SignalSubject,ProjectMarkAction>? MarkRequested;
+    public event Action? ScopeOptionsChanged;
+    public event Action<SignalSubject>? ChainRequested;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSignalBar))]
+    private bool _hasChain;
+
+    [RelayCommand]
+    private void ShowChain()
+    {
+        if (ViewGraph?.Nodes.FirstOrDefault(n => n.Id == SelectedNodeId) is { } node)
+            ChainRequested?.Invoke(new(node.Kind,node.Path));
+    }
+
+    [ObservableProperty] private int _signalFilter;
+    [ObservableProperty] private bool _includeAllSignals;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSignalBar))]
+    private string _signalStatus = "";
+    public HashSet<string> Chain { get; private set; } = [];
+    public HashSet<string> ConfirmedChain { get; private set; } = [];
+    private SignalKind FilterKind => SignalFilter is >= 1 and <= 4 ? (SignalKind)(1 << (SignalFilter-1)) : 0;
+
+    partial void OnSignalFilterChanged(int value)
+    {
+        if (_restoring || value < 0) return;
+        FilterChanged?.Invoke();
+        _ = RebuildViewAndLayoutAsync();
+    }
+
+    partial void OnIncludeAllSignalsChanged(bool value)
+    {
+        if (_restoring) return;
+        FilterChanged?.Invoke();
+        ScopeOptionsChanged?.Invoke();
+    }
+
+    public SignalPresentation Present(SignalSubject subject)
+    {
+        if (_presentations.TryGetValue(subject, out var existing)) return existing;
+        var identity = Snapshot?.Signals;
+        return _presentations[subject] = new(subject, identity?.Get(subject) ?? NodeSignals.Empty,
+            (s,k) => { if (ReferenceEquals(identity, Snapshot?.Signals)) ShowSignals?.Invoke(s,k); },
+            (s,a) => { if (ReferenceEquals(identity, Snapshot?.Signals)) MarkRequested?.Invoke(s,a); });
+    }
+
+    public void UpdateChain(ProjectMapNode? node)
+    {
+        HasChain = false;
+        Chain = [];
+        ConfirmedChain = [];
+        SignalStatus = ViewGraph?.Nodes.Count == 0 && FilterKind != 0
+            ? AppLocalization.GetString(FocusChangedOnly ? "Signal_Changes" : "Signal_Empty") : "";
+        if (node == null || Snapshot?.Signals?.Get(node).IsEntry != true) return;
+        var s = new SignalSubject(node.Kind,node.Path);
+        if (!Snapshot.Signals.IncludeAll && ProjectSignalScope.IsExcluded(s.Path))
+        {
+            SignalStatus = AppLocalization.GetString("Signal_ChainOff");
+            return;
+        }
+        HasChain = true;
+        ConfirmedChain = ProjectSignalGraph.Reach(Snapshot,s,false);
+        Chain = ShowCandidateLayer ? ProjectSignalGraph.Reach(Snapshot,s,true) : ConfirmedChain;
+        SignalStatus = AppLocalization.Format("Signal_Chain",ViewGraph?.Nodes.Count(n => Chain.Contains(n.Id)) ?? 0,Chain.Count);
+        if (s.Path.EndsWith(".cs",StringComparison.OrdinalIgnoreCase)) SignalStatus += " · " + AppLocalization.GetString("Signal_Module");
+    }
+
+    [RelayCommand]
+    private void UseSignalList()
+    {
+        if (ViewGraph is not { } vg || vg.ExceedsHardCanvasLimit) return;
+        IsListFallbackMode = !IsListFallbackMode;
+        RebuildListFallbackCollections(vg);
+    }
+
+
+    public string? CycleTip(string id)
+    {
+        if (Cycles is not { } index || !index.IsInCycle(id)) return null;
+        var members = index.Members(id);
+        var names = members.Where(n => n.Id != id).Take(3).Select(n => index.Label(n.Id));
+        return AppLocalization.Format("Map_CycleTip", members.Count, string.Join(", ", names));
+    }
 }

@@ -1547,6 +1547,17 @@
                           CornerRadius="7"
                           Padding="2">
                     <StackPanel Orientation="Horizontal" Spacing="2">
+                      <ComboBox MinWidth="105" FontSize="11" ToolTip.Tip="{loc:Tr Signal_FilterTip}"
+                                SelectedIndex="{Binding ProjectMap.SignalFilter, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Tr Signal_All}" ToolTip.Tip="{loc:Tr Signal_AllTip}"/>
+                        <ComboBoxItem Content="{loc:Tr Signal_Hub}" ToolTip.Tip="{loc:Tr Signal_HubTip}"/>
+                        <ComboBoxItem Content="{loc:Tr Signal_Entry}" ToolTip.Tip="{loc:Tr Signal_EntryTip}"/>
+                        <ComboBoxItem Content="{loc:Tr Signal_Complexity}" ToolTip.Tip="{loc:Tr Signal_ComplexityTip}"/>
+                        <ComboBoxItem Content="{loc:Tr Signal_Risk}" ToolTip.Tip="{loc:Tr Signal_RiskTip}"/>
+                      </ComboBox>
+                      <CheckBox Content="{loc:Tr Map_IncludeAllSignals}"
+                                ToolTip.Tip="{loc:Tr Map_IncludeAllSignalsTip}" FontSize="11"
+                                IsChecked="{Binding ProjectMap.IncludeAllSignals, Mode=TwoWay}"/>
                       <Button x:Name="MapFocusChangedBtn"
                               Classes="seg"
                               Classes.active="{Binding ProjectMap.FocusChangedOnly}"

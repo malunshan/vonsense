@@ -51,6 +51,7 @@ public sealed partial class MainWindowViewModel
             _ownsProjectMapService = true;
         }
 
+        InitializeSignals();
         ProjectMap.SwitchToWorkingTreeRequested += () => _ = SwitchProjectMapToWorkingTreeAsync();
         ProjectMap.RetryBuildRequested += () => _ = LoadProjectMapAsync(forceRebuild: true);
         ProjectMap.ReturnToCodeRequested += () => ReturnFromProjectMapToCode();
@@ -60,6 +61,21 @@ public sealed partial class MainWindowViewModel
         ProjectMap.EdgeSelected += OnProjectMapEdgeSelected;
         ProjectMap.FilterChanged += OnProjectMapFilterChanged;
         ProjectMap.ViewGraphUpdated += OnProjectMapViewGraphUpdated;
+        ProjectMap.CycleContextChanged += RefreshCycleContext;
+        ProjectDrawer.CycleMemberRequested += (index, id) =>
+        {
+            if (ReferenceEquals(index, ProjectMap.Cycles)) SelectCycleMember(id);
+        };
+        ProjectDrawer.CycleReturnRequested += SelectCycleMember;
+        ProjectDrawer.CycleEdgeRequested += (index, origin, edgeId) =>
+        {
+            if (!IsProjectMapActive || !ReferenceEquals(index, ProjectMap.Cycles) ||
+                ProjectMap.SelectedNodeId != origin || ProjectMap.ViewGraph is not { } graph ||
+                graph.Edges.FirstOrDefault(e => e.Id == edgeId) is not { } edge ||
+                !index.Edges(origin).Contains(edge)) return;
+            ProjectMap.SelectEdge(edge);
+            ProjectDrawer.CycleReturnId = origin;
+        };
 
         ProjectDrawer.FileOpenRequested += path => _ = OpenFileFromProjectDrawerAsync(path, forcePermanent: true);
         ProjectDrawer.DirectoryLocateInMapRequested += OnDrawerDirectoryClicked;
@@ -72,6 +88,7 @@ public sealed partial class MainWindowViewModel
 
     partial void OnIsProjectMapActiveChanged(bool value)
     {
+        RefreshCycleContext();
         if (ActiveRepoTab is not null)
         {
             ActiveRepoTab.ProjectMapState.IsProjectMapActive = value;
@@ -192,7 +209,7 @@ public sealed partial class MainWindowViewModel
             PushNavigation(NavigationLocation.ForProjectMap(
                 owner.Session,
                 mapTarget,
-                new ProjectMapNavigation(ProjectMap.ScopePath, ProjectMap.SelectedNodeId, ProjectMap.SelectedEdgeId, ProjectMap.FocusChangedOnly)));
+                new ProjectMapNavigation(ProjectMap.ScopePath, ProjectMap.SelectedNodeId, ProjectMap.SelectedEdgeId, ProjectMap.FocusChangedOnly, ProjectMap.SignalFilter, ProjectMap.IncludeAllSignals, ProjectMap.ShowCandidateLayer, ProjectMap.DiffEdgesOnly)));
         }
 
         await LoadProjectMapAsync(forceRebuild);
@@ -300,10 +317,10 @@ public sealed partial class MainWindowViewModel
         RefreshCurrentRelationsInDrawer();
     }
 
-    public Task LoadProjectMapAsync(bool forceRebuild = false) =>
-        _mapBuildOp.RunAsync(ct => LoadProjectMapCoreAsync(forceRebuild, ct));
+    public Task LoadProjectMapAsync(bool forceRebuild = false, bool preserveSignals = false) =>
+        _mapBuildOp.RunAsync(ct => LoadProjectMapCoreAsync(forceRebuild, preserveSignals, ct));
 
-    private async Task LoadProjectMapCoreAsync(bool forceRebuild, CancellationToken ct)
+    private async Task LoadProjectMapCoreAsync(bool forceRebuild, bool preserveSignals, CancellationToken ct)
     {
         if (!HasRepo || ActiveRepoTab is not { } owner) return;
 
@@ -329,7 +346,7 @@ public sealed partial class MainWindowViewModel
                 FocusDirectory: focusDir,
                 ChangedFiles: changedFiles,
                 ReviewedFiles: reviewedFiles,
-                ForceRebuild: forceRebuild || state.IsDirty);
+                ForceRebuild: forceRebuild || state.IsDirty, IncludeAllSignals: state.IncludeAllSignals);
 
             var snapshot = await _projectMap.BuildSnapshotAsync(request, ct);
             if (ct.IsCancellationRequested || repoVersion != _repoVersion || !ReferenceEquals(ActiveRepoTab, owner))
@@ -337,6 +354,12 @@ public sealed partial class MainWindowViewModel
                 return;
             }
 
+            if (snapshot.Signals is { } raw)
+            {
+                var marks = await _storage.GetProjectMarksAsync(repoPath, ct);
+                snapshot = snapshot with { Signals = await Task.Run(() => ProjectSignalProjection.WithMarks(snapshot, raw, marks), ct) };
+                if (ct.IsCancellationRequested || buildId != _mapBuildVersion || !ReferenceEquals(owner,ActiveRepoTab)) return;
+            }
             if (target is WorkingTreeTarget && request.WorkingTreeGeneration != state.WorkingTreeGeneration)
                 return; // A newer watcher generation owns the next rebuild.
             state.IsDirty = false;
@@ -350,7 +373,7 @@ public sealed partial class MainWindowViewModel
                 return;
             }
 
-            ProjectDrawer.LoadSnapshot(snapshot, state.ExpandedDirectories);
+            ProjectDrawer.LoadSnapshot(snapshot, state.ExpandedDirectories, preserveSignals);
             if (ProjectMap.ViewGraph is null) ProjectDrawer.ClearEdgeEvidence(null);
             if (!IsProjectMapActive && ActiveTab is not null && IsProjectDrawerVisible)
             {
@@ -388,6 +411,9 @@ public sealed partial class MainWindowViewModel
         }
     }
 
+    private static readonly StringComparison RepoPathComparison =
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     private async Task EnsureSnapshotLoadedForDrawerAsync()
     {
         if (!HasRepo || ActiveRepoTab is not { } owner) return;
@@ -395,8 +421,9 @@ public sealed partial class MainWindowViewModel
         var current = ProjectMap.Snapshot;
         if (current is not null &&
             current.SnapshotKey is not null &&
-            string.Equals(current.SnapshotKey.RepoPath, RepoPath, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(current.SnapshotKey.RepoPath, RepoPath, RepoPathComparison) &&
             string.Equals(current.Target.TargetKey, target.TargetKey, StringComparison.Ordinal) &&
+            current.Signals?.IncludeAll == owner.ProjectMapState.IncludeAllSignals &&
             current.SnapshotKey.WorkingTreeGeneration == owner.ProjectMapState.WorkingTreeGeneration &&
             !owner.ProjectMapState.IsDirty &&
             current.Coverage.Status is ProjectMapBuildStatus.Complete or ProjectMapBuildStatus.Partial)
@@ -427,7 +454,8 @@ public sealed partial class MainWindowViewModel
         PushNavigation(NavigationLocation.ForProjectMap(
             owner.Session,
             mapTarget,
-            new ProjectMapNavigation(nextScope, null, null, ProjectMap.FocusChangedOnly)));
+            new ProjectMapNavigation(nextScope, null, null, ProjectMap.FocusChangedOnly, ProjectMap.SignalFilter,
+                ProjectMap.IncludeAllSignals, ProjectMap.ShowCandidateLayer, ProjectMap.DiffEdgesOnly)));
     }
 
     private void OnProjectMapFilterChanged()
@@ -449,12 +477,15 @@ public sealed partial class MainWindowViewModel
             ProjectDrawer.ClearEdgeEvidence(null);
         }
 
-        RefreshActiveRelationsTabIfVisible();
+        // Keep the hidden Relations tab aligned with the cycle card when filters change.
+        RefreshActiveRelationsTabIfVisible(refreshMapSelection: true);
     }
 
-    private void RefreshActiveRelationsTabIfVisible()
+    private void RefreshActiveRelationsTabIfVisible(bool refreshMapSelection = false)
     {
-        if (!IsProjectDrawerVisible || ProjectDrawer.ActiveTab != ProjectDrawerTab.Relations || ProjectMap.Snapshot is not { } snapshot)
+        if (ProjectMap.Snapshot is not { } snapshot ||
+            (!(refreshMapSelection && IsProjectMapActive) &&
+             (!IsProjectDrawerVisible || ProjectDrawer.ActiveTab != ProjectDrawerTab.Relations)))
         {
             return;
         }
@@ -480,6 +511,8 @@ public sealed partial class MainWindowViewModel
     {
         if (ActiveRepoTab is not { } owner || ProjectMap.Snapshot is not { } snapshot) return;
         ProjectMap.SaveStateToRepo(owner.ProjectMapState);
+        var onEvidenceTab = ProjectDrawer.ActiveTab == ProjectDrawerTab.Evidence;
+        var refreshSignals = onEvidenceTab || ProjectDrawer.SignalMode;
         ProjectDrawer.ClearEdgeEvidence(null);
 
         if (ProjectMap.ViewGraph is { } vg)
@@ -495,10 +528,13 @@ public sealed partial class MainWindowViewModel
             ProjectDrawer.LocatePath(node.Path, selectDirectoryInTree: node.Kind != ProjectMapNodeKind.File);
         }
 
-        // 若目录页签当前激活保留目录定位，否则切到关系页；窄屏自动弹浮层
-        if (ProjectDrawer.ActiveTab == ProjectDrawerTab.Evidence)
+        // 若当前在证据页或节点线索模式，自动刷新为新选中节点的审查线索（保留上一条边书签 LastEdge）
+        if (refreshSignals)
         {
-            ProjectDrawer.ActiveTab = ProjectDrawerTab.Relations;
+            ProjectDrawer.ShowSignals(
+                ProjectMap.Present(new(node.Kind, node.Path)),
+                SignalKind.All,
+                activateEvidenceTab: onEvidenceTab);
         }
 
         owner.ProjectMapState.ActiveDrawerTab = ProjectDrawer.ActiveTab;
@@ -573,7 +609,7 @@ public sealed partial class MainWindowViewModel
             PushNavigation(NavigationLocation.ForProjectMap(
                 owner.Session,
                 target,
-                new ProjectMapNavigation(ProjectMap.ScopePath, ProjectMap.SelectedNodeId, ProjectMap.SelectedEdgeId, ProjectMap.FocusChangedOnly)));
+                new ProjectMapNavigation(ProjectMap.ScopePath, ProjectMap.SelectedNodeId, ProjectMap.SelectedEdgeId, ProjectMap.FocusChangedOnly, ProjectMap.SignalFilter, ProjectMap.IncludeAllSignals, ProjectMap.ShowCandidateLayer, ProjectMap.DiffEdgesOnly)));
         }
 
         // 变更文件开 Diff，未改文件开同快照源码（不自动改动已审状态）
@@ -639,26 +675,36 @@ public sealed partial class MainWindowViewModel
         await OpenFileFromProjectDrawerAsync(path, forcePermanent: true);
     }
 
-    private async Task OpenEvidenceLocationAsync(DependencyEvidence ev)
+    private Task OpenEvidenceLocationAsync(DependencyEvidence ev) => OpenSignalLocationAsync(ev.SourceFile, ev.LineNumber, ev.Side);
+
+    private async Task OpenSignalLocationAsync(string sourceFile, int lineNumber, DiffSide side)
     {
         if (!HasRepo || ActiveRepoTab is not { } owner) return;
 
         var snapshot = ProjectMap.Snapshot;
-        var target = snapshot?.Target ?? ResolveMapTarget(owner);
+        if (snapshot?.SnapshotKey is not { } key || owner.ProjectMapState.IsDirty || ProjectMap.IsLoading ||
+            !string.Equals(key.RepoPath, RepoPath, RepoPathComparison) ||
+            key.HeadKind is ProjectMapSnapshotSideKind.WorkingDisk or ProjectMapSnapshotSideKind.Index &&
+            key.WorkingTreeGeneration != owner.ProjectMapState.WorkingTreeGeneration)
+        {
+            ProjectDrawer.SetSignalCoverageStale();
+            return;
+        }
+        var target = ProjectEvidenceNavigation.Resolve(key);
         if (IsProjectMapActive)
         {
             ProjectMap.SaveStateToRepo(owner.ProjectMapState);
             PushNavigation(NavigationLocation.ForProjectMap(
                 owner.Session,
                 target,
-                new ProjectMapNavigation(ProjectMap.ScopePath, ProjectMap.SelectedNodeId, ProjectMap.SelectedEdgeId, ProjectMap.FocusChangedOnly)));
+                new ProjectMapNavigation(ProjectMap.ScopePath, ProjectMap.SelectedNodeId, ProjectMap.SelectedEdgeId, ProjectMap.FocusChangedOnly, ProjectMap.SignalFilter, ProjectMap.IncludeAllSignals, ProjectMap.ShowCandidateLayer, ProjectMap.DiffEdgesOnly)));
         }
         else if (ActiveTab is { } origin)
         {
             PushNavigation(Location(origin, GetCurrentEditorLine?.Invoke() ?? origin.LineNumber));
         }
 
-        var path = ProjectMapGraphBuilder.NormalizeGitPath(ev.SourceFile);
+        var path = ProjectMapGraphBuilder.NormalizeGitPath(sourceFile);
         FileChangeItem file;
         if (snapshot is not null && snapshot.ChangedFiles.TryGetValue(path, out var changed))
         {
@@ -677,10 +723,8 @@ public sealed partial class MainWindowViewModel
         }
 
         // 直达对应快照与版本侧（Left=旧侧/移除边，Right=新侧）的精确源码行
-        var effectiveTarget = target is WorkingTreeTarget && ev.Side == DiffSide.Right && file.IsStaged
-            ? new WorkingTreeTarget(true)
-            : target;
-        await OpenFileAsync(effectiveTarget, file, CodeViewMode.Source, ev.LineNumber, ev.Side, asPreview: false, preserveView: false);
+        file = file with { IsStaged = target is WorkingTreeTarget { StagedOnly: true } };
+        await OpenFileAsync(target, file, CodeViewMode.Source, lineNumber, side, asPreview: false, preserveView: false);
     }
 
     private async Task OpenUnresolvedLocationAsync(UnresolvedReference item)
@@ -914,5 +958,20 @@ public sealed partial class MainWindowViewModel
         }
 
         return LoadProjectMapAsync(forceRebuild: false);
+    }
+
+    private void SelectCycleMember(string id)
+    {
+        if (!IsProjectMapActive || ProjectMap.Cycles?.IsInCycle(id) != true ||
+            ProjectMap.ViewGraph?.Nodes.FirstOrDefault(n => n.Id == id) is not { } node) return;
+        ProjectDrawer.ActiveTab = ProjectDrawerTab.Relations;
+        ProjectMap.SelectNode(node);
+    }
+
+    private void RefreshCycleContext()
+    {
+        var selected = IsProjectMapActive && ProjectMap.SelectedNodeId is { } id
+            ? ProjectMap.ViewGraph?.Nodes.FirstOrDefault(n => n.Id == id) : null;
+        ProjectDrawer.SetCycle(ProjectMap.Cycles, selected);
     }
 }

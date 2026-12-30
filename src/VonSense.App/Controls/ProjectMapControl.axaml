@@ -51,7 +51,36 @@
     </Border>
 
     <!-- 主区域：自绘画布 / 超限虚拟化列表 / 状态提示 -->
-    <Grid Grid.Row="2">
+    <DockPanel Grid.Row="2">
+      <Border DockPanel.Dock="Top"
+              IsVisible="{Binding ShowSignalBar}"
+              Background="{DynamicResource BgHeader}"
+              BorderBrush="{DynamicResource BorderSubtle}"
+              BorderThickness="0,0,0,1"
+              Padding="10,4">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button Classes="subtle compact"
+                  Classes.active="{Binding IsListFallbackMode}"
+                  IsVisible="{Binding HasCanvasContent}"
+                  FontSize="11"
+                  Content="{loc:Tr Signal_List}"
+                  ToolTip.Tip="{loc:Tr Signal_ListTip}"
+                  Command="{Binding UseSignalListCommand}" />
+          <Button Classes="subtle compact"
+                  FontSize="11"
+                  Content="{loc:Tr Map_ShowWholeChain}"
+                  ToolTip.Tip="{loc:Tr Map_ShowWholeChainTip}"
+                  IsVisible="{Binding HasChain}"
+                  Command="{Binding ShowChainCommand}" />
+          <TextBlock VerticalAlignment="Center"
+                     FontSize="11"
+                     Foreground="{DynamicResource FgSecondary}"
+                     IsVisible="{Binding SignalStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     Text="{Binding SignalStatus}"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </Border>
+    <Grid>
       <!-- 原生 DrawingContext 画布（仅绘制可见节点与边，无整图位图缓存） -->
       <controls:ProjectMapCanvas x:Name="MapCanvas"
                                  IsVisible="{Binding ShowCanvas}" />
@@ -96,7 +125,7 @@
             </ListBox.ItemsPanel>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:ProjectMapListNodeItem">
-                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                <Grid ContextRequested="OnSignalMenu" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
                   <Grid Grid.Column="0" Width="14" Height="14" VerticalAlignment="Center">
                     <PathIcon Width="12" Height="12"
                               IsVisible="{Binding IsModule}"
@@ -112,10 +141,17 @@
                               Data="{StaticResource IconFile}" />
                   </Grid>
                   <StackPanel Grid.Column="1" Spacing="1">
-                    <TextBlock FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}" />
+                    <DockPanel>
+                      <PathIcon DockPanel.Dock="Right" Width="12" Height="12" Margin="4,0"
+                                IsVisible="{Binding HasCycle}" ToolTip.Tip="{Binding CycleTip}"
+                                AutomationProperties.Name="{Binding CycleTip}" Foreground="{DynamicResource DiffDeletedFg}"
+                                Data="M12 2 A10 10 0 1 0 22 12 H19 A7 7 0 1 1 12 5 V9 L19 3.5 L12 0 Z" />
+                      <TextBlock FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}" />
+                    </DockPanel>
                     <TextBlock FontSize="10.5" Foreground="{DynamicResource FgMuted}" TextTrimming="CharacterEllipsis" Text="{Binding MetaText}" />
                   </StackPanel>
-                  <Border Grid.Column="2"
+                  <controls:SignalBadgeStrip Grid.Column="2" DataContext="{Binding Presentation}"/>
+                  <Border Grid.Column="3"
                           IsVisible="{Binding HasChanges}"
                           VerticalAlignment="Center"
                           CornerRadius="4"
@@ -123,7 +159,7 @@
                           Background="{DynamicResource BgBadge}">
                     <TextBlock FontSize="10.5" Foreground="{DynamicResource WarningBrush}" Text="{Binding ChangeBadge}" />
                   </Border>
-                  <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                  <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Classes="subtle compact"
                             FontSize="11"
                             IsVisible="{Binding CanDrillDown}"
@@ -249,5 +285,6 @@
         <TextBlock FontSize="12.5" Foreground="{DynamicResource FgSecondary}" Text="{loc:Tr Map_Loading}" />
       </Border>
     </Grid>
+    </DockPanel>
   </Grid>
 </UserControl>
