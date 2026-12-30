@@ -691,6 +691,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
     {
         FileChangeStatus.Added => AppLocalization.GetString("Map_FileStatusAdded"),
         FileChangeStatus.Modified => AppLocalization.GetString("Map_FileStatusModified"),
+        FileChangeStatus.Conflicted => AppLocalization.GetString("Unresolved_ConflictedIndex"),
         FileChangeStatus.Deleted => AppLocalization.GetString("Map_FileStatusDeleted"),
         FileChangeStatus.Renamed => AppLocalization.GetString("Map_FileStatusRenamed"),
         FileChangeStatus.Copied => AppLocalization.GetString("Map_FileStatusCopied"),

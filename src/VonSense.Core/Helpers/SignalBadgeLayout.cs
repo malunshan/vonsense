@@ -13,4 +13,13 @@ public static class SignalBadgeLayout
         ProjectMapNodeKind.File => 7, ProjectMapNodeKind.Directory => 14, _ => 11
     };
     public static int Left(ProjectMapNodeKind kind, int count) => Right(kind) - 16 * count;
+
+    private static readonly SignalKind[] Priority =
+        [SignalKind.Risk, SignalKind.Complexity, SignalKind.Entry, SignalKind.Hub];
+
+    public static IEnumerable<SignalKind> CompactKinds(SignalKind icons) =>
+        Priority.Where(kind => (kind & icons) != 0).Take(3);
+
+    public static string CompactTip(SignalKind icons, Func<SignalKind, string> describe) =>
+        string.Join("\n", Priority.Where(kind => (kind & icons) != 0).Select(describe));
 }

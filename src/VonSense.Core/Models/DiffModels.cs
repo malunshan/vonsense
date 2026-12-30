@@ -9,7 +9,8 @@ public enum FileChangeStatus
     Copied,
     Untracked,
     Submodule,
-    Unchanged
+    Unchanged,
+    Conflicted
 }
 
 public enum DiffLineKind
@@ -55,6 +56,7 @@ public sealed record FileChangeItem(
         FileChangeStatus.Copied => "C",
         FileChangeStatus.Untracked => "U",
         FileChangeStatus.Submodule => "S",
+        FileChangeStatus.Conflicted => "!",
         _ => "?"
     };
 }

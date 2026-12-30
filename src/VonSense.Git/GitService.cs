@@ -55,9 +55,10 @@ public sealed class GitService : IGitService
 
     public async Task<WorkingTreeStatus> GetWorkingTreeStatusAsync(string repoPath, CancellationToken ct = default)
     {
-        var statusTask = _runner.RunAsync(repoPath, ["status", "--porcelain=v2", "-z", "--branch"], ct: ct);
-        var unstagedStatTask = _runner.RunAsync(repoPath, ["diff", "--numstat", "-z"], ct: ct);
-        var stagedStatTask = _runner.RunAsync(repoPath, ["diff", "--cached", "--numstat", "-z"], ct: ct);
+        // Read-only refreshes must not rewrite the index and trigger another watcher generation.
+        var statusTask = _runner.RunAsync(repoPath, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch"], ct: ct);
+        var unstagedStatTask = _runner.RunAsync(repoPath, ["--no-optional-locks", "diff", "--numstat", "-z"], ct: ct);
+        var stagedStatTask = _runner.RunAsync(repoPath, ["--no-optional-locks", "diff", "--cached", "--numstat", "-z"], ct: ct);
 
         await Task.WhenAll(statusTask, unstagedStatTask, stagedStatTask).ConfigureAwait(false);
 

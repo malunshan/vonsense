@@ -68,6 +68,7 @@ public sealed partial class ProjectTreeRowViewModel : ObservableObject
                 {
                     FileChangeStatus.Added => "A",
                     FileChangeStatus.Modified => "M",
+                    FileChangeStatus.Conflicted => "!",
                     FileChangeStatus.Deleted => "D",
                     FileChangeStatus.Renamed => "R",
                     FileChangeStatus.Copied => "C",

@@ -85,7 +85,7 @@ public static class ProjectSignalProjection
         foreach (var path in all)
         {
             if (snapshot.FileToModuleId.TryGetValue(path, out var id) && modules.TryGetValue(id, out var m)) population.Add(m);
-            if (!facts.ContainsKey(path) || path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!facts.ContainsKey(path) || path.EndsWith(".py", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
             population.Add(new(ProjectMapNodeKind.File, path));
             foreach (var d in ProjectSignalGraph.Parents(path).Take(64)) population.Add(new(ProjectMapNodeKind.Directory, d));
         }

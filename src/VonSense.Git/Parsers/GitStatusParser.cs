@@ -111,7 +111,7 @@ public static class GitStatusParser
                 var parts = token.Split(' ', 11);
                 if (parts.Length >= 11)
                 {
-                    unstaged.Add(new FileChangeItem(parts[10], null, FileChangeStatus.Modified, IsStaged: false));
+                    unstaged.Add(new FileChangeItem(parts[10], null, FileChangeStatus.Conflicted, IsStaged: false));
                 }
             }
         }
