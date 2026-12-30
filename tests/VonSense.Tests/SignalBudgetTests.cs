@@ -26,7 +26,8 @@ public sealed class SignalBudgetTests
         await using (var session = new SignalAnalysisSession(cache, all: true, CancellationToken.None))
         {
             Assert.True(session.Cached("dir/foo-package.json", "fp1"));
-            Assert.True(session.Cached("src/script.py", "fp2"));
+            Assert.True(session.Cached("src/notes.txt", "fp2"));
+            Assert.False(session.Cached("src/script.py", "fp2"));
             Assert.False(session.Cached("dir/package.json", "fp3"));
             Assert.False(session.Cached("src/app.ts", "fp4"));
         }

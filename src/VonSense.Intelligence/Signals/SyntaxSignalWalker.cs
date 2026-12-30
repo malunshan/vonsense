@@ -23,6 +23,7 @@ public static class SyntaxSignalWalker
         var deferredCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         int visited = 0, score = 1, depth = 0, maxDepth = 0, longest = 0;
         bool partial = root.HasError;
+        var python = language == SupportedSyntaxLanguage.Python ? new PythonSignalRules() : null;
         void Add(SignalEvidence e)
         {
             if (items.Count < 32) items.Add(e);
@@ -37,6 +38,12 @@ public static class SyntaxSignalWalker
             if (++visited > 200000 || level > 256) { partial = true; return; }
             if ((visited & 255) == 1) ct.ThrowIfCancellationRequested();
             var t = node.Type;
+            if (python != null && t == "string")
+            {
+                foreach (var part in node.NamedChildren)
+                    if (part.Type == "interpolation") Visit(part, level + 1, locked, false);
+                return;
+            }
             if (t is "comment" or "ERROR" or "string_literal" or "verbatim_string_literal" or "raw_string_literal"
                 or "character_literal" or "char_literal" or "string" or "string_fragment" or "string_content" or "preproc_arg") return;
             var line = node.StartPosition.Row + 1;
@@ -44,12 +51,16 @@ public static class SyntaxSignalWalker
                 or "destructor_declaration" or "operator_declaration" or "conversion_operator_declaration" or "accessor_declaration"
                 or "local_function_statement" or "anonymous_method_expression" or "function_declaration" or "function_expression"
                 or "generator_function_declaration" or "generator_function" or "arrow_function" or "method_definition";
+            fn |= python != null && t == "lambda";
+            var outerPython = python;
+            if (fn && python != null) python = new PythonSignalRules();
             var saved = (score, depth);
             if (fn) { score = 1; depth = 0; locked = false; }
-            if (EntryRules.Matches(node, language)) Add(new(SignalKind.Entry, "", line, "Auto", Detail: t));
+            if (python != null ? PythonSignalRules.Entry(node) : EntryRules.Matches(node, language))
+                Add(new(SignalKind.Entry, "", line, "Auto", Detail: t));
             if (t is "identifier" or "type_identifier" && node.Text is "SemaphoreSlim" or "ReaderWriterLockSlim") types.Add(node.Text);
             if (t == "system_lib_string" && node.Text == "<fcntl.h>") types.Add("fcntl.h");
-            var risk = RiskRules.Match(node, types, locked, language);
+            var risk = python?.Risk(node) ?? RiskRules.Match(node, types, locked, language);
             if (t == "qualified_identifier" && node.Text.Split('<',2)[0] is "std::lock_guard" or "std::thread" or "std::jthread" or "std::unique_lock" or "std::scoped_lock")
                 risk = RiskKind.Concurrency;
             if (risk != RiskKind.None || t == "lock_statement")
@@ -58,7 +69,7 @@ public static class SyntaxSignalWalker
                 Add(new(SignalKind.Risk, "", line, "Risk", Risk: risk == RiskKind.None ? RiskKind.Concurrency : risk,
                     Detail: detail[..Math.Min(96, detail.Length)], Strong: risk != RiskKind.None));
             }
-            else if (RiskRules.MatchDeferred(node, language) is { } pending)
+            else if (python == null && RiskRules.MatchDeferred(node, language) is { } pending)
             {
                 var count = deferredCounts.GetValueOrDefault(pending.RequiredType);
                 if (count < 32)
@@ -71,13 +82,14 @@ public static class SyntaxSignalWalker
             }
             var branch = t is "if_statement" or "for_statement" or "while_statement" or "do_statement" or "foreach_statement"
                 or "for_range_loop" or "for_in_statement" or "conditional_expression" or "ternary_expression" or "catch_clause";
-            if (branch || t is "switch_case" or "when_clause" or "catch_filter_clause" ||
+            if (branch || python != null && PythonSignalRules.Decision(node) || t is "switch_case" or "when_clause" or "catch_filter_clause" ||
                 t == "binary_expression" && node.GetChildForField("operator")?.Text is "&&" or "||" ||
                 t == "case_statement" && node.GetChildForField("value") != null ||
                 t == "switch_expression_arm" && node.NamedChildren.FirstOrDefault()?.Type != "discard") score++;
             if (t == "switch_section")
                 score += node.Children.Count(c => c.Type is "case" or "case_switch_label" or "case_pattern_switch_label");
-            var nested = (branch || t is "switch_statement" or "switch_expression") && !alternative;
+            var nested = (branch || t is "switch_statement" or "switch_expression" ||
+                python != null && t is "except_clause" or "case_clause") && !alternative;
             if (nested) maxDepth = Math.Max(maxDepth, ++depth);
             foreach (var child in node.NamedChildren)
             {
@@ -90,6 +102,7 @@ public static class SyntaxSignalWalker
                 var end = node.EndPosition.Row + (node.EndPosition.Column == 0 ? 0 : 1);
                 if (fn) longest = Math.Max(longest, end - line + 1);
                 if (score >= 20) Add(new(SignalKind.Complexity, "", line, "Complexity", end, score, Strong: score >= 30));
+                python = outerPython;
                 (score, depth) = saved;
             }
         }

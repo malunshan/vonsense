@@ -22,6 +22,7 @@ internal sealed class SignalAnalysisSession : IAsyncDisposable
         Channel.CreateBounded<(string,string,byte[])>(new BoundedChannelOptions(4) { SingleReader = true });
     private readonly Task _worker;
     private readonly ConcurrentDictionary<string,string> _keys = new();
+    private readonly ConcurrentDictionary<string, byte> _queued = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string,ContentFacts> _facts = new();
     public SignalAnalysisSession(SignalFactsCache cache, bool all, CancellationToken ct)
     {
@@ -31,9 +32,11 @@ internal sealed class SignalAnalysisSession : IAsyncDisposable
         _worker = Task.Run(ConsumeAsync);
     }
 
+    public bool InScope(string path) => _all || !ProjectSignalScope.IsExcluded(path);
+
     public bool Cached(string path, string fingerprint)
     {
-        if (!_all && ProjectSignalScope.IsExcluded(path)) return true;
+        if (!InScope(path)) return true;
         var lang = TreeSitterSymbolExtractor.DetectLanguage(path);
         var isPackageJson = Path.GetFileName(path).Equals("package.json", StringComparison.OrdinalIgnoreCase);
         if (!TreeSitterSymbolExtractor.SupportsSignals(lang) && !isPackageJson) return true;
@@ -51,7 +54,8 @@ internal sealed class SignalAnalysisSession : IAsyncDisposable
     public RawExtractionResult Extract(IDependencyExtractor extractor, string path, string fingerprint, string text)
     {
         if (Cached(path, fingerprint)) return extractor.Extract(path,text,_ct);
-        Interlocked.Increment(ref SignalDiagnostics.Reads);
+        if (extractor is ISharedSyntaxExtractor or PackageJsonDependencyExtractor)
+            Interlocked.Increment(ref SignalDiagnostics.Reads);
         if (extractor is ISharedSyntaxExtractor shared)
         {
             Interlocked.Increment(ref SignalDiagnostics.Parses);
@@ -80,9 +84,14 @@ internal sealed class SignalAnalysisSession : IAsyncDisposable
         _cache.Put(key,facts);
     }
 
-    public ValueTask QueueAsync(string path, byte[] bytes) =>
-        _keys.TryGetValue(path, out var key) && !_facts.ContainsKey(key)
-            ? _queue.Writer.WriteAsync((key,path,bytes),_ct) : ValueTask.CompletedTask;
+    public ValueTask QueueAsync(string path, byte[] bytes)
+    {
+        // Keep every path in _keys, but admit only one producer per content/language key.
+        if (!_keys.TryGetValue(path, out var key) || _facts.ContainsKey(key) || !_queued.TryAdd(key, 0))
+            return ValueTask.CompletedTask;
+        Interlocked.Increment(ref SignalDiagnostics.Reads);
+        return _queue.Writer.WriteAsync((key, path, bytes), _ct);
+    }
 
     private async Task ConsumeAsync()
     {

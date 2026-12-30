@@ -546,13 +546,16 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
         }
 
         // 挑选可提取的文件并按优先级排序
-        var candidates = new List<(ProjectSnapshotFileEntry Entry, string NormPath, IDependencyExtractor Extractor, int Priority)>();
+        var candidates = new List<(ProjectSnapshotFileEntry Entry, string NormPath, IDependencyExtractor? Extractor, int Priority)>();
         foreach (var entry in listResult.Files)
         {
             if (entry.IsDeleted || entry.IsConflicted) continue;
             var norm = ProjectMapGraphBuilder.NormalizeGitPath(entry.Path);
             var extractor = FindExtractor(norm);
-            if (extractor is null) continue;
+            // Python has facts only on the head side. Never submit it to declaration extraction.
+            if (extractor is null && (analysis == null ||
+                TreeSitterSymbolExtractor.DetectLanguage(norm) != SupportedSyntaxLanguage.Python ||
+                !analysis.InScope(norm))) continue;
 
             var priority = ComputeFilePriority(norm, changedFiles, focusDir);
             candidates.Add((entry, norm, extractor, priority));
@@ -569,9 +572,25 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
         var sideComplete = true;
         var scannedCount = 0;
 
+        async ValueTask<bool> QueueFactsOnlyAsync(string path, string fingerprint, byte[] bytes)
+        {
+            if (!LooksBinary(bytes) && !analysis!.Cached(path, fingerprint))
+            {
+                if (!budgetState.TryReserveDistinctContent(fingerprint))
+                {
+                    Volatile.Write(ref sideComplete, false);
+                    skipReasons.TryAdd($"Distinct content limit reached ({_budgets.MaxDistinctContents}).", 0);
+                    return false;
+                }
+                await analysis.QueueAsync(path, bytes).ConfigureAwait(false);
+            }
+            Interlocked.Increment(ref scannedCount);
+            return true;
+        }
+
         // 区分缓存命中 vs 待读取内容
-        var toReadGitBlobs = new List<(ProjectSnapshotFileEntry Entry, string NormPath, IDependencyExtractor Extractor)>();
-        var toReadDiskFiles = new List<(ProjectSnapshotFileEntry Entry, string NormPath, IDependencyExtractor Extractor)>();
+        var toReadGitBlobs = new List<(ProjectSnapshotFileEntry Entry, string NormPath, IDependencyExtractor? Extractor)>();
+        var toReadDiskFiles = new List<(ProjectSnapshotFileEntry Entry, string NormPath, IDependencyExtractor? Extractor)>();
 
         foreach (var item in candidates)
         {
@@ -579,6 +598,12 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
 
             if (!string.IsNullOrEmpty(item.Entry.BlobId))
             {
+                if (item.Extractor == null)
+                {
+                    if (analysis!.Cached(item.NormPath, item.Entry.BlobId)) scannedCount++;
+                    else toReadGitBlobs.Add((item.Entry, item.NormPath, null));
+                    continue;
+                }
                 var variant = item.Extractor.GetCacheVariant(item.NormPath);
                 var cacheKey = new ExtractionCacheKey(item.Entry.BlobId, item.Extractor.Id, item.Extractor.RuleVersion, variant);
                 if (TryGetCachedExtraction(cacheKey, out var cached) && (analysis?.Cached(item.NormPath, cacheKey.Fingerprint) ?? true))
@@ -676,6 +701,11 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                     continue;
                 }
 
+                if (item.Extractor == null)
+                {
+                    if (!await QueueFactsOnlyAsync(item.NormPath, oid, rawBytes).ConfigureAwait(false)) break;
+                    continue;
+                }
                 var variant = item.Extractor.GetCacheVariant(item.NormPath);
                 var cacheKey = new ExtractionCacheKey(oid, item.Extractor.Id, item.Extractor.RuleVersion, variant);
                 if (parsedInBatch.TryGetValue(cacheKey, out var alreadyParsed) && (analysis?.Cached(item.NormPath, cacheKey.Fingerprint) ?? true))
@@ -825,6 +855,11 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                 }
 
                 var fingerprint = ComputeContentFingerprint(bytes);
+                if (item.Extractor == null)
+                {
+                    if (!await QueueFactsOnlyAsync(item.NormPath, fingerprint, bytes).ConfigureAwait(false)) break;
+                    continue;
+                }
                 var variant = item.Extractor.GetCacheVariant(item.NormPath);
                 var cacheKey = new ExtractionCacheKey(fingerprint, item.Extractor.Id, item.Extractor.RuleVersion, variant);
                 if ((parsedInBatch.TryGetValue(cacheKey, out var cached) || TryGetCachedExtraction(cacheKey, out cached)) && (analysis?.Cached(item.NormPath, cacheKey.Fingerprint) ?? true))

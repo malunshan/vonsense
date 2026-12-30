@@ -1135,7 +1135,7 @@ public static class TreeSitterSymbolExtractor
         IsIdentStart(c) || (c >= '0' && c <= '9');
 
     internal static bool SupportsSignals(SupportedSyntaxLanguage kind) =>
-        kind is not (SupportedSyntaxLanguage.None or SupportedSyntaxLanguage.Python);
+        kind != SupportedSyntaxLanguage.None;
 
     internal static Language? TryGetLanguage(SupportedSyntaxLanguage kind) => GetOrLoadLanguage(kind);
 
