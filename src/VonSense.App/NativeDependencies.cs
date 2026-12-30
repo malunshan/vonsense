@@ -262,6 +262,7 @@ internal static class NativeDependencies
             }
         }
         foreach (var (file, code) in new[] { ("p.cs", "class P { static void Main() {} }"),
+                     ("p.py", "if __name__ == '__main__':\n    threading.Lock()"),
                      ("p.cpp", "int main(){return 0;}"), ("p.ts","new Worker('worker.js');") })
             if (!Intelligence.Signals.SyntaxSignalWalker.Analyze(file,code).Items.Any(e => e.Strong))
                 throw new InvalidOperationException(file);

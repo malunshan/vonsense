@@ -672,7 +672,10 @@
                                        Text="{Binding StatusBadge}" />
                           </Border>
                           <StackPanel Grid.Column="2" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}">
-                            <TextBlock FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
+                            <DockPanel>
+                              <controls:SignalBadgeStrip DockPanel.Dock="Right" VerticalAlignment="Center" DataContext="{Binding CompactSignals}" />
+                              <TextBlock VerticalAlignment="Center" FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
+                            </DockPanel>
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
                               <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
                                          TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
@@ -742,7 +745,10 @@
                                        Text="{Binding StatusBadge}" />
                           </Border>
                           <StackPanel Grid.Column="2" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}">
-                            <TextBlock FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
+                            <DockPanel>
+                              <controls:SignalBadgeStrip DockPanel.Dock="Right" VerticalAlignment="Center" DataContext="{Binding CompactSignals}" />
+                              <TextBlock VerticalAlignment="Center" FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
+                            </DockPanel>
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
                               <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
                                          TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
@@ -929,10 +935,13 @@
                                      Foreground="{DynamicResource FgSecondary}"
                                      Text="{Binding StatusBadge}" />
                         </Border>
-                        <TextBlock Grid.Column="2"
+                        <DockPanel Grid.Column="2">
+                          <controls:SignalBadgeStrip DockPanel.Dock="Right" VerticalAlignment="Center" DataContext="{Binding CompactSignals}" />
+                          <TextBlock VerticalAlignment="Center"
                                    FontSize="12.5"
                                    TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding Path}"
                                    Text="{Binding DisplayName}" />
+                        </DockPanel>
                         <TextBlock Grid.Column="3"
                                    FontSize="11"
                                    Foreground="{DynamicResource FgMuted}"
@@ -1026,10 +1035,13 @@
                                    Foreground="{DynamicResource FgSecondary}"
                                    Text="{Binding StatusBadge}" />
                       </Border>
-                      <TextBlock Grid.Column="2"
+                      <DockPanel Grid.Column="2">
+                        <controls:SignalBadgeStrip DockPanel.Dock="Right" VerticalAlignment="Center" DataContext="{Binding CompactSignals}" />
+                        <TextBlock VerticalAlignment="Center"
                                  FontSize="12.5"
                                  TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding Path}"
                                  Text="{Binding DisplayName}" />
+                      </DockPanel>
                       <TextBlock Grid.Column="3"
                                  FontSize="11"
                                  Foreground="{DynamicResource FgMuted}"
@@ -1159,10 +1171,13 @@
                                      Foreground="{DynamicResource FgSecondary}"
                                      Text="{Binding StatusBadge}" />
                         </Border>
-                        <TextBlock Grid.Column="2"
+                        <DockPanel Grid.Column="2">
+                          <controls:SignalBadgeStrip DockPanel.Dock="Right" VerticalAlignment="Center" DataContext="{Binding CompactSignals}" />
+                          <TextBlock VerticalAlignment="Center"
                                    FontSize="12.5"
                                    TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding Path}"
                                    Text="{Binding DisplayName}" />
+                        </DockPanel>
                         <TextBlock Grid.Column="3"
                                    FontSize="11"
                                    Foreground="{DynamicResource FgMuted}"
@@ -1265,8 +1280,9 @@
                             </ContextMenu>
                           </Border.ContextMenu>
                           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="2">
-                            <Button Grid.Column="0"
-                                    Classes="subtle compact"
+                            <DockPanel Grid.Column="0">
+                              <controls:SignalBadgeStrip DockPanel.Dock="Right" VerticalAlignment="Center" DataContext="{Binding CompactSignals}" />
+                              <Button Classes="subtle compact"
                                     MinHeight="22"
                                     Padding="5,1"
                                     HorizontalAlignment="Stretch"
@@ -1281,6 +1297,7 @@
                                            TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding Subtitle}" Text="{Binding Subtitle}" />
                               </Grid>
                             </Button>
+                            </DockPanel>
                             <Button Grid.Column="1" Classes="icon-sm" IsVisible="{Binding IsPreview}"
                                     Width="20" Height="20" MinWidth="20" MinHeight="20"
                                     ToolTip.Tip="{loc:Tr Keybinding_CmdPinTab}" Click="OnPinTabClick">

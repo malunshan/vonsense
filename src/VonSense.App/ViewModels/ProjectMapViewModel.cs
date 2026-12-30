@@ -206,7 +206,13 @@ public sealed partial class ProjectMapViewModel : ObservableObject
     public event Action? FilterChanged;
 
     partial void OnScopePathChanged(string value) => OnPropertyChanged(nameof(CanDrillUp));
-    partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(ShowSignalBar));
+    public event Action? SignalSnapshotChanged;
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowSignalBar));
+        SignalSnapshotChanged?.Invoke();
+    }
     partial void OnHasCanvasContentChanged(bool value) => NotifyPresentationFlags();
     partial void OnIsListFallbackModeChanged(bool value) => NotifyPresentationFlags();
     partial void OnIsUnsupportedTargetChanged(bool value) => NotifyPresentationFlags();
@@ -231,6 +237,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         Cycles = null;
         CycleContextChanged?.Invoke();
         Snapshot = null;
+        SignalSnapshotChanged?.Invoke();
         ViewGraph = null;
         Layout = null;
         IsLoading = false;
@@ -301,6 +308,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
     {
         _presentations.Clear();
         Snapshot = snapshot;
+        SignalSnapshotChanged?.Invoke();
         TargetTitle = snapshot.Target.DisplayTitle;
         HasAnyChanges = snapshot.HasAnyChanges;
 

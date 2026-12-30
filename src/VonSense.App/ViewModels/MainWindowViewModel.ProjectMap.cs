@@ -838,6 +838,7 @@ public sealed partial class MainWindowViewModel
         if (!HasRepo || ActiveRepoTab is not { } owner) return;
         owner.ProjectMapState.WorkingTreeGeneration++;
         owner.ProjectMapState.IsDirty = true;
+        ClearCompactSignals();
         _projectMap.InvalidateWorkingTree(RepoPath);
 
         if (!IsProjectMapActive && !IsProjectDrawerVisible) return;
@@ -867,6 +868,7 @@ public sealed partial class MainWindowViewModel
             {
                 tab.ProjectMapState.WorkingTreeGeneration++;
                 tab.ProjectMapState.IsDirty = true;
+                if (ReferenceEquals(tab, ActiveRepoTab)) ClearCompactSignals();
             }
         }
 
@@ -929,6 +931,7 @@ public sealed partial class MainWindowViewModel
     {
         if (ActiveRepoTab is not { } owner) return;
         owner.ProjectMapState.ExplicitWorkingTreeOverride = false;
+        RefreshCompactSignals();
         if (IsProjectMapActive)
         {
             _ = LoadProjectMapAsync(forceRebuild: false);

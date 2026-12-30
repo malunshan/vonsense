@@ -48,6 +48,8 @@ public sealed partial class CodeTabViewModel : ObservableObject
     public string TargetDisplayTitle => Target.DisplayTitle;
     public FontStyle TabFontStyle => IsPreview ? FontStyle.Italic : FontStyle.Normal;
 
+    [ObservableProperty] private SignalPresentation? _compactSignals;
+
     public void RefreshLocalization()
     {
         OnPropertyChanged(nameof(TargetDisplayTitle));

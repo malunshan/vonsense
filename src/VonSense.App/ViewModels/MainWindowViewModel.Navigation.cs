@@ -30,6 +30,7 @@ public sealed partial class MainWindowViewModel
 
     private void RefreshTabSubtitles()
     {
+        RefreshCompactTabs();
         var subtitles = TabNavigationHelper.Subtitles(OpenTabs.Select(t => (t.File.Path, t.Target)).ToArray());
         for (var i = 0; i < OpenTabs.Count; i++) OpenTabs[i].Subtitle = subtitles[i];
     }
@@ -108,7 +109,11 @@ public sealed partial class MainWindowViewModel
         CancelViewOperations();
         _rendered = null;
         if (tab is null || tab != ActiveTab) ResetBlameTrailState();
+        var previous = ActiveTab?.Target.TargetKey;
         ActiveTab = tab;
+        if (previous != tab?.Target.TargetKey && ProjectMap.Snapshot != null)
+            RefreshCompactSignals();
+        else RefreshCompactTabs();
     }
 
     private Task LoadActivatedTabAsync(CodeTabViewModel tab, int? explicitLine = null,

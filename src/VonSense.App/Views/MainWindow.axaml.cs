@@ -787,6 +787,7 @@ public partial class MainWindow : Window
 
     private void OnTabDoubleTapped(object? sender, TappedEventArgs e)
     {
+        if (e.Source is Visual source && source.FindAncestorOfType<SignalBadgeStrip>(includeSelf: true) != null) return;
         if (sender is Border { DataContext: CodeTabViewModel tab })
         {
             _vm.PinTab(tab);

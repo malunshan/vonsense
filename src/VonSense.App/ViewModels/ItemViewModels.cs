@@ -38,6 +38,8 @@ public sealed partial class FileChangeItemViewModel : ObservableObject
         ? AppLocalization.GetString("Main_FileUnstageTip")
         : AppLocalization.GetString("Main_FileStageTip");
 
+    [ObservableProperty] private SignalPresentation? _compactSignals;
+
     public void RefreshLocalization()
     {
         OnPropertyChanged(nameof(PrimaryActionTip));

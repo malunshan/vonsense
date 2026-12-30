@@ -237,7 +237,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string CompareFilesHeader => AppLocalization.Format("Main_CompareFilesCount", CompareFiles.Count);
     public string StatusBranchText => AppLocalization.Format("Main_StatusBranch", CurrentBranch);
 
-    partial void OnCurrentBranchChanged(string value) => OnPropertyChanged(nameof(StatusBranchText));
+    partial void OnCurrentBranchChanged(string value)
+    {
+        ClearCompactSignals();
+        OnPropertyChanged(nameof(StatusBranchText));
+    }
 
     // UI 视口交互回调（由 MainWindow 代码隐藏层挂载）
     public Func<Task<string?>>? PickFolderAsync { get; set; }
@@ -612,6 +616,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var version = _repoVersion;
         var repo = RepoPath;
+        if (ActiveRepoTab is { } owner && !owner.ProjectMapState.IsDirty && ProjectMap.Snapshot?.Target is WorkingTreeTarget)
+        {
+            owner.ProjectMapState.IsDirty = true;
+            owner.ProjectMapState.WorkingTreeGeneration++;
+            ClearCompactSignals();
+        }
         var request = ++_workingTreeRequest;
         var statusTask = _git.GetWorkingTreeStatusAsync(repo);
         var reviewKey = GetReviewTargetKey(new WorkingTreeTarget(false));
@@ -652,6 +662,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         WorkingTreeClean = StagedFiles.Count == 0 && UnstagedFiles.Count == 0;
+        RefreshCompactSignals();
         UpdateWorkingTreeProgress();
         OnPropertyChanged(nameof(StagedHeader));
         OnPropertyChanged(nameof(UnstagedHeader));
@@ -684,6 +695,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        ClearCompactSignals();
         if (selected.Count == 0)
         {
             ++_historyLoadVersion;
@@ -769,6 +781,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             UpdateCommitProgress();
+            RefreshCompactSignals();
             await ReloadTargetCommentsAsync(target);
             if (!IsCurrent())
             {
@@ -824,6 +837,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             UpdateCommitProgress();
+            RefreshCompactSignals();
             await ReloadTargetCommentsAsync(target);
             if (!IsCurrent())
             {
@@ -1445,6 +1459,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnModeChanged(SidebarMode value)
     {
+        if (ActiveRepoTab is { } owner) owner.ProjectMapState.ExplicitWorkingTreeOverride = false;
+        ClearCompactSignals();
         ++_viewVersion;
         OnPropertyChanged(nameof(IsWorkingTreeMode));
         OnPropertyChanged(nameof(ShowCleanActions));
@@ -2051,6 +2067,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ActiveRepoTab.IsActive = false;
         }
 
+        ClearCompactSignals();
+        _signalFiles.Clear();
         _rendered = null;
         ++_repoVersion;
         ActiveRepoTab = tab;
@@ -2385,6 +2403,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void InvalidateComparison()
     {
+        ClearCompactSignals();
         ++_comparisonVersion;
         NeedsComparison |= ComparisonResult is not null || RunBranchCompareCommand.IsRunning;
         ComparisonResult = null;
@@ -2400,6 +2419,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        ClearCompactSignals();
         var version = ++_comparisonVersion;
         var view = ++_viewVersion;
         var repoVersion = _repoVersion;
@@ -2427,6 +2447,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             UpdateCompareProgress();
+            RefreshCompactSignals();
             if (IsProjectMapActive)
             {
                 _ = LoadProjectMapAsync(forceRebuild: false);
@@ -2517,6 +2538,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedStashChanged(StashItemViewModel? value)
     {
+        ClearCompactSignals();
         if (value is not null)
         {
             ++_viewVersion;
@@ -2555,6 +2577,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             UpdateStashProgress();
+            RefreshCompactSignals();
             await ReloadTargetCommentsAsync(target);
             if (!IsCurrent()) return;
 
@@ -2869,6 +2892,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         RefreshTabSubtitles();
         ActiveTab?.RefreshLocalization();
         ProjectMap.RefreshLocalization();
+        RefreshCompactSignals();
         ProjectDrawer.RefreshLocalization();
     }
 

@@ -17,7 +17,7 @@ public sealed record SignalBadge(SignalKind Kind, Geometry Shape, string Tip, IR
 }
 
 public sealed class SignalPresentation(SignalSubject subject, NodeSignals signals, Action<SignalSubject,SignalKind> show,
-    Action<SignalSubject,ProjectMarkAction> mark)
+    Action<SignalSubject,ProjectMarkAction> mark, bool compact = false)
 {
     public SignalSubject Subject => subject;
     public NodeSignals Signals => signals;
@@ -30,7 +30,15 @@ public sealed class SignalPresentation(SignalSubject subject, NodeSignals signal
     private static readonly Geometry Shield = Geometry.Parse("M12 1L22 5V11Q22 19 12 23Q2 19 2 11V5Z M10 6V13H14V6Z M10 15V18H14V15Z");
     private static readonly Geometry Dot = Geometry.Parse("M12 1A11 11 0 1 0 12 23A11 11 0 1 0 12 1Z M12 4A8 8 0 1 0 12 20A8 8 0 1 0 12 4Z M12 7A5 5 0 1 0 12 17A5 5 0 1 0 12 7Z");
     private SignalBadge[]? _badges;
-    public SignalBadge[] Badges => _badges ??= Create().ToArray();
+    public SignalBadge[] Badges => _badges ??= compact ? CompactBadges() : Create().ToArray();
+
+    private SignalBadge[] CompactBadges()
+    {
+        var all = Create().ToDictionary(b => b.Kind);
+        var tip = SignalBadgeLayout.CompactTip(signals.Icons, kind => AppLocalization.GetString("Signal_" + kind));
+        return SignalBadgeLayout.CompactKinds(signals.Icons)
+            .Select(kind => all[kind] with { Tip = tip + "\n" + all[kind].Tip }).ToArray();
+    }
 
     private IEnumerable<SignalBadge> Create()
     {
