@@ -105,4 +105,78 @@ public sealed class SqliteStorageTests : IDisposable
             Directory.Delete(_tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task RepositoryMarksRoundTripAndUpgrade()
+    {
+        var paths = new AppPaths(_tempDir);
+        var db = new SqliteStorage(paths);
+        await db.InitializeAsync();
+        await using (var conn = new SqliteConnection($"Data Source={paths.DatabasePath}"))
+        {
+            await conn.OpenAsync();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DROP TABLE project_signal_marks; DELETE FROM schema_migrations WHERE version=2;";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        db = new SqliteStorage(paths);
+        var s = new SignalSubject(ProjectMapNodeKind.File,"中文/a'b.cs");
+        await db.UpdateProjectMarkAsync(_tempDir,s,ProjectMarkAction.Suppress);
+        await db.UpdateProjectMarkAsync(_tempDir,s,ProjectMarkAction.SetBusiness);
+        var mark = Assert.Single(await db.GetProjectMarksAsync(_tempDir));
+        Assert.True(mark.SuppressAuto);
+        Assert.Equal(ManualRole.Business,mark.Role);
+        Assert.Empty(await db.GetProjectMarksAsync(Path.Combine(_tempDir,"other")));
+        await db.UpdateProjectMarkAsync(_tempDir,s,ProjectMarkAction.ClearManual);
+        Assert.Null(await db.UpdateProjectMarkAsync(_tempDir,s,ProjectMarkAction.Restore));
+    }
+
+    [Fact]
+    public async Task ConcurrentDualConnectionInitializationAndV2Upgrade_ShouldSucceed()
+    {
+        // 1. Brand-new database initialized concurrently by two separate SqliteStorage instances
+        var freshDir = Path.Combine(_tempDir, "concurrent-fresh");
+        Directory.CreateDirectory(freshDir);
+        var freshPaths = new AppPaths(freshDir);
+        await Task.WhenAll(
+            Task.Run(() => new SqliteStorage(freshPaths).InitializeAsync()),
+            Task.Run(() => new SqliteStorage(freshPaths).InitializeAsync()),
+            Task.Run(() => new SqliteStorage(freshPaths).InitializeAsync()));
+
+        var freshDb = new SqliteStorage(freshPaths);
+        await freshDb.UpdateProjectMarkAsync(freshDir, new(ProjectMapNodeKind.File, "a.cs"), ProjectMarkAction.SetBusiness);
+        Assert.Single(await freshDb.GetProjectMarksAsync(freshDir));
+
+        // 2. Existing v1 database upgraded concurrently to v2 by two connections
+        var upgradeDir = Path.Combine(_tempDir, "concurrent-v2");
+        Directory.CreateDirectory(upgradeDir);
+        var upgradePaths = new AppPaths(upgradeDir);
+        await new SqliteStorage(upgradePaths).InitializeAsync();
+        await using (var conn = new SqliteConnection($"Data Source={upgradePaths.DatabasePath}"))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DROP TABLE project_signal_marks; DELETE FROM schema_migrations WHERE version = 2;";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        SqliteConnection.ClearAllPools();
+
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t1 = Task.Run(async () => { await gate.Task; await new SqliteStorage(upgradePaths).InitializeAsync(); });
+        var t2 = Task.Run(async () => { await gate.Task; await new SqliteStorage(upgradePaths).InitializeAsync(); });
+        gate.SetResult();
+        await Task.WhenAll(t1, t2);
+
+        await using (var verify = new SqliteConnection($"Data Source={upgradePaths.DatabasePath}"))
+        {
+            await verify.OpenAsync();
+            await using var cmd = verify.CreateCommand();
+            cmd.CommandText = "SELECT MAX(version) FROM schema_migrations;";
+            Assert.Equal(2, Convert.ToInt32(await cmd.ExecuteScalarAsync()));
+        }
+
+        var upgraded = new SqliteStorage(upgradePaths);
+        await upgraded.UpdateProjectMarkAsync(upgradeDir, new(ProjectMapNodeKind.Module, "src/App"), ProjectMarkAction.SetKey);
+        Assert.Single(await upgraded.GetProjectMarksAsync(upgradeDir));
+    }
 }

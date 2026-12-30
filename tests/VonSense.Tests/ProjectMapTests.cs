@@ -503,6 +503,15 @@ public sealed class ProjectMapTests : IDisposable
         var overHard = ProjectMapGraphBuilder.BuildViewGraph(snap55, new ProjectMapViewFilter());
         Assert.True(overHard.ExceedsHardCanvasLimit);
 
+        var ring = snap55 with { Modules = nodes55.Take(30).ToArray(),
+            Edges = Enumerable.Range(0, 30).Select(i => CycleEdge(nodes55[i].Id, nodes55[(i+1)%30].Id)).ToArray() };
+        var trimmed = ProjectMapGraphBuilder.BuildViewGraph(ring, new ProjectMapViewFilter());
+        Assert.Empty(new ProjectMapCycleDetails(trimmed.Nodes, trimmed.Edges).Members(nodes55[0].Id));
+        var full = ProjectMapGraphBuilder.BuildViewGraph(ring, new ProjectMapViewFilter(MaxCanvasNodes: 48));
+        Assert.Equal(30, new ProjectMapCycleDetails(full.Nodes, full.Edges).Members(nodes55[0].Id).Count);
+        var diff = ProjectMapGraphBuilder.BuildViewGraph(ring, new ProjectMapViewFilter(DiffEdgesOnly: true));
+        Assert.Empty(new ProjectMapCycleDetails(diff.Nodes, diff.Edges).Members(nodes55[0].Id));
+
         var snap30 = snap55 with { Modules = nodes55.Take(30).ToArray() };
         var overSoft = ProjectMapGraphBuilder.BuildViewGraph(snap30, new ProjectMapViewFilter(MaxCanvasNodes: 24, HardMaxCanvasNodes: 48));
         Assert.False(overSoft.ExceedsHardCanvasLimit);
@@ -912,6 +921,15 @@ public sealed class ProjectMapTests : IDisposable
         Assert.Contains(scoped.Nodes, n => n.Kind == ProjectMapNodeKind.File && n.Path == "src/main.cpp");
         Assert.Contains(scoped.Nodes, n => n.Kind == ProjectMapNodeKind.Directory && n.Path == "src/core");
         Assert.Contains(scoped.Nodes, n => n.Kind == ProjectMapNodeKind.Directory && n.Path == "src/render");
+
+        DependencyEvidence Link(string source, string target) => new(source, target, "a", "b", 1, "import",
+            DiffSide.Right, DependencyReferenceKind.CppModuleImport, DependencyLayer.Verified);
+        var nested = ProjectMapGraphBuilder.BuildViewGraph(dummySnap with
+        {
+            FileEvidences = [Link(files[2].Path, files[3].Path), Link(files[3].Path, files[2].Path)]
+        }, new ProjectMapViewFilter(ScopePath: "src"));
+        Assert.Equal(2, new ProjectMapCycleDetails(nested.Nodes, nested.Edges)
+            .Members(nested.Nodes.Single(n => n.Path == "src/core").Id).Count);
     }
 
     [Fact]
@@ -1613,5 +1631,82 @@ public sealed class ProjectMapTests : IDisposable
             }
             try { Directory.Delete(_tempRoot, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public async Task SignalScopeAndManifestLinesAreSnapshotBound()
+    {
+        var repo = CreateRepo("signals");
+        Directory.CreateDirectory(Path.Combine(repo,"tests"));
+        File.WriteAllText(Path.Combine(repo,"package.json"),"{\n \"name\":\"中文\",\n \"bin\":\"./cli.js\"\n}");
+        File.WriteAllText(Path.Combine(repo,"cli.js"),"console.log(1);");
+        File.WriteAllText(Path.Combine(repo,"tests","test.ts"),"new Worker('x');");
+        using var pipeline = new DependencyExtractionPipeline(_git);
+        var request = new ProjectMapBuildRequest(repo,new WorkingTreeTarget());
+        var snapshot = await pipeline.BuildSnapshotAsync(request);
+        Assert.Equal(1,snapshot.Signals!.Excluded);
+        Assert.Contains(snapshot.Signals.Get(new SignalSubject(ProjectMapNodeKind.File,"cli.js")).Evidence,e => e.Line == 3);
+        var full = await pipeline.BuildSnapshotAsync(request with { IncludeAllSignals = true });
+        Assert.Equal(0,full.Signals!.Excluded);
+        Assert.Equal(SignalKind.Risk,full.Signals.Get(new SignalSubject(ProjectMapNodeKind.File,"tests/test.ts")).Icons);
+    }
+
+    [Fact]
+    public async Task DuplicateImportsCountOnceAndAggregate()
+    {
+        var repo = CreateRepo("signal-links");
+        Directory.CreateDirectory(Path.Combine(repo,"lib"));
+        File.WriteAllText(Path.Combine(repo,"lib","core.ts"),"export const x = 1; new Worker('worker');");
+        foreach (var file in new[] { "a","b","c" })
+            File.WriteAllText(Path.Combine(repo,file+".ts"),"import './lib/core'; import './lib/core';");
+        using var pipeline = new DependencyExtractionPipeline(_git);
+        var snap = await pipeline.BuildSnapshotAsync(new(repo,new WorkingTreeTarget()));
+        var index = ProjectSignalProjection.WithMarks(snap,snap.Signals!,[]);
+        var fileSignals = index.Get(new SignalSubject(ProjectMapNodeKind.File,"lib/core.ts"));
+        Assert.Equal(3,fileSignals.Evidence.Count(e => e.Kind == SignalKind.Hub));
+        var folder = index.Get(new SignalSubject(ProjectMapNodeKind.Directory,"lib"));
+        Assert.Equal(1,folder.Affected);
+        Assert.True(folder.Matches.HasFlag(SignalKind.Risk));
+    }
+
+    private static DependencyEdge CycleEdge(string a, string b) =>
+        new($"{a}>{b}", a, b, DependencyLayer.Verified, DependencyDiffKind.Unchanged, 1, 0, 0, false, []);
+
+    private static ProjectMapNode CycleNode(string id) =>
+        new(id, $"src/{id}", id, ProjectMapNodeKind.Module, 1, "C#", 0, 0, FileChangeStatus.Unchanged);
+
+    [Fact]
+    public void CyclesMatchLayoutAndResolveTiesByTargetThenEdgeId()
+    {
+        var nodes = "ABCDEFG".Select(ch => CycleNode(ch.ToString())).ToArray();
+        nodes[2] = nodes[2] with { DisplayName = "B" };
+        var ab = CycleEdge("A","B");
+        DependencyEdge[] edges = [CycleEdge("A","C"), CycleEdge("C","A"), ab, ab,
+            ab with { Id = "0", DiffKind = DependencyDiffKind.Removed }, CycleEdge("B","A"),
+            CycleEdge("C","D"), CycleEdge("D","E"), CycleEdge("E","F"), CycleEdge("F","D"),
+            CycleEdge("G","G"), CycleEdge("F","G"), CycleEdge("G","A") with { Layer = DependencyLayer.Candidate }];
+        var index = new ProjectMapCycleDetails(nodes, edges.Reverse().ToArray());
+        foreach (var item in ProjectMapLayoutEngine.ComputeLayout(nodes, edges).Nodes)
+        {
+            Assert.Equal(item.IsInCycle, index.IsInCycle(item.Node.Id));
+            Assert.Equal(item.SccId, index.Component(item.Node.Id));
+        }
+        Assert.Equal(["A","B","C"], index.Members("A").Select(n => n.Id));
+        Assert.Contains("src/C", index.Label("C"));
+        Assert.Equal(5, index.Edges("A").Count);
+        Assert.Equal(["0","B>A"], index.ShortestCycle("A").Select(e => e.Id));
+        Assert.Equal(["D>E","E>F","F>D"], index.ShortestCycle("D").Select(e => e.Id));
+        Assert.Empty(index.ShortestCycle("G"));
+    }
+
+    [Fact]
+    public void LargeCycleIsStackSafeAndCancellable()
+    {
+        const int count = 20000;
+        var nodes = Enumerable.Range(0, count).Select(i => CycleNode(i.ToString())).ToArray();
+        var edges = Enumerable.Range(0, count).Select(i => CycleEdge(nodes[i].Id, nodes[(i+1)%count].Id)).ToArray();
+        var index = new ProjectMapCycleDetails(nodes, edges);
+        Assert.Equal(count, index.ShortestCycle("0").Count);
+        Assert.Throws<OperationCanceledException>(() => new ProjectMapCycleDetails(nodes, edges, new CancellationToken(true)));
     }
 }

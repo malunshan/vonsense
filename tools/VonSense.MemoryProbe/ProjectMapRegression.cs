@@ -8,6 +8,8 @@ using VonSense.App.Controls;
 using VonSense.App.ViewModels;
 using VonSense.App.Views;
 using VonSense.Core.Models;
+using VonSense.Core.Helpers;
+using VonSense.Core.Localization;
 using VonSense.Storage;
 
 internal static partial class Program
@@ -66,8 +68,71 @@ internal static partial class Program
         if (!vm.IsProjectMapActive || vm.ProjectMap.FocusChangedOnly || vm.ProjectMap.ViewGraph is null)
             throw new InvalidDataException("Clean repository should default to full overview mode");
         var overviewNodes = vm.ProjectMap.ViewGraph.Nodes.Count;
+        var drawer = grid.GetControl<ProjectDrawerControl>("ProjectDrawerControl");
+        await CheckSignalInteractionAsync(vm, storage, mapRepo, drawer);
         if (overviewNodes < 3) throw new InvalidDataException($"Expected >= 3 modules, got {overviewNodes}");
         Console.WriteLine($"  project-map clean overview: {overviewNodes} modules, {vm.ProjectMap.ViewGraph.Edges.Count} edges");
+
+        var map = vm.ProjectMap;
+        var panel = vm.ProjectDrawer;
+        var canvas = ((ProjectMapControl)grid.GetControl<Decorator>("ProjectMapHost").Child!).CanvasControl;
+        var hit = map.Layout!.Nodes.Single(n => n.Node.DisplayName == "Core");
+        var badges = map.Present(new(hit.Node.Kind, hit.Node.Path)).Badges;
+        var icon = new Point(hit.X + SignalBadgeLayout.Left(hit.Node.Kind, badges.Length) + 4,
+            hit.Y + SignalBadgeLayout.Top(hit.Node.Kind) + 4);
+        var body = new Point(hit.X + 2, hit.Y + 2);
+        if (!hit.IsInCycle || canvas.NodeTip(hit, icon) != badges[0].Tip ||
+            canvas.NodeTip(hit, body) != map.CycleTip(hit.Node.Id))
+            throw new InvalidDataException("Cycle and signal hover priority failed");
+        map.UseSignalListCommand.Execute(null);
+        if (!map.ListNodes.Single(n => n.Model.Id == hit.Node.Id).HasCycle)
+            throw new InvalidDataException("Manual list lost cycle");
+        map.UseSignalListCommand.Execute(null);
+        panel.ActiveTab = ProjectDrawerTab.Evidence;
+        map.SelectNode(hit.Node);
+        if (!panel.ShowCycleLink) throw new InvalidDataException("Missing cycle link");
+        panel.SwitchToRelationsTabCommand.Execute(null);
+        var language = AppLocalization.CurrentMode;
+        try
+        {
+            AppLocalization.SetLanguage(AppLanguageMode.EnUs);
+            map.RefreshLocalization();
+            panel.RefreshLocalization();
+            var english = (panel.MemberTitle, panel.CyclePathText, panel.CycleEdgeTitle, canvas.NodeTip(hit, body));
+            AppLocalization.SetLanguage(AppLanguageMode.ZhCn);
+            map.RefreshLocalization();
+            panel.RefreshLocalization();
+            if (english.MemberTitle == panel.MemberTitle || english.CyclePathText == panel.CyclePathText ||
+                english.CycleEdgeTitle == panel.CycleEdgeTitle || english.Item4 == canvas.NodeTip(hit, body))
+                throw new InvalidDataException("Cycle localization failed");
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(language);
+            map.RefreshLocalization();
+            panel.RefreshLocalization();
+        }
+        panel.CycleDependencies[0].Open.Execute(null);
+        if (panel.CycleReturnId != hit.Node.Id || panel.ActiveTab != ProjectDrawerTab.Evidence)
+            throw new InvalidDataException("Cycle edge did not open evidence");
+        panel.ReturnCycleCommand.Execute(null);
+        if (panel.ActiveTab != ProjectDrawerTab.Relations || !panel.HasCycle || map.SelectedNodeId != hit.Node.Id)
+            throw new InvalidDataException("Return to cycle failed");
+        panel.CycleDependencies[0].Open.Execute(null);
+        map.SelectEdge(map.ViewGraph!.Edges[0]);
+        if (panel.CycleReturnId != null) throw new InvalidDataException("Ordinary edge retained a cycle return");
+        map.SelectNode(hit.Node);
+        panel.CycleDependencies[0].Open.Execute(null);
+        await map.RebuildViewAndLayoutAsync();
+        if (panel.CycleReturnId != null) throw new InvalidDataException("New graph retained a cycle return");
+        map.SelectNode(hit.Node);
+        canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        if (panel.HasCycle) throw new InvalidDataException("Escape left cycle visible");
+        map.SelectNode(hit.Node);
+        map.SelectNode(null);
+        if (panel.HasCycle) throw new InvalidDataException("Empty selection left cycle visible");
+        panel.ActiveTab = ProjectDrawerTab.Directory;
+        File.WriteAllText(Path.Combine(mapRepo, "src", "Core", "Core.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
 
         // 2. 产生变更后刷新 -> 自动切换变更聚焦（含变更模块 + 直接上游复核候选）
         File.WriteAllText(
@@ -103,7 +168,6 @@ internal static partial class Program
             throw new InvalidDataException("Expected src/App to be expanded after locating node from map");
 
         // 在地图态点击目录树中已展开的模块文件夹：必须折叠且不被回调重新展开
-        var drawer = grid.GetControl<ProjectDrawerControl>("ProjectDrawerControl");
         var tree = drawer.GetControl<ListBox>("DirectoryTreeList");
         if (!ReferenceEquals(tree.SelectedItem, expandedAppDirRow))
             throw new InvalidDataException("Tree did not select the located folder");
@@ -250,6 +314,23 @@ internal static partial class Program
             throw new InvalidDataException($"Map viewport not preserved on return: zoom={vm.ProjectMap.Zoom}, pan=({vm.ProjectMap.PanX},{vm.ProjectMap.PanY})");
         Console.WriteLine("  project-map edge evidence jump & return viewport preservation passed");
 
+        foreach (var side in new[] { DiffSide.Left, DiffSide.Right })
+        {
+            var origin = map.ViewGraph!.Nodes.Single(n => n.DisplayName == (side == DiffSide.Left ? "Core" : "App"));
+            map.SelectNode(origin);
+            panel.CycleDependencies[0].Open.Execute(null);
+            await LayoutAsync();
+            var row = panel.PagedEvidences[0];
+            if (row.Model.Side != side) throw new InvalidDataException($"Expected {side} cycle evidence");
+            TapDrawerRow(drawer.GetControl<ListBox>("EvidenceList"));
+            await WaitConditionAsync(() => !vm.IsProjectMapActive && vm.ActiveTab?.File.Path == row.SourceFile);
+            if (vm.ActiveTab!.Side != side || vm.ActiveTab.LineNumber != row.LineNumber || panel.CycleReturnId != null)
+                throw new InvalidDataException($"Incorrect {side} cycle jump or stale return");
+            await vm.GoBackCommand.ExecuteAsync(null);
+            await WaitMapReadyAsync(vm);
+        }
+        Console.WriteLine("  cycle tooltips, localization, return and left/right evidence jumps passed");
+
         // 7. 分支对比/储藏明确展示不支持状态，绝不静默切工作区
         vm.Mode = SidebarMode.Stash;
         await WaitMapReadyAsync(vm);
@@ -299,6 +380,20 @@ internal static partial class Program
             throw new InvalidDataException($"Expected list fallback for >48 nodes, got listMode={vm.ProjectMap.IsListFallbackMode}, count={vm.ProjectMap.ListNodes.Count}");
 
         var firstBig = vm.ProjectMap.ListNodes[0];
+        if (panel.HasCycle || panel.CycleReturnId != null || !firstBig.HasCycle || map.Layout != null)
+            throw new InvalidDataException("Repository switch or large cycle list failed");
+        map.SelectNode(firstBig.Model);
+        if (panel.CycleMembers.Count != 8 || panel.CycleDependencies.Count != 12 || !panel.CyclePathText.Contains('…'))
+            throw new InvalidDataException("Large cycle page bounds failed");
+        var firstMember = panel.CycleMembers[0].Label;
+        var firstDependency = panel.CycleDependencies[0].Label;
+        panel.NextMembersCommand.Execute(null);
+        panel.NextCycleEdgesCommand.Execute(null);
+        if (panel.CycleMembers[0].Label == firstMember || panel.CycleDependencies[0].Label == firstDependency)
+            throw new InvalidDataException("Cycle pagination did not advance");
+        panel.CycleMembers[0].Open.Execute(null);
+        if (map.SelectedNodeId == firstBig.Model.Id) throw new InvalidDataException("Cycle member selection failed");
+        map.SelectNode(null);
         if (!firstBig.IsModule || !firstBig.CanDrillDown || firstBig.CanOpenFile)
             throw new InvalidDataException("Fallback module node item flags mismatch");
         vm.ProjectMap.ActivateNode(firstBig.Model);
@@ -347,6 +442,7 @@ internal static partial class Program
         // 10. 连续切仓取消与关仓内存回收
         (string, WeakReference)[] controls =
         [
+            ("SignalIndex", new(vm.ProjectMap.Snapshot!.Signals!)),
             ("Workspace", new(host.Child!)),
             ("ProjectMapControl", new(((Grid)host.Child!).GetControl<Decorator>("ProjectMapHost").Child!)),
             ("ProjectDrawerControl", new(((Grid)host.Child!).GetControl<ProjectDrawerControl>("ProjectDrawerControl")))
@@ -469,7 +565,12 @@ internal static partial class Program
             File.WriteAllText(full, text, new UTF8Encoding(false));
         }
 
-        Write("src/Core/Core.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n");
+        Write("src/Core/Core.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../App/App.csproj" /></ItemGroup>
+            </Project>
+            """);
         Write("src/Core/Model.cs", "namespace MapDemo.Core;\npublic sealed class Model { public int Version => 1; }\n");
         Write("src/Data/Data.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
@@ -506,7 +607,7 @@ internal static partial class Program
         {
             var modDir = Path.Combine(dir, "packages", $"mod-{i:D2}");
             Directory.CreateDirectory(modDir);
-            var dep = i > 0 ? $"\"dependencies\": {{ \"@big/mod-{(i - 1):D2}\": \"workspace:*\" }}," : string.Empty;
+            var dep = i > 0 ? $"\"dependencies\": {{ \"@big/mod-{(i - 1):D2}\": \"workspace:*\" }}," : "\"dependencies\": { \"@big/mod-54\": \"workspace:*\" },";
             File.WriteAllText(
                 Path.Combine(modDir, "package.json"),
                 $$"""{ "name": "@big/mod-{{i:D2}}", {{dep}} "version": "1.0.0" }""",

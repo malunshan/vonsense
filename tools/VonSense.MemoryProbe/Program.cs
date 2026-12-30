@@ -33,6 +33,11 @@ internal static partial class Program
         {
             var repo = temp.CreateSubdirectory("repo").FullName;
             RunGit(repo, "init", "-q");
+            if (args is ["--signal-stress"])
+            {
+                StressSignalsAsync(repo).GetAwaiter().GetResult();
+                return;
+            }
             if (args is ["--desktop"] or ["--navigation"] or ["--project-map"])
             {
                 PrepareDesktopRepo(repo);
@@ -216,6 +221,7 @@ internal static partial class Program
             if (OperatingSystem.IsWindows() && LargeObjectHeapMiB(GC.GetGCMemoryInfo()) >= 5)
                 throw new InvalidDataException("Expected less than 5 MiB on the LOH after repository close");
 
+            CheckNoSignalScan();
             await CheckWorkspaceReopenAsync(vm, host, repo);
             await CheckDiffRowsAsync(vm, host);
             await CheckDefinitionNavigationAsync(vm);

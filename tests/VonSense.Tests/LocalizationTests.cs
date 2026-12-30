@@ -372,4 +372,38 @@ public sealed partial class LocalizationTests : IDisposable
             AppLocalization.SetLanguage(original);
         }
     }
+
+    [Theory]
+    [InlineData("Map_ShowSignalEvidence")]
+    [InlineData("Signal_Hub")]
+    [InlineData("Signal_Transaction")]
+    [InlineData("Signal_SuppressedAuto")]
+    [InlineData("Signal_AllTip")]
+    [InlineData("Map_CycleTip")]
+    [InlineData("Drawer_CycleMembers")]
+    [InlineData("Drawer_CyclePath")]
+    [InlineData("Drawer_CycleEdges")]
+    [InlineData("Drawer_CycleView")]
+    [InlineData("Drawer_CycleReturn")]
+    [InlineData("Drawer_CycleMemberTip")]
+    [InlineData("Drawer_CycleEdgeTip")]
+    [InlineData("Signal_HubTip")]
+    [InlineData("Signal_EntryTip")]
+    [InlineData("Signal_ComplexityTip")]
+    [InlineData("Signal_RiskTip")]
+    [InlineData("Map_IncludeAllSignalsTip")]
+    [InlineData("Signal_FilterTip")]
+    [InlineData("Signal_ListTip")]
+    [InlineData("Map_ShowWholeChainTip")]
+    [InlineData("Signal_BackTip")]
+    public void SignalLabelsAreLocalized(string key)
+    {
+        var english = AppLocalization.GetString(key, CultureInfo.GetCultureInfo("en-US"));
+        var chinese = AppLocalization.GetString(key, CultureInfo.GetCultureInfo("zh-CN"));
+        Assert.False(string.IsNullOrWhiteSpace(english));
+        Assert.False(string.IsNullOrWhiteSpace(chinese));
+        Assert.NotEqual(key, english);
+        Assert.NotEqual(key, chinese);
+        Assert.NotEqual(english, chinese);
+    }
 }

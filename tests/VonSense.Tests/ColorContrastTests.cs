@@ -92,4 +92,28 @@ public class ColorContrastTests
         AssertContrastAtLeast("#141416", softLight.AddedWordBg, 4.5);
         AssertContrastAtLeast("#141416", softLight.DeletedWordBg, 4.5);
     }
+
+    [Fact]
+    public void RealSignalBrushesContrast()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName,"VonSense.sln"))) dir = dir.Parent;
+        var xml = System.Xml.Linq.XDocument.Load(Path.Combine(dir!.FullName,"src/VonSense.App/Styles/VonSenseTheme.axaml"));
+        var themes = xml.Descendants().Where(x => x.Name.LocalName == "ResourceDictionary" && x.Attributes().Any(a => a.Value is "Light" or "Dark")).ToArray();
+        Assert.Equal(2,themes.Length);
+        foreach (var t in themes)
+        {
+            var colors = t.Elements().Where(x => x.Name.LocalName == "SolidColorBrush")
+                .ToDictionary(x => x.Attributes().First(a => a.Name.LocalName == "Key").Value,x => x.Value);
+            var icons = colors.Where(p => p.Key.StartsWith("Signal")).ToArray();
+            Assert.Equal(5,icons.Length);
+            foreach (var icon in icons)
+            foreach (var bg in colors.Where(p => p.Key.StartsWith("Bg")))
+            {
+                Assert.True(ColorContrastHelper.TryParseHexRgb(icon.Value,out var r,out var g,out var b));
+                Assert.True(ColorContrastHelper.TryParseHexRgb(bg.Value,out var x,out var y,out var z));
+                Assert.True(ColorContrastHelper.ComputeContrastRatio(r,g,b,x,y,z) >= 5.4);
+            }
+        }
+    }
 }
