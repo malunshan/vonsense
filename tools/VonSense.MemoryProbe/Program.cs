@@ -473,6 +473,7 @@ internal static partial class Program
         var files = vm.UnstagedFiles.Select(item => item.Model).ToArray();
         await Task.WhenAll(files.Select(file => vm.OpenFileAsync(Target, file, CodeViewMode.Diff)));
         if (vm.ActiveTab?.File != files[^1]) throw new InvalidDataException("Stale file selection");
+        AssertNoCompactSignals(vm);
         // 像虚拟化容器一样保留旧行，验证它不会继续持有整份高亮数据。
         LineSyntax previous = default;
         foreach (var file in files)

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Windows.Input;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using VonSense.App.Controls;
 using VonSense.App.ViewModels;
@@ -166,5 +168,165 @@ internal static partial class Program
         int alive = weak.Count(r => r.IsAlive);
         Console.WriteLine($"  large scan distinct={large.Coverage.ParsedDistinctContents} partial, previous indexes alive={alive}/{weak.Count}, private={process.PrivateMemorySize64/MiB:F1} MiB WS={process.WorkingSet64/MiB:F1} MiB");
         if (alive != 0) throw new InvalidDataException("Retained signal indexes");
+    }
+
+    private static void AssertNoCompactSignals(MainWindowViewModel vm)
+    {
+        if (vm.StagedFiles.Concat(vm.UnstagedFiles).Concat(vm.CommitFiles).Concat(vm.CompareFiles)
+            .Concat(vm.StashFiles).Any(row => row.CompactSignals != null) ||
+            vm.OpenTabs.Any(tab => tab.CompactSignals != null))
+            throw new InvalidDataException("Stale compact file signals");
+    }
+
+    private static async Task CheckCompactSignalsAsync(MainWindowViewModel vm, Border host, string root)
+    {
+        var references = await ExerciseCompactSignalsAsync(vm, host, root);
+        await Task.Delay(700);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        foreach (var (name, reference) in references)
+            if (reference.IsAlive) throw new InvalidDataException($"Compact signals retained {name}");
+        Console.WriteLine("  compact signals: hit targets, branch override, staging, commit/range, localization, click, invalidation and GC passed");
+    }
+
+    private static async Task<(string, WeakReference)[]> ExerciseCompactSignalsAsync(
+        MainWindowViewModel vm, Border host, string root)
+    {
+        await vm.CloseAllRepoTabsAsync();
+        var repo = PrepareProjectMapRepo(Path.Combine(root, "compact-repo"));
+        var path = Path.Combine(repo, "service.py");
+        File.WriteAllText(path, "if __name__ == '__main__': run()\n");
+        RunGit(repo, "add", "--", "service.py");
+        RunGit(repo, "commit", "-qm", "python entry");
+        File.WriteAllText(path, "import threading\nthreading.Lock()\n");
+        RunGit(repo, "add", "--", "service.py");
+        File.AppendAllText(path, "if __name__ == '__main__': run()\n");
+        var before = (SignalDiagnostics.Reads, SignalDiagnostics.Parses);
+        await vm.OpenRepositoryAsync(repo);
+        var staged = vm.StagedFiles.Single(r => r.Path == "service.py");
+        var work = vm.UnstagedFiles.Single(r => r.Path == "service.py");
+        await vm.OpenFileAsync(new WorkingTreeTarget(false), work.Model, CodeViewMode.Diff, asPreview: false);
+        var tab = vm.ActiveTab!;
+        AssertNoCompactSignals(vm);
+        if (before != (SignalDiagnostics.Reads, SignalDiagnostics.Parses))
+            throw new InvalidDataException("Opening file triggered analysis");
+        await vm.OpenProjectMapAsync();
+        vm.ReturnFromProjectMapToCode();
+        await Task.Delay(80);
+        if (work.CompactSignals?.Badges.Length != 2 || work.CompactSignals != tab.CompactSignals ||
+            staged.CompactSignals != null) throw new InvalidDataException($"Working signal scope mismatch row={work.CompactSignals?.Badges.Length} tab={tab.CompactSignals?.Badges.Length} same={vm.UnstagedFiles.Contains(work)} dirty={vm.ActiveRepoTab!.ProjectMapState.IsDirty} gen={vm.ActiveRepoTab.ProjectMapState.WorkingTreeGeneration} key={vm.ProjectMap.Snapshot?.SnapshotKey}");
+        var old = AppLocalization.CurrentMode;
+        try
+        {
+            AppLocalization.SetLanguage(AppLanguageMode.EnUs);
+            var en = tab.CompactSignals!.Badges[0].Tip;
+            AppLocalization.SetLanguage(AppLanguageMode.ZhCn);
+            if (work.CompactSignals!.Badges[0].Tip == en || work.CompactSignals != tab.CompactSignals)
+                throw new InvalidDataException("Compact tooltip did not switch language");
+        }
+        finally { AppLocalization.SetLanguage(old); }
+        await Task.Delay(100);
+        var strips = host.GetVisualDescendants().OfType<SignalBadgeStrip>()
+            .Where(s => s.DataContext == tab.CompactSignals).ToArray();
+        if (strips.Length != 2 || strips.Any(s => s.GetVisualDescendants().OfType<Button>().Count() != 2)) throw new InvalidDataException($"Expected sidebar and tab strips, found {strips.Length}");
+        await CheckBadgeHitTargetsAsync(strips);
+        var button = strips[0].GetVisualDescendants().OfType<Button>().First();
+        button.Command!.Execute(null);
+        if (!vm.IsProjectDrawerVisible || !vm.ProjectDrawer.IsEvidenceTab || !vm.ProjectDrawer.IsSignalFilterRisk ||
+            !vm.ProjectDrawer.SignalTitle.Contains(work.Path) || vm.ActiveTab != tab)
+            throw new InvalidDataException("Compact badge click did not open file risk evidence");
+        var references = new (string, WeakReference)[]
+        {
+            ("SignalIndex", new(vm.ProjectMap.Snapshot!.Signals)),
+            ("CodeTabViewModel", new(tab)), ("SignalBadgeStrip", new(strips[0]))
+        };
+        if (vm.AllBranches.Count != 0) throw new InvalidDataException("Expected lazy branch loading");
+        vm.ActiveRepoTab!.ProjectMapState.ExplicitWorkingTreeOverride = true;
+        vm.Mode = SidebarMode.BranchCompare;
+        if (vm.ActiveRepoTab.ProjectMapState.ExplicitWorkingTreeOverride)
+            throw new InvalidDataException("Branch comparison retained working tree override");
+        await vm.OpenFileAsync(new WorkingTreeTarget(false), work.Model, CodeViewMode.Diff);
+        AssertNoCompactSignals(vm);
+        vm.Mode = SidebarMode.WorkingTree;
+        await vm.OpenFileAsync(new WorkingTreeTarget(true), staged.Model, CodeViewMode.Diff, asPreview: false);
+        AssertNoCompactSignals(vm);
+        await vm.OpenProjectMapAsync();
+        if (staged.CompactSignals?.Badges is not [{ Kind: SignalKind.Risk }] ||
+            work.CompactSignals != null || tab.CompactSignals != null || vm.ActiveTab!.CompactSignals != staged.CompactSignals)
+            throw new InvalidDataException("Index signals leaked across working tree sides");
+        vm.ReturnFromProjectMapToCode();
+        var refresh = vm.RefreshWorkingTreeAsync();
+        AssertNoCompactSignals(vm);
+        await refresh;
+        AssertNoCompactSignals(vm);
+        await vm.OpenProjectMapAsync();
+        if (vm.ActiveTab!.CompactSignals == null) throw new InvalidDataException("Rebuilt signals missing");
+        vm.ReturnFromProjectMapToCode();
+        vm.Mode = SidebarMode.HistoryLog;
+        AssertNoCompactSignals(vm);
+        await vm.LoadLogAsync();
+        await vm.HandleCommitSelectionChangedAsync([vm.Commits[0]]);
+        AssertNoCompactSignals(vm);
+        var historyFile = vm.CommitFiles.Single(r => r.Path == "service.py");
+        var historyTarget = vm.GetCurrentHistoryTarget()!;
+        await vm.OpenFileAsync(historyTarget, historyFile.Model, CodeViewMode.Diff);
+        await vm.OpenProjectMapAsync();
+        if (historyFile.CompactSignals?.Badges is not [{ Kind: SignalKind.Entry }] ||
+            vm.ActiveTab!.CompactSignals != historyFile.CompactSignals ||
+            vm.OpenTabs.Any(t => t.Target is WorkingTreeTarget && t.CompactSignals != null))
+            throw new InvalidDataException("Commit badges crossed target boundaries");
+        vm.ReturnFromProjectMapToCode();
+        await vm.HandleCommitSelectionChangedAsync([vm.Commits[0], vm.Commits[1]]);
+        AssertNoCompactSignals(vm);
+        await vm.OpenProjectMapAsync();
+        var range = vm.GetCurrentHistoryTarget() as CommitRangeTarget
+            ?? throw new InvalidDataException("Missing commit range");
+        if (vm.CommitFiles.Single(r => r.Path == "service.py").CompactSignals == null ||
+            vm.OpenTabs.Any(t => t.CompactSignals != null && t.Target.TargetKey != range.TargetKey) ||
+            !vm.OpenTabs.Any(t => t.Target.TargetKey == historyTarget.TargetKey && t.CompactSignals == null))
+            throw new InvalidDataException("Range signals leaked to single commit");
+        var lastTab = vm.ActiveTab;
+        await vm.CloseAllRepoTabsAsync();
+        if (lastTab.CompactSignals != null || vm.ProjectMap.Snapshot != null)
+            throw new InvalidDataException("Close retained signals");
+        return references;
+    }
+
+    private static async Task CheckBadgeHitTargetsAsync(SignalBadgeStrip[] strips)
+    {
+        var window = (Window)TopLevel.GetTopLevel(strips[0])!;
+        var positionBefore = window.Position;
+        var opacity = window.Opacity;
+        var previous = window.IsHitTestVisible;
+        try
+        {
+            // A zero-opacity window may skip composition of newly bound controls.
+            window.Position = new PixelPoint(-30000, -30000);
+            window.Opacity = 1;
+            window.IsHitTestVisible = true;
+            var first = strips[0].GetVisualDescendants().OfType<Button>().First();
+            var wait = Stopwatch.StartNew();
+            while (first.InputHitTest(new Point(8, 10)) == null && wait.Elapsed < TimeSpan.FromSeconds(2))
+                await Task.Delay(25);
+            foreach (var button in strips.SelectMany(s => s.GetVisualDescendants().OfType<Button>()))
+            {
+                if (button.Bounds.Size != new Size(16, 20))
+                    throw new InvalidDataException($"Unexpected signal badge size {button.Bounds.Size}");
+                foreach (var point in new Point[] { new(1, 1), new(15, 1), new(8, 10), new(1, 19), new(15, 19) })
+                {
+                    var position = button.TranslatePoint(point, window)!.Value;
+                    var hit = window.InputHitTest(position) as Visual;
+                    if (hit?.FindAncestorOfType<Button>(includeSelf: true) != button)
+                        throw new InvalidDataException($"Signal badge missed at {point} / {position}, hit {hit}");
+                }
+            }
+        }
+        finally
+        {
+            window.IsHitTestVisible = previous;
+            window.Opacity = opacity;
+            window.Position = positionBefore;
+        }
     }
 }

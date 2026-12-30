@@ -22,6 +22,7 @@ internal static partial class Program
         SqliteStorage storage,
         KeybindingStore keys)
     {
+        await CheckCompactSignalsAsync(vm, host, rootDir);
         var mapRepo = PrepareProjectMapRepo(Path.Combine(rootDir, "map-repo"));
         var bigRepo = PrepareLargeModuleRepo(Path.Combine(rootDir, "map-big-repo"));
         var cpp20Repo = PrepareCpp20ModulesRepo(Path.Combine(rootDir, "map-cpp20-repo"));

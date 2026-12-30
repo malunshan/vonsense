@@ -169,4 +169,14 @@ public sealed class SignalPresentationTests
         Assert.Contains(overriddenNode.Evidence, e => e.Rule == "SuppressedAuto" && !e.Strong);
         Assert.Contains(overriddenNode.Evidence, e => e.Rule == "Business" && e.Strong);
     }
+
+    [Fact]
+    public void CompactBadgesKeepAllDimensionsInTooltip()
+    {
+        const SignalKind icons = SignalKind.Hub | SignalKind.Entry | SignalKind.Complexity | SignalKind.Risk;
+        Assert.Equal([SignalKind.Risk, SignalKind.Complexity, SignalKind.Entry], SignalBadgeLayout.CompactKinds(icons));
+        Assert.Equal("Risk\nComplexity\nEntry\nHub", SignalBadgeLayout.CompactTip(icons, kind => kind.ToString()));
+        Assert.Equal([SignalKind.Hub], SignalBadgeLayout.CompactKinds(SignalKind.Hub));
+        Assert.Empty(SignalBadgeLayout.CompactKinds(SignalKind.All));
+    }
 }

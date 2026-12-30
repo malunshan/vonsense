@@ -1709,4 +1709,62 @@ public sealed class ProjectMapTests : IDisposable
         Assert.Equal(count, index.ShortestCycle("0").Count);
         Assert.Throws<OperationCanceledException>(() => new ProjectMapCycleDetails(nodes, edges, new CancellationToken(true)));
     }
+
+    [Fact]
+    public async Task PythonFactsRespectScopeAndCacheWithoutDeclarations()
+    {
+        var repo = CreateRepo("pyfacts");
+        Directory.CreateDirectory(Path.Combine(repo, "tests"));
+        File.WriteAllText(Path.Combine(repo, "main.py"), "import os\nif __name__ == '__main__': os.close(1)\ndef f(x):\n" +
+            string.Concat(Enumerable.Repeat("    if x: pass\n", 29)));
+        File.WriteAllText(Path.Combine(repo, "tests", "sample.py"), "threading.Lock()");
+        using var pipeline = new DependencyExtractionPipeline(_git, new ProjectMapBudgets(MaxDeclarations: 0));
+        var request = new ProjectMapBuildRequest(repo, new WorkingTreeTarget(), ForceRebuild: true);
+        var snapshot = await pipeline.BuildSnapshotAsync(request);
+        Assert.Empty(snapshot.Edges);
+        Assert.Empty(snapshot.FileEvidences);
+        Assert.Equal(0, snapshot.Coverage.CollectedDeclarations);
+        Assert.Equal(SignalKind.Entry | SignalKind.Risk | SignalKind.Complexity,
+            snapshot.Signals!.Get(new SignalSubject(ProjectMapNodeKind.File, "main.py")).Icons);
+        var test = new SignalSubject(ProjectMapNodeKind.File, "tests/sample.py");
+        Assert.Empty(snapshot.Signals.Get(test).Evidence);
+        var hits = Intelligence.Signals.SignalDiagnostics.Hits;
+        var full = await pipeline.BuildSnapshotAsync(request with { IncludeAllSignals = true });
+        Assert.True(Intelligence.Signals.SignalDiagnostics.Hits > hits);
+        Assert.Equal(SignalKind.Risk, full.Signals!.Get(test).Icons);
+
+        RunGit(repo, "add", "--", "main.py");
+        var staged = request with { Target = new WorkingTreeTarget(true) };
+        var cold = await pipeline.BuildSnapshotAsync(staged);
+        Assert.Empty(cold.Edges);
+        Assert.True(cold.Coverage.TotalBytesRead > 0);
+        var hot = await pipeline.BuildSnapshotAsync(staged);
+        Assert.Equal(0, hot.Coverage.TotalBytesRead);
+        Assert.Equal(0, hot.Coverage.CollectedDeclarations);
+        Assert.Equal(cold.Signals!.Nodes.Count, hot.Signals!.Nodes.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdenticalPythonFilesShareOneColdAnalysis(bool staged)
+    {
+        var repo = CreateRepo("python-duplicates");
+        var paths = Enumerable.Range(0, 24).Select(n => $"pkg{n}/__init__.py").ToArray();
+        var source = string.Concat(Enumerable.Repeat("x = 1\n", 1000)) + "threading.Lock()\n";
+        foreach (var path in paths) WriteRepoFile(repo, path, source);
+        if (staged) RunGit(repo, "add", "--", ".");
+        using var pipeline = new DependencyExtractionPipeline(_git);
+        var reads = Intelligence.Signals.SignalDiagnostics.Reads;
+        var parses = Intelligence.Signals.SignalDiagnostics.Parses;
+        var snapshot = await pipeline.BuildSnapshotAsync(new(repo, new WorkingTreeTarget(staged)));
+        Assert.Equal(1, Intelligence.Signals.SignalDiagnostics.Reads - reads);
+        Assert.Equal(1, Intelligence.Signals.SignalDiagnostics.Parses - parses);
+        foreach (var path in paths)
+        {
+            var signals = snapshot.Signals!.Get(new SignalSubject(ProjectMapNodeKind.File, path));
+            Assert.Equal(SignalKind.Risk, signals.Icons);
+            Assert.Equal(path, Assert.Single(signals.Evidence).Path);
+        }
+    }
 }

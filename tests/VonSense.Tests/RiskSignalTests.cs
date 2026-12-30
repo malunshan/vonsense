@@ -35,4 +35,35 @@ public sealed class RiskSignalTests
         if (expected == RiskKind.None) Assert.Empty(hits);
         else Assert.Contains(hits,e => e.Risk == expected);
     }
+
+    [Theory]
+    [InlineData("threading.Thread(target=x).start()", RiskKind.Concurrency)]
+    [InlineData("multiprocessing.Pool()", RiskKind.Concurrency)]
+    [InlineData("asyncio.Lock()", RiskKind.Concurrency)]
+    [InlineData("ThreadPoolExecutor()", RiskKind.Concurrency)]
+    [InlineData("os.open('file', 0)", RiskKind.Resource)]
+    [InlineData("f = open(path)\nf.close()", RiskKind.Resource)]
+    [InlineData("socket.socket()", RiskKind.Resource)]
+    [InlineData("with socket.socket() as s:\n    pass", RiskKind.None)]
+    [InlineData("with socket.socket():\n    pass", RiskKind.None)]
+    [InlineData("with mmap.mmap(fd, 0) as m:\n    pass", RiskKind.None)]
+    [InlineData("mmap.mmap(fd, 0)", RiskKind.Resource)]
+    [InlineData("ctypes.WinDLL(name)", RiskKind.Resource)]
+    [InlineData("with session.begin(): pass", RiskKind.Transaction)]
+    [InlineData("conn.execute(' start transaction;')", RiskKind.Transaction)]
+    [InlineData("cursor.execute('ROLLBACK')", RiskKind.Transaction)]
+    [InlineData("with transaction.atomic(): pass", RiskKind.Transaction)]
+    [InlineData("async def f():\n    await asyncio.gather(a,b)", RiskKind.None)]
+    [InlineData("with open(path) as f:\n    print(f.read())", RiskKind.None)]
+    [InlineData("cursor.execute('SELECT 1; COMMIT')\nconn.execute(f'BEGIN {x}')", RiskKind.None)]
+    [InlineData("other.commit()\nbook.close()\n# session.commit()\nx = 'os.close(1)'", RiskKind.None)]
+    [InlineData("x = threading.Lock\nasyncio.sleep(1)", RiskKind.None)]
+    public void PythonRisks(string source, RiskKind expected)
+    {
+        var facts = SyntaxSignalWalker.Analyze("sample.py", source);
+        Assert.False(facts.Partial);
+        var risks = facts.Items.Where(e => e.Kind == SignalKind.Risk);
+        if (expected == RiskKind.None) Assert.Empty(risks);
+        else Assert.Contains(risks, e => e.Risk == expected && e.Strong);
+    }
 }

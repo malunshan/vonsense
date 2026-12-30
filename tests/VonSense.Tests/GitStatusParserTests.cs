@@ -47,4 +47,13 @@ public class GitStatusParserTests
         Assert.Equal("untracked/笔记.txt", status.Untracked[0].Path);
         Assert.Equal(FileChangeStatus.Untracked, status.Untracked[0].Status);
     }
+
+    [Fact]
+    public void UnmergedFileKeepsConflictStatus()
+    {
+        var status = GitStatusParser.Parse("u UU N... 100644 100644 100644 100644 aaa bbb ccc src/冲突 文件.py\0");
+        var file = Assert.Single(status.Unstaged);
+        Assert.Equal("src/冲突 文件.py", file.Path);
+        Assert.Equal(FileChangeStatus.Conflicted, file.Status);
+    }
 }

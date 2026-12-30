@@ -162,4 +162,65 @@ public sealed class SyntaxSignalTests
             """);
         Assert.Equal(["tools/run.js", "scripts/cli.js"], mixedObject.Items.Select(e => e.Detail ?? string.Empty).ToArray());
     }
+
+    [Theory]
+    [InlineData("if __name__ == '__main__': run()", true)]
+    [InlineData("if __name__==\"__main__\": run()", true)]
+    [InlineData("@app.route('/')\ndef go(): pass", true)]
+    [InlineData("@router.patch('/n')\nasync def go(): pass", true)]
+    [InlineData("@click.command()\ndef cli(): pass", true)]
+    [InlineData("def f():\n    if __name__ == '__main__': run()", false)]
+    [InlineData("# @app.get('/')\nx = \"if __name__ == '__main__':\"", false)]
+    [InlineData("app.get('/')\n@cache.get('/n')\ndef f(): pass", false)]
+    public void PythonEntry(string source, bool expected) =>
+        Assert.Equal(expected, SyntaxSignalWalker.Analyze("a.py", source).Items.Any(e => e.Kind == SignalKind.Entry));
+
+    [Theory]
+    [InlineData(19)]
+    [InlineData(20)]
+    [InlineData(29)]
+    [InlineData(30)]
+    public void PythonDecisions(int score)
+    {
+        var code = """
+            def f(x):
+                # if for while
+                text = "if x and y"
+                if x and y or z: pass
+                elif y: pass
+                for a in x: pass
+                while x: break
+                try: run()
+                except Exception: pass
+                match x:
+                    case 1: pass
+                    case _: pass
+                text = f"{x if y else z}"
+                def inner(): return 1 if x else 0
+                fn = lambda a: a if x else y
+
+            """ + string.Concat(Enumerable.Repeat("    if x: pass\n", score - 10));
+        var facts = SyntaxSignalWalker.Analyze("a.py", code);
+        Assert.False(facts.Partial);
+        if (score < 20) Assert.Empty(facts.Items);
+        else
+        {
+            var decision = Assert.Single(facts.Items, e => e.Rule == "Complexity");
+            Assert.Equal(score, decision.Score);
+            Assert.Equal(score >= 30, decision.Strong);
+            var metrics = Assert.Single(facts.Items, e => e.Rule == "Metrics");
+            Assert.Equal(1, metrics.Score);
+            Assert.Equal(code.Count(c => c == '\n'), metrics.End);
+        }
+    }
+
+    [Fact]
+    public void PythonGuardedWildcardCountsButUnconditionalDefaultDoesNot()
+    {
+        var source = "def f(x, cond):\n" + string.Concat(Enumerable.Repeat("    if x: pass\n", 18)) +
+            "    match x:\n        case _ if cond: pass\n        case _: pass\n";
+        var facts = SyntaxSignalWalker.Analyze("guard.py", source);
+        Assert.False(facts.Partial);
+        Assert.Equal(20, Assert.Single(facts.Items, e => e.Rule == "Complexity").Score);
+    }
 }
