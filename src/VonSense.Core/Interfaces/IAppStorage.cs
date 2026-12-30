@@ -41,4 +41,7 @@ public interface IAppStorage
     Task<WindowBoundsState?> GetWindowBoundsAsync(CancellationToken ct = default);
 
     Task SaveWindowBoundsAsync(WindowBoundsState bounds, CancellationToken ct = default);
+
+    Task<IReadOnlyList<ProjectMark>> GetProjectMarksAsync(string repoPath, CancellationToken ct = default);
+    Task<ProjectMark?> UpdateProjectMarkAsync(string repoPath, SignalSubject subject, ProjectMarkAction action, CancellationToken ct = default);
 }

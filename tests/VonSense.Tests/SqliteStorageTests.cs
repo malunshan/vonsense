@@ -80,7 +80,7 @@ public sealed class SqliteStorageTests : IDisposable
         {
             verCmd.CommandText = "SELECT MAX(version) FROM schema_migrations;";
             var version = Convert.ToInt32(await verCmd.ExecuteScalarAsync());
-            Assert.Equal(1, version);
+            Assert.Equal(2, version);
         }
 
         var columns = new List<string>();

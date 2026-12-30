@@ -621,4 +621,62 @@
   <data name="Settings_RenderingHint" xml:space="preserve"><value>High performance prefers a discrete GPU and can use an integrated GPU if none is detected. If hardware initialization fails, rendering may fall back directly to the CPU. Save and restart VonSense to apply.</value></data>
   <data name="Settings_RenderingBasicHint" xml:space="preserve"><value>Only system default and CPU software rendering are available on this device. Save and restart VonSense to apply.</value></data>
   <data name="Settings_RenderingSaved" xml:space="preserve"><value>Saved. Restart VonSense to apply the rendering preference.</value></data>
+  <data name="Signal_All" xml:space="preserve"><value>All signals</value></data>
+  <data name="Signal_Hub" xml:space="preserve"><value>Structural hub</value></data>
+  <data name="Signal_Entry" xml:space="preserve"><value>Entry / key node</value></data>
+  <data name="Signal_Complexity" xml:space="preserve"><value>Decision complexity</value></data>
+  <data name="Signal_Risk" xml:space="preserve"><value>Risk</value></data>
+  <data name="Signal_Summary" xml:space="preserve"><value>Files with complexity or risk</value></data>
+  <data name="Signal_Auto" xml:space="preserve"><value>Technical entry</value></data>
+  <data name="Signal_Bin" xml:space="preserve"><value>CLI entry</value></data>
+  <data name="Signal_Business" xml:space="preserve"><value>Business entry</value></data>
+  <data name="Signal_Key" xml:space="preserve"><value>Key node</value></data>
+  <data name="Signal_Metrics" xml:space="preserve"><value>Max depth {0} · longest function {1} lines</value></data>
+  <data name="Signal_Concurrency" xml:space="preserve"><value>Concurrency</value></data>
+  <data name="Signal_Resource" xml:space="preserve"><value>Resource</value></data>
+  <data name="Signal_Transaction" xml:space="preserve"><value>Transaction</value></data>
+  <data name="Signal_Excluded" xml:space="preserve"><value>Excluded {0}</value></data>
+  <data name="Signal_Partial" xml:space="preserve"><value>Partial coverage</value></data>
+  <data name="Signal_Missing" xml:space="preserve"><value>Insufficient C# file-level structural evidence</value></data>
+  <data name="Signal_Module" xml:space="preserve"><value>Project dependencies only</value></data>
+  <data name="Signal_Empty" xml:space="preserve"><value>No matching signals in this scope</value></data>
+  <data name="Signal_Changes" xml:space="preserve"><value>No matches in changes. Show full map.</value></data>
+  <data name="Signal_Back" xml:space="preserve"><value>Back to edge evidence</value></data>
+  <data name="Signal_Stale" xml:space="preserve"><value>Snapshot expired. Refresh the map.</value></data>
+  <data name="Signal_Chain" xml:space="preserve"><value>Downstream · {0} visible of {1}</value></data>
+  <data name="Signal_Detail" xml:space="preserve"><value>Detail only</value></data>
+  <data name="Signal_Error" xml:space="preserve"><value>Could not update project marks</value></data>
+  <data name="Signal_List" xml:space="preserve"><value>List view</value></data>
+  <data name="Map_MarkBusinessEntry" xml:space="preserve"><value>Mark as business entry</value></data>
+  <data name="Map_UnmarkBusinessEntry" xml:space="preserve"><value>Unmark business entry</value></data>
+  <data name="Map_MarkKeyNode" xml:space="preserve"><value>Mark as key node</value></data>
+  <data name="Map_UnmarkKeyNode" xml:space="preserve"><value>Unmark key node</value></data>
+  <data name="Map_SuppressAutoEntry" xml:space="preserve"><value>Suppress automatic entry</value></data>
+  <data name="Map_RestoreAutoEntry" xml:space="preserve"><value>Restore automatic entry</value></data>
+  <data name="Map_ShowSignalEvidence" xml:space="preserve"><value>Show review signals</value></data>
+  <data name="Map_IncludeAllSignals" xml:space="preserve"><value>Include all</value></data>
+  <data name="Map_ShowWholeChain" xml:space="preserve"><value>Show full downstream chain</value></data>
+  <data name="Signal_Possible" xml:space="preserve"><value>Candidate path</value></data>
+  <data name="Signal_Verified" xml:space="preserve"><value>Verified dependency</value></data>
+  <data name="Signal_ChainTitle" xml:space="preserve"><value>Downstream dependencies</value></data>
+  <data name="Signal_ChainOff" xml:space="preserve"><value>Excluded from analysis. Include all to trace dependencies.</value></data>
+  <data name="Signal_SuppressedAuto" xml:space="preserve"><value>Suppressed automatic entry</value></data>
+  <data name="Signal_AllTip" xml:space="preserve"><value>Show all review signals for this node (structural hubs, entries &amp; key paths, decision complexity, and concurrency/resource/transaction risks).</value></data>
+  <data name="Signal_HubTip" xml:space="preserve"><value>Filter structural hubs depended on by many other modules or files (deduplicated verified static references; project-level for C#, file &amp; module-level for C/C++ and JS/TS).</value></data>
+  <data name="Signal_EntryTip" xml:space="preserve"><value>Filter auto-detected technical entries (such as Main, routes, CLI bins) and manually pinned business entries or key nodes; selecting an entry highlights its downstream dependency chain on the map.</value></data>
+  <data name="Signal_ComplexityTip" xml:space="preserve"><value>Filter functions with complex control-flow branching (icon at decision complexity &gt;= 30, 20–29 shown in details only, with max nesting depth and longest function length).</value></data>
+  <data name="Signal_RiskTip" xml:space="preserve"><value>Filter code touching explicit concurrency (locks/atomics/threads), unmanaged or manual resource lifecycles, and transaction boundaries (routine async/await and using are excluded).</value></data>
+  <data name="Map_IncludeAllSignalsTip" xml:space="preserve"><value>Tests, tools, generated files, and vendor directories are excluded by default; check to include all repository files in signal analysis.</value></data>
+  <data name="Signal_FilterTip" xml:space="preserve"><value>Filter Project Map nodes by review signal category (retaining container nodes whose descendants match).</value></data>
+  <data name="Signal_ListTip" xml:space="preserve"><value>Toggle between the Project Map canvas view and the keyboard-navigable list view.</value></data>
+  <data name="Map_ShowWholeChainTip" xml:space="preserve"><value>List all reachable downstream dependency evidence for the selected entry in the right drawer (not clipped by the 48-node / 96-edge canvas limit).</value></data>
+  <data name="Signal_BackTip" xml:space="preserve"><value>Return to the previously viewed dependency edge evidence list.</value></data>
+  <data name="Map_CycleTip" xml:space="preserve"><value>Current view · Dependency cycle · {0} nodes (including {1}) · See Relations</value></data>
+  <data name="Drawer_CycleMembers" xml:space="preserve"><value>Cycle members ({0})</value></data>
+  <data name="Drawer_CyclePath" xml:space="preserve"><value>Current view · Shortest cycle ({0} hops)</value></data>
+  <data name="Drawer_CycleEdges" xml:space="preserve"><value>Dependencies in cycle ({0})</value></data>
+  <data name="Drawer_CycleView" xml:space="preserve"><value>View cycle in Relations</value></data>
+  <data name="Drawer_CycleReturn" xml:space="preserve"><value>Return to cycle</value></data>
+  <data name="Drawer_CycleMemberTip" xml:space="preserve"><value>Select this cycle member on the map</value></data>
+  <data name="Drawer_CycleEdgeTip" xml:space="preserve"><value>View declaration evidence for this dependency</value></data>
 </root>

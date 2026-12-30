@@ -55,3 +55,8 @@ public interface IDependencyExtractor
 
     string GetCacheVariant(string filePath) => string.Empty;
 }
+
+public interface ISharedSyntaxExtractor : IDependencyExtractor
+{
+    RawExtractionResult ExtractWithFacts(string path, string content, out ContentFacts facts, CancellationToken ct);
+}

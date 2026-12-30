@@ -214,7 +214,8 @@ public sealed record ProjectMapSnapshot(
     IReadOnlyList<DependencyEvidence> FileEvidences,
     IReadOnlyList<UnresolvedReference> UnresolvedReferences,
     long EstimatedMemoryBytes = 0,
-    bool HasManifestBoundaries = false)
+    bool HasManifestBoundaries = false,
+    SignalIndex? Signals = null)
 {
     public bool HasAnyChanges => ChangedFiles.Count > 0;
 
@@ -297,7 +298,8 @@ public sealed record ProjectMapViewFilter(
     int MaxCanvasNodes = 24,
     int MaxCanvasEdges = 48,
     int HardMaxCanvasNodes = 48,
-    int HardMaxCanvasEdges = 96);
+    int HardMaxCanvasEdges = 96,
+    SignalKind SignalFilter = SignalKind.All);
 
 public sealed record ProjectMapViewGraph(
     string ScopePath,

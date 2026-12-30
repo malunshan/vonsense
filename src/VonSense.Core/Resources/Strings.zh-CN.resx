@@ -621,4 +621,62 @@
   <data name="Settings_RenderingHint" xml:space="preserve"><value>高性能模式优先选择独显，未检测到独显时可选核显。硬件初始化失败时可能直接使用 CPU。保存并重启 VonSense 后生效。</value></data>
   <data name="Settings_RenderingBasicHint" xml:space="preserve"><value>此设备仅支持系统默认和 CPU 软件渲染。保存并重启 VonSense 后生效。</value></data>
   <data name="Settings_RenderingSaved" xml:space="preserve"><value>已保存。重启 VonSense 后渲染偏好生效。</value></data>
+  <data name="Signal_All" xml:space="preserve"><value>全部线索</value></data>
+  <data name="Signal_Hub" xml:space="preserve"><value>核心依赖</value></data>
+  <data name="Signal_Entry" xml:space="preserve"><value>入口与关键链路</value></data>
+  <data name="Signal_Complexity" xml:space="preserve"><value>决策复杂度</value></data>
+  <data name="Signal_Risk" xml:space="preserve"><value>综合风险</value></data>
+  <data name="Signal_Summary" xml:space="preserve"><value>复杂或风险文件</value></data>
+  <data name="Signal_Auto" xml:space="preserve"><value>技术入口</value></data>
+  <data name="Signal_Bin" xml:space="preserve"><value>命令行入口</value></data>
+  <data name="Signal_Business" xml:space="preserve"><value>业务入口</value></data>
+  <data name="Signal_Key" xml:space="preserve"><value>关键节点</value></data>
+  <data name="Signal_Metrics" xml:space="preserve"><value>最大深度 {0} · 最长函数 {1} 行</value></data>
+  <data name="Signal_Concurrency" xml:space="preserve"><value>并发</value></data>
+  <data name="Signal_Resource" xml:space="preserve"><value>资源</value></data>
+  <data name="Signal_Transaction" xml:space="preserve"><value>事务</value></data>
+  <data name="Signal_Excluded" xml:space="preserve"><value>已排除 {0} 个文件</value></data>
+  <data name="Signal_Partial" xml:space="preserve"><value>覆盖不全</value></data>
+  <data name="Signal_Missing" xml:space="preserve"><value>C# 文件级结构证据不足</value></data>
+  <data name="Signal_Module" xml:space="preserve"><value>仅显示所属项目依赖</value></data>
+  <data name="Signal_Empty" xml:space="preserve"><value>当前范围没有匹配线索</value></data>
+  <data name="Signal_Changes" xml:space="preserve"><value>变更视角下没有匹配项，请查看全貌</value></data>
+  <data name="Signal_Back" xml:space="preserve"><value>返回边证据</value></data>
+  <data name="Signal_Stale" xml:space="preserve"><value>快照已过期，请刷新地图</value></data>
+  <data name="Signal_Chain" xml:space="preserve"><value>下游链路 · 已显示 {0} / {1}</value></data>
+  <data name="Signal_Detail" xml:space="preserve"><value>仅供参考</value></data>
+  <data name="Signal_Error" xml:space="preserve"><value>无法更新项目标记</value></data>
+  <data name="Signal_List" xml:space="preserve"><value>列表视图</value></data>
+  <data name="Map_MarkBusinessEntry" xml:space="preserve"><value>钉选为业务入口</value></data>
+  <data name="Map_UnmarkBusinessEntry" xml:space="preserve"><value>取消业务入口钉选</value></data>
+  <data name="Map_MarkKeyNode" xml:space="preserve"><value>钉选为关键节点</value></data>
+  <data name="Map_UnmarkKeyNode" xml:space="preserve"><value>取消关键节点钉选</value></data>
+  <data name="Map_SuppressAutoEntry" xml:space="preserve"><value>屏蔽误报自动入口</value></data>
+  <data name="Map_RestoreAutoEntry" xml:space="preserve"><value>恢复自动入口识别</value></data>
+  <data name="Map_ShowSignalEvidence" xml:space="preserve"><value>查看审查线索</value></data>
+  <data name="Map_IncludeAllSignals" xml:space="preserve"><value>包含全部</value></data>
+  <data name="Map_ShowWholeChain" xml:space="preserve"><value>查看完整下游链路</value></data>
+  <data name="Signal_Possible" xml:space="preserve"><value>候选链路</value></data>
+  <data name="Signal_Verified" xml:space="preserve"><value>已验证依赖</value></data>
+  <data name="Signal_ChainTitle" xml:space="preserve"><value>下游依赖</value></data>
+  <data name="Signal_ChainOff" xml:space="preserve"><value>已排除，切换包含全部可追踪依赖。</value></data>
+  <data name="Signal_SuppressedAuto" xml:space="preserve"><value>已屏蔽自动入口</value></data>
+  <data name="Signal_AllTip" xml:space="preserve"><value>显示当前节点的全部审查线索（核心依赖、入口与关键链路、决策复杂度及并发/资源/事务风险）。</value></data>
+  <data name="Signal_HubTip" xml:space="preserve"><value>筛选被大量其他模块或文件依赖的核心枢纽（基于已验证静态引用去重统计；C# 仅统计项目级引用，C/C++ 与 JS/TS 同时支持文件与模块级）。</value></data>
+  <data name="Signal_EntryTip" xml:space="preserve"><value>筛选自动识别的技术入口（如 Main、路由、CLI 入口）以及右键手动钉选的业务入口与关键节点；选中入口可在地图高亮其下游依赖链路。</value></data>
+  <data name="Signal_ComplexityTip" xml:space="preserve"><value>筛选控制流分支较复杂的函数与代码热点（单函数决策复杂度 ≥30 显示图标，20–29 仅在详情展示，附最大嵌套深度与最长函数行数）。</value></data>
+  <data name="Signal_RiskTip" xml:space="preserve"><value>筛选涉及显式并发同步（锁/原子/线程）、非托管或手动资源生命周期及数据库事务边界的高敏感代码（已过滤常规 async/await 与普通 using 噪音）。</value></data>
+  <data name="Map_IncludeAllSignalsTip" xml:space="preserve"><value>默认排除测试、工具、生成代码与第三方目录以免扭曲核心依赖与热点；勾选后将全仓文件纳入分析。</value></data>
+  <data name="Signal_FilterTip" xml:space="preserve"><value>按审查线索类别筛选项目地图节点（保留子文件命中该类别的容器节点）。</value></data>
+  <data name="Signal_ListTip" xml:space="preserve"><value>在项目地图画布视图与可键盘导航的列表视图之间切换。</value></data>
+  <data name="Map_ShowWholeChainTip" xml:space="preserve"><value>在右侧抽屉列出当前选中入口的全部可达下游依赖证据（不受画布 48 节点 / 96 边限量截断）。</value></data>
+  <data name="Signal_BackTip" xml:space="preserve"><value>返回之前查看的依赖边声明证据列表。</value></data>
+  <data name="Map_CycleTip" xml:space="preserve"><value>当前视图 · 循环依赖 · 共 {0} 个节点（含 {1}）· 在关系页查看</value></data>
+  <data name="Drawer_CycleMembers" xml:space="preserve"><value>同环成员（{0}）</value></data>
+  <data name="Drawer_CyclePath" xml:space="preserve"><value>当前视图 · 最短闭环（{0} 跳）</value></data>
+  <data name="Drawer_CycleEdges" xml:space="preserve"><value>环内依赖（{0}）</value></data>
+  <data name="Drawer_CycleView" xml:space="preserve"><value>在关系页查看循环</value></data>
+  <data name="Drawer_CycleReturn" xml:space="preserve"><value>返回循环</value></data>
+  <data name="Drawer_CycleMemberTip" xml:space="preserve"><value>选中地图中的同环节点</value></data>
+  <data name="Drawer_CycleEdgeTip" xml:space="preserve"><value>查看该依赖的声明证据</value></data>
 </root>

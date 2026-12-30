@@ -151,4 +151,6 @@ public sealed record ProjectMapNavigation(
     string ScopePath = "",
     string? SelectedNodeId = null,
     string? SelectedEdgeId = null,
-    bool FocusChangedOnly = false);
+    bool FocusChangedOnly = false,
+    int SignalFilter = 0, bool IncludeAllSignals = false,
+    bool Candidates = false, bool DiffOnly = false);

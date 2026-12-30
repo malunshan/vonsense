@@ -356,6 +356,13 @@ public static class ProjectMapGraphBuilder
             }
         }
 
+        if (filter.SignalFilter != SignalKind.All)
+        {
+            filteredNodes.RemoveAll(n => ((snapshot.Signals?.Get(n).Matches ?? 0) & filter.SignalFilter) == 0);
+            var ids = filteredNodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+            filteredEdges.RemoveAll(e => !ids.Contains(e.SourceNodeId) || !ids.Contains(e.TargetNodeId));
+        }
+
         filteredNodes = MarkChangeNeighbors(filteredNodes, filteredEdges).ToList();
 
         var totalNodes = filteredNodes.Count;

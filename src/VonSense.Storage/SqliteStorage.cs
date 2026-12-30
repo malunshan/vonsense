@@ -1,3 +1,4 @@
+using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -20,7 +21,7 @@ public sealed class SqliteStorage : IAppStorage
         {
             DataSource = paths.DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared
+            Cache = SqliteCacheMode.Default
         };
         _connectionString = builder.ToString();
     }
@@ -46,7 +47,7 @@ public sealed class SqliteStorage : IAppStorage
 
             await using (var pragmaCmd = conn.CreateCommand())
             {
-                pragmaCmd.CommandText = "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;";
+                pragmaCmd.CommandText = "PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;";
                 await pragmaCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
@@ -459,13 +460,24 @@ public sealed class SqliteStorage : IAppStorage
     {
         var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct).ConfigureAwait(false);
+        await using var timeoutCmd = conn.CreateCommand();
+        timeoutCmd.CommandText = "PRAGMA busy_timeout = 5000;";
+        await timeoutCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         return conn;
     }
 
     private static async Task ApplyMigrationsAsync(SqliteConnection conn, CancellationToken ct)
     {
+        var currentVersion = await ReadCurrentSchemaVersionAsync(conn, tx: null, ct).ConfigureAwait(false);
+        if (currentVersion >= 2)
+        {
+            return;
+        }
+
+        await using var tx = conn.BeginTransaction(IsolationLevel.Serializable, deferred: false);
         await using (var createMigrations = conn.CreateCommand())
         {
+            createMigrations.Transaction = tx;
             createMigrations.CommandText = """
                 CREATE TABLE IF NOT EXISTS schema_migrations (
                     version INTEGER PRIMARY KEY,
@@ -475,68 +487,100 @@ public sealed class SqliteStorage : IAppStorage
             await createMigrations.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        var currentVersion = 0;
-        await using (var checkCmd = conn.CreateCommand())
-        {
-            checkCmd.CommandText = "SELECT COALESCE(MAX(version), 0) FROM schema_migrations;";
-            var scalar = await checkCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            currentVersion = Convert.ToInt32(scalar, CultureInfo.InvariantCulture);
-        }
+        currentVersion = await ReadCurrentSchemaVersionAsync(conn, tx, ct).ConfigureAwait(false);
 
         if (currentVersion < 1)
         {
-            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await using (var ddl = conn.CreateCommand())
-            {
-                ddl.Transaction = (SqliteTransaction)tx;
-                ddl.CommandText = """
-                    CREATE TABLE IF NOT EXISTS recent_repos (
-                        path TEXT PRIMARY KEY,
-                        display_name TEXT NOT NULL,
-                        last_opened_utc TEXT NOT NULL
-                    );
+            await using var ddl = conn.CreateCommand();
+            ddl.Transaction = tx;
+            ddl.CommandText = """
+                CREATE TABLE IF NOT EXISTS recent_repos (
+                    path TEXT PRIMARY KEY,
+                    display_name TEXT NOT NULL,
+                    last_opened_utc TEXT NOT NULL
+                );
 
-                    CREATE TABLE IF NOT EXISTS app_settings (
-                        key TEXT PRIMARY KEY,
-                        value TEXT NOT NULL
-                    );
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
 
-                    CREATE TABLE IF NOT EXISTS file_review_states (
-                        repo_path TEXT NOT NULL,
-                        target_key TEXT NOT NULL,
-                        file_path TEXT NOT NULL,
-                        is_reviewed INTEGER NOT NULL,
-                        updated_utc TEXT NOT NULL,
-                        PRIMARY KEY (repo_path, target_key, file_path)
-                    );
+                CREATE TABLE IF NOT EXISTS file_review_states (
+                    repo_path TEXT NOT NULL,
+                    target_key TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    is_reviewed INTEGER NOT NULL,
+                    updated_utc TEXT NOT NULL,
+                    PRIMARY KEY (repo_path, target_key, file_path)
+                );
 
-                    CREATE TABLE IF NOT EXISTS review_comments (
-                        id TEXT PRIMARY KEY,
-                        repo_path TEXT NOT NULL,
-                        target_key TEXT NOT NULL,
-                        file_path TEXT NOT NULL,
-                        start_line INTEGER NOT NULL,
-                        end_line INTEGER NOT NULL,
-                        side TEXT NOT NULL,
-                        severity TEXT NOT NULL,
-                        body TEXT NOT NULL,
-                        created_utc TEXT NOT NULL,
-                        updated_utc TEXT NOT NULL,
-                        selection_json TEXT
-                    );
+                CREATE TABLE IF NOT EXISTS review_comments (
+                    id TEXT PRIMARY KEY,
+                    repo_path TEXT NOT NULL,
+                    target_key TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    start_line INTEGER NOT NULL,
+                    end_line INTEGER NOT NULL,
+                    side TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL,
+                    selection_json TEXT
+                );
 
-                    CREATE INDEX IF NOT EXISTS idx_review_comments_lookup
-                        ON review_comments (repo_path, target_key, file_path);
+                CREATE INDEX IF NOT EXISTS idx_review_comments_lookup
+                    ON review_comments (repo_path, target_key, file_path);
 
-                    INSERT INTO schema_migrations (version, applied_utc)
-                    VALUES (1, $now);
-                    """;
-                ddl.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-                await ddl.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
-            await tx.CommitAsync(ct).ConfigureAwait(false);
+                INSERT OR IGNORE INTO schema_migrations (version, applied_utc)
+                VALUES (1, $now);
+                """;
+            ddl.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            await ddl.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
+
+        if (currentVersion < 2)
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS project_signal_marks (
+                    repo_path TEXT NOT NULL,
+                    subject_kind INTEGER NOT NULL CHECK(subject_kind IN (1,2,3)),
+                    subject_path TEXT NOT NULL COLLATE BINARY,
+                    manual_role INTEGER NOT NULL CHECK(manual_role IN (0,1,2)),
+                    suppress_auto INTEGER NOT NULL CHECK(suppress_auto IN (0,1)),
+                    updated_utc TEXT NOT NULL,
+                    PRIMARY KEY(repo_path,subject_kind,subject_path),
+                    CHECK(manual_role <> 0 OR suppress_auto = 1),
+                    CHECK(subject_kind = 1 OR suppress_auto = 0)
+                ) WITHOUT ROWID;
+                INSERT OR IGNORE INTO schema_migrations(version,applied_utc) VALUES(2,$now);
+                """;
+            cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<int> ReadCurrentSchemaVersionAsync(SqliteConnection conn, SqliteTransaction? tx, CancellationToken ct)
+    {
+        await using (var existsCmd = conn.CreateCommand())
+        {
+            existsCmd.Transaction = tx;
+            existsCmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations';";
+            if (await existsCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
+            {
+                return 0;
+            }
+        }
+
+        await using var checkCmd = conn.CreateCommand();
+        checkCmd.Transaction = tx;
+        checkCmd.CommandText = "SELECT COALESCE(MAX(version), 0) FROM schema_migrations;";
+        var scalar = await checkCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return Convert.ToInt32(scalar, CultureInfo.InvariantCulture);
     }
 
     private const string WindowBoundsSettingKey = "window_bounds";
@@ -579,5 +623,76 @@ public sealed class SqliteStorage : IAppStorage
         cmd.Parameters.AddWithValue("$k", WindowBoundsSettingKey);
         cmd.Parameters.AddWithValue("$v", JsonSerializer.Serialize(bounds, StorageJsonContext.Default.WindowBoundsState));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static string MarkRepository(string repoPath)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoPath));
+        return OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root;
+    }
+
+    public async Task<IReadOnlyList<ProjectMark>> GetProjectMarksAsync(string repoPath, CancellationToken ct = default)
+    {
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT subject_kind,subject_path,manual_role,suppress_auto FROM project_signal_marks WHERE repo_path=$repo";
+        cmd.Parameters.AddWithValue("$repo", MarkRepository(repoPath));
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var marks = new List<ProjectMark>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var kind = reader.GetInt32(0) switch { 1 => ProjectMapNodeKind.File, 2 => ProjectMapNodeKind.Directory, _ => ProjectMapNodeKind.Module };
+            marks.Add(new(new(kind, reader.GetString(1)), (ManualRole)reader.GetInt32(2), reader.GetBoolean(3)));
+        }
+        return marks;
+    }
+
+    public async Task<ProjectMark?> UpdateProjectMarkAsync(string repoPath, SignalSubject subject,
+        ProjectMarkAction action, CancellationToken ct = default)
+    {
+        if (Path.IsPathRooted(subject.Path) || subject.Path.Contains('\\') || subject.Path.Split('/').Contains(".."))
+            throw new ArgumentException(nameof(subject));
+        await InitializeAsync(ct).ConfigureAwait(false);
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = (SqliteTransaction)tx;
+        const string where = " WHERE repo_path=$repo AND subject_kind=$kind AND subject_path=$path";
+        cmd.Parameters.AddWithValue("$repo", MarkRepository(repoPath));
+        cmd.Parameters.AddWithValue("$kind", subject.Kind switch { ProjectMapNodeKind.File => 1, ProjectMapNodeKind.Directory => 2, _ => 3 });
+        cmd.Parameters.AddWithValue("$path", subject.Path);
+        cmd.CommandText = "SELECT manual_role,suppress_auto FROM project_signal_marks" + where;
+        var role = ManualRole.None;
+        bool suppress = false;
+        await using (var row = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            if (await row.ReadAsync(ct).ConfigureAwait(false))
+            {
+                role = (ManualRole)row.GetInt32(0);
+                suppress = row.GetBoolean(1);
+            }
+        }
+        switch (action)
+        {
+            case ProjectMarkAction.SetBusiness: role = ManualRole.Business; break;
+            case ProjectMarkAction.SetKey: role = ManualRole.Key; break;
+            case ProjectMarkAction.ClearManual: role = ManualRole.None; break;
+            case ProjectMarkAction.Suppress when subject.Kind == ProjectMapNodeKind.File: suppress = true; break;
+            case ProjectMarkAction.Restore: suppress = false; break;
+            default: throw new ArgumentOutOfRangeException(nameof(action));
+        }
+        var remove = role == ManualRole.None && !suppress;
+        cmd.CommandText = remove ? "DELETE FROM project_signal_marks" + where : """
+            INSERT INTO project_signal_marks VALUES($repo,$kind,$path,$role,$suppress,$now)
+            ON CONFLICT(repo_path,subject_kind,subject_path) DO UPDATE SET
+                manual_role=excluded.manual_role,suppress_auto=excluded.suppress_auto,updated_utc=excluded.updated_utc
+            """;
+        cmd.Parameters.AddWithValue("$role", (int)role);
+        cmd.Parameters.AddWithValue("$suppress", suppress);
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return remove ? null : new(subject, role, suppress);
     }
 }

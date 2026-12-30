@@ -29,45 +29,18 @@ public static class ProjectMapLayoutEngine
         IReadOnlyList<ProjectMapNode> nodes,
         IReadOnlyList<DependencyEdge> edges)
     {
-        if (nodes.Count == 0)
-        {
-            return new ProjectMapLayoutResult([], [], 0, 0, 0);
-        }
+        return ComputeLayout(new ProjectMapCycleDetails(nodes, edges), edges);
+    }
 
-        var orderedNodes = nodes.OrderBy(n => n.Id, StringComparer.Ordinal).ToArray();
-        var indexById = new Dictionary<string, int>(orderedNodes.Length, StringComparer.Ordinal);
-        for (var i = 0; i < orderedNodes.Length; i++)
-        {
-            indexById[orderedNodes[i].Id] = i;
-        }
-
-        // 1. 仅使用 Verified 边构造确定性有向邻接表（候选虚线层绝不参与循环与分层）
-        var adj = new List<int>[orderedNodes.Length];
-        for (var i = 0; i < orderedNodes.Length; i++) adj[i] = [];
-
-        foreach (var edge in edges)
-        {
-            if (edge.Layer != DependencyLayer.Verified)
-            {
-                continue;
-            }
-
-            if (indexById.TryGetValue(edge.SourceNodeId, out var u) &&
-                indexById.TryGetValue(edge.TargetNodeId, out var v) &&
-                u != v &&
-                !adj[u].Contains(v))
-            {
-                adj[u].Add(v);
-            }
-        }
-
-        for (var i = 0; i < adj.Length; i++)
-        {
-            adj[i].Sort();
-        }
-
-        // 2. Tarjan 强连通分量收缩
-        var sccOfNode = ComputeTarjanScc(orderedNodes.Length, adj, out var sccCount, out var sccSizes);
+    public static ProjectMapLayoutResult ComputeLayout(ProjectMapCycleDetails index, IReadOnlyList<DependencyEdge> edges)
+    {
+        var orderedNodes = index.Nodes;
+        if (orderedNodes.Length == 0) return new ProjectMapLayoutResult([], [], 0, 0, 0);
+        var indexById = index.ById;
+        var adj = index.Adjacency;
+        var sccOfNode = index.Components;
+        var sccSizes = index.Sizes;
+        var sccCount = sccSizes.Length;
         var cycleCount = sccSizes.Count(s => s > 1);
 
         // 3. 构造收缩后的 DAG 并计算最长路径分层（A -> B 表示 A 依赖 B：A 在左层，B 在右层）
@@ -329,65 +302,4 @@ public static class ProjectMapLayoutEngine
         });
     }
 
-    private static int[] ComputeTarjanScc(int n, List<int>[] adj, out int sccCount, out int[] sccSizes)
-    {
-        var index = 0;
-        var indices = new int[n];
-        Array.Fill(indices, -1);
-        var lowlink = new int[n];
-        var onStack = new bool[n];
-        var stack = new Stack<int>();
-        var sccOfNode = new int[n];
-        var sizes = new List<int>();
-
-        for (var v = 0; v < n; v++)
-        {
-            if (indices[v] == -1)
-            {
-                StrongConnect(v);
-            }
-        }
-
-        sccCount = sizes.Count;
-        sccSizes = sizes.ToArray();
-        return sccOfNode;
-
-        void StrongConnect(int v)
-        {
-            indices[v] = index;
-            lowlink[v] = index;
-            index++;
-            stack.Push(v);
-            onStack[v] = true;
-
-            foreach (var w in adj[v])
-            {
-                if (indices[w] == -1)
-                {
-                    StrongConnect(w);
-                    if (lowlink[w] < lowlink[v]) lowlink[v] = lowlink[w];
-                }
-                else if (onStack[w])
-                {
-                    if (indices[w] < lowlink[v]) lowlink[v] = indices[w];
-                }
-            }
-
-            if (lowlink[v] == indices[v])
-            {
-                var cid = sizes.Count;
-                var size = 0;
-                while (true)
-                {
-                    var w = stack.Pop();
-                    onStack[w] = false;
-                    sccOfNode[w] = cid;
-                    size++;
-                    if (w == v) break;
-                }
-
-                sizes.Add(size);
-            }
-        }
-    }
 }
