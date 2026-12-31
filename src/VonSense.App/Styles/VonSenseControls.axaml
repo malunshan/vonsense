@@ -183,6 +183,18 @@
   <Style Selector="Button.icon-sm:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource BgHover}" />
   </Style>
+  <Style Selector="Button.icon-sm.file-action">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource FgSecondary}" />
+  </Style>
+  <Style Selector="Button.icon-sm.file-action:pointerover /template/ ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource FgPrimary}" />
+    <Setter Property="Background" Value="{DynamicResource FileActionHoverOverlay}" />
+  </Style>
+  <Style Selector="Button.icon-sm.file-action:pressed /template/ ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource FgPrimary}" />
+    <Setter Property="Background" Value="{DynamicResource FileActionPressedOverlay}" />
+  </Style>
 
   <!-- 中性抬升分段开关按钮 -->
   <Style Selector="Button.seg">

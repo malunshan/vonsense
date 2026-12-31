@@ -33,7 +33,6 @@ public sealed partial class FileChangeItemViewModel : ObservableObject
     public string StatusBadge => Model.StatusBadge;
     public bool IsStaged => Model.IsStaged;
     public bool CanDiscard => !Model.IsStaged;
-    public string PrimaryActionLabel => Model.IsStaged ? "−" : "+";
     public string PrimaryActionTip => Model.IsStaged
         ? AppLocalization.GetString("Main_FileUnstageTip")
         : AppLocalization.GetString("Main_FileStageTip");
@@ -84,6 +83,7 @@ public sealed partial class FileChangeItemViewModel : ObservableObject
 
     public ICommand? PrimaryActionCommand { get; }
     public ICommand? DiscardCommand { get; }
+    public bool HasSecondaryMeta => !string.IsNullOrEmpty(DirectoryPath) || !string.IsNullOrEmpty(StatSummary);
 }
 
 public sealed class CommitItemViewModel(GitCommit model) : ObservableObject

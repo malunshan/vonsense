@@ -676,7 +676,7 @@
                               <controls:SignalBadgeStrip DockPanel.Dock="Right" VerticalAlignment="Center" DataContext="{Binding CompactSignals}" />
                               <TextBlock VerticalAlignment="Center" FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
                             </DockPanel>
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3" IsVisible="{Binding HasSecondaryMeta}">
                               <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
                                          TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
                               <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource FgMuted}"
@@ -684,12 +684,13 @@
                             </Grid>
                           </StackPanel>
                           <Button Grid.Column="3"
-                                  Classes="icon-sm"
-                                  FontSize="13"
+                                  Classes="icon-sm file-action"
                                   ToolTip.Tip="{Binding PrimaryActionTip}"
-                                  Content="{Binding PrimaryActionLabel}"
+                                  AutomationProperties.Name="{Binding PrimaryActionTip}"
                                   Command="{Binding PrimaryActionCommand}"
-                                  CommandParameter="{Binding}" />
+                                  CommandParameter="{Binding}">
+                            <PathIcon Width="10" Height="10" Data="{StaticResource IconMinus}" />
+                          </Button>
                         </Grid>
                       </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -749,7 +750,7 @@
                               <controls:SignalBadgeStrip DockPanel.Dock="Right" VerticalAlignment="Center" DataContext="{Binding CompactSignals}" />
                               <TextBlock VerticalAlignment="Center" FontSize="12.5" TextTrimming="PrefixCharacterEllipsis" Text="{Binding DisplayName}" />
                             </DockPanel>
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3" IsVisible="{Binding HasSecondaryMeta}">
                               <TextBlock FontSize="11" Foreground="{DynamicResource FgMuted}"
                                          TextTrimming="LeadingCharacterEllipsis" Text="{Binding DirectoryPath}" />
                               <TextBlock Grid.Column="1" FontSize="11" Foreground="{DynamicResource FgMuted}"
@@ -757,19 +758,20 @@
                             </Grid>
                           </StackPanel>
                           <Button Grid.Column="3"
-                                  Classes="icon-sm"
-                                  FontSize="13"
+                                  Classes="icon-sm file-action"
                                   ToolTip.Tip="{Binding PrimaryActionTip}"
-                                  Content="{Binding PrimaryActionLabel}"
+                                  AutomationProperties.Name="{Binding PrimaryActionTip}"
                                   Command="{Binding PrimaryActionCommand}"
-                                  CommandParameter="{Binding}" />
+                                  CommandParameter="{Binding}">
+                            <PathIcon Width="10" Height="10" Data="{StaticResource IconPlus}" />
+                          </Button>
                           <Button Grid.Column="4"
-                                  Classes="icon-sm"
-                                  Foreground="{DynamicResource DangerBrush}"
+                                  Classes="icon-sm file-action"
                                   ToolTip.Tip="{loc:Tr Main_DiscardWorkingChangesTip}"
+                                  AutomationProperties.Name="{loc:Tr Main_DiscardWorkingChangesTip}"
                                   Command="{Binding DiscardCommand}"
                                   CommandParameter="{Binding}">
-                            <PathIcon Width="9" Height="9" Data="{StaticResource IconClose}" />
+                            <PathIcon Width="12" Height="12" Data="{StaticResource IconUndo}" />
                           </Button>
                         </Grid>
                       </DataTemplate>
