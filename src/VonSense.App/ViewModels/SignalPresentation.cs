@@ -65,7 +65,7 @@ public sealed class SignalPresentation(SignalSubject subject, NodeSignals signal
     public static string Describe(SignalEvidence e)
     {
         var title = e.Rule == "Metrics" ? AppLocalization.Format("Signal_Metrics",e.Score,e.End) :
-            AppLocalization.GetString("Signal_" + (e.Risk == RiskKind.None ? e.Rule : e.Risk.ToString()));
+            AppLocalization.GetString(e.Risk == RiskKind.None ? "Signal_" + e.Rule : "Signal_Risk" + e.Risk.ToString());
         return title + (e.Score > 0 && e.Rule != "Metrics" ? $" {e.Score}" : "") +
             (e.Strong ? "" : " · " + AppLocalization.GetString("Signal_Detail")) +
             $" · {e.Path}" + (e.Line > 0 ? $" L{e.Line}" : "") +

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VonSense.Core.Helpers;
@@ -230,6 +231,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     public ProjectExplorerDrawerViewModel()
     {
+        RebuildSignalFilterOptions();
         RefreshEmptyHeaders();
     }
 
@@ -307,7 +309,8 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
         {
             if (_signalViewKind == SignalViewModeKind.NodeSignals && Present is not null)
             {
-                ShowSignals(Present(_signalSubject), _signalKindFilter, activateEvidenceTab: false, preserveOffset: true);
+                ShowSignals(Present(_signalSubject), _signalKindFilter, activateEvidenceTab: false,
+                    preserveOffset: true, riskFilter: _signalRiskFilter);
             }
             else if (_signalViewKind == SignalViewModeKind.Chain)
             {
@@ -398,9 +401,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     public void ShowEdgeEvidence(DependencyEdge edge, string sourceName, string targetName, ProjectMapSnapshot snapshot)
     {
         CycleReturnId = null;
-        SignalMode = false;
-        _signalViewKind = SignalViewModeKind.None;
-        NotifySignalFilterChanged();
+        ExitSignalView();
         LastEdge = edge.Id;
         _edgeId = edge.Id;
         EvidenceEdgeTitle = $"{sourceName} → {targetName}";
@@ -463,6 +464,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     public void RefreshLocalization()
     {
+        RebuildSignalFilterOptions();
         OnPropertyChanged(nameof(RescanLabel));
         RefreshCoverage();
         RebuildUnresolvedRows();
@@ -851,6 +853,8 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     private SignalViewModeKind _signalViewKind;
     private SignalSubject _signalSubject;
     private SignalKind _signalKindFilter;
+    private RiskKind _signalRiskFilter;
+    private SignalRiskCounts _signalRiskCounts;
     private SignalEvidence[] _signalSourceEvidence = [];
 
     public Func<SignalSubject, SignalPresentation>? Present { get; set; }
@@ -867,11 +871,39 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     private int _signalOffset;
 
     public bool ShowSignalCategoryFilter => SignalMode && _signalViewKind == SignalViewModeKind.NodeSignals;
-    public bool IsSignalFilterAll => _signalKindFilter == SignalKind.All;
-    public bool IsSignalFilterHub => _signalKindFilter == SignalKind.Hub;
-    public bool IsSignalFilterEntry => _signalKindFilter == SignalKind.Entry;
-    public bool IsSignalFilterComplexity => (_signalKindFilter & SignalKind.Complexity) != 0;
-    public bool IsSignalFilterRisk => (_signalKindFilter & SignalKind.Risk) != 0;
+
+    private bool _syncingSignalFilter;
+    private SignalFilterOption? _selectedSignalFilterOption;
+    public IReadOnlyList<SignalFilterOption> SignalFilterOptions { get; private set; } = [];
+    public string SelectedSignalFilterTip => SelectedSignalFilterOption?.Tip ?? string.Empty;
+
+    public SignalFilterOption? SelectedSignalFilterOption
+    {
+        get => _selectedSignalFilterOption;
+        set
+        {
+            if (_syncingSignalFilter || value is null || _signalViewKind != SignalViewModeKind.NodeSignals ||
+                !SignalFilterOptions.Contains(value) || (value.Kind == _signalKindFilter && value.Risk == _signalRiskFilter))
+                return;
+
+            var leavingSummary = _signalKindFilter == ProjectSignalProjection.SummarySources;
+            _signalKindFilter = value.Kind;
+            _signalRiskFilter = value.Risk;
+            SelectSignalFilter(value);
+            ApplyFilteredNodeSignals(preserveOffset: false);
+            if (leavingSummary)
+            {
+                // Avalonia still reads the old selected index while committing the selection.
+                // Remove the ninth item only after that operation finishes.
+                var previousOptions = SignalFilterOptions;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (SignalFilterOptions == previousOptions && _signalKindFilter != ProjectSignalProjection.SummarySources)
+                        RebuildSignalFilterOptions();
+                });
+            }
+        }
+    }
 
     public void SetSignalCoverageStale()
     {
@@ -944,11 +976,62 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ShowCycleLink));
         OnPropertyChanged(nameof(ShowSignalCategoryFilter));
-        OnPropertyChanged(nameof(IsSignalFilterAll));
-        OnPropertyChanged(nameof(IsSignalFilterHub));
-        OnPropertyChanged(nameof(IsSignalFilterEntry));
-        OnPropertyChanged(nameof(IsSignalFilterComplexity));
-        OnPropertyChanged(nameof(IsSignalFilterRisk));
+        RebuildSignalFilterOptions();
+    }
+
+    private void SelectSignalFilter(SignalFilterOption option)
+    {
+        _selectedSignalFilterOption = option;
+        OnPropertyChanged(nameof(SelectedSignalFilterOption));
+        OnPropertyChanged(nameof(SelectedSignalFilterTip));
+    }
+
+    private void RebuildSignalFilterOptions()
+    {
+        static SignalFilterOption Option(SignalKind kind, string key, int? count = null, RiskKind risk = RiskKind.None)
+        {
+            var label = AppLocalization.GetString(key);
+            if (count.HasValue) label = AppLocalization.Format("Signal_FilterCount", label, count.Value);
+            var tip = AppLocalization.GetString(key == "Signal_Risk" ? "Signal_RiskAllTip" : key + "Tip");
+            return new(kind, risk, label, tip);
+        }
+
+        List<SignalFilterOption> options =
+        [
+            Option(SignalKind.All, "Signal_All"),
+            Option(SignalKind.Hub, "Signal_Hub"),
+            Option(SignalKind.Entry, "Signal_Entry"),
+            Option(SignalKind.Complexity, "Signal_Complexity"),
+            Option(SignalKind.Risk, "Signal_Risk", _signalRiskCounts.Total),
+            Option(SignalKind.Risk, "Signal_RiskConcurrency", _signalRiskCounts.Concurrency, RiskKind.Concurrency),
+            Option(SignalKind.Risk, "Signal_RiskResource", _signalRiskCounts.Resource, RiskKind.Resource),
+            Option(SignalKind.Risk, "Signal_RiskTransaction", _signalRiskCounts.Transaction, RiskKind.Transaction)
+        ];
+        if (_signalKindFilter == ProjectSignalProjection.SummarySources)
+            options.Add(Option(ProjectSignalProjection.SummarySources, "Signal_Summary"));
+
+        // Replacing ItemsSource can temporarily write a cleared selection back through the binding.
+        _syncingSignalFilter = true;
+        try
+        {
+            SignalFilterOptions = options;
+            OnPropertyChanged(nameof(SignalFilterOptions));
+            SelectSignalFilter(options.Single(o => o.Kind == _signalKindFilter && o.Risk == _signalRiskFilter));
+        }
+        finally
+        {
+            _syncingSignalFilter = false;
+        }
+    }
+
+    private void ExitSignalView()
+    {
+        SignalMode = false;
+        _signalViewKind = SignalViewModeKind.None;
+        _signalKindFilter = SignalKind.All;
+        _signalRiskFilter = RiskKind.None;
+        _signalRiskCounts = default;
+        NotifySignalFilterChanged();
     }
 
     private void ResetSignals()
@@ -956,24 +1039,24 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
         _signalCoverageKind = SignalCoverageKind.None;
         _signalExcludedCount = 0;
         _signalPartialCoverage = false;
-        _signalViewKind = SignalViewModeKind.None;
-        _signalKindFilter = SignalKind.All;
         _signalSourceEvidence = [];
         LastEdge = null;
         SignalRows = [];
         _allSignals = [];
         _signalOffset = 0;
         RefreshSignalPage();
-        SignalMode = false;
+        ExitSignalView();
         SignalTitle = SignalCoverage = "";
-        NotifySignalFilterChanged();
     }
 
-    public void ShowSignals(SignalPresentation p, SignalKind kind, bool activateEvidenceTab = true, bool preserveOffset = false)
+    public void ShowSignals(SignalPresentation p, SignalKind kind, bool activateEvidenceTab = true,
+        bool preserveOffset = false, RiskKind riskFilter = RiskKind.None)
     {
         _signalViewKind = SignalViewModeKind.NodeSignals;
         _signalSubject = p.Subject;
         _signalSourceEvidence = p.Signals.Evidence.ToArray();
+        _signalRiskCounts = SignalEvidenceFilter.CountRisks(_signalSourceEvidence);
+        _signalRiskFilter = kind == SignalKind.Risk ? riskFilter : RiskKind.None;
         _signalKindFilter = kind == SignalKind.Summary ? ProjectSignalProjection.SummarySources : kind;
         ApplyFilteredNodeSignals(preserveOffset);
         RebuildSignalTitleText();
@@ -987,10 +1070,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     private void ApplyFilteredNodeSignals(bool preserveOffset)
     {
-        var filter = _signalKindFilter == SignalKind.Summary ? ProjectSignalProjection.SummarySources : _signalKindFilter;
-        _allSignals = _signalSourceEvidence.Where(e => filter == SignalKind.All || (e.Kind & filter) != 0)
-            .OrderBy(e => e.Kind).ThenBy(e => e.Risk).ThenByDescending(e => e.Strong)
-            .ThenByDescending(e => e.Score).ThenBy(e => e.Path, StringComparer.Ordinal).ThenBy(e => e.Line).ToArray();
+        _allSignals = SignalEvidenceFilter.Filter(_signalSourceEvidence, _signalKindFilter, _signalRiskFilter);
         if (preserveOffset && _allSignals.Length > 0)
         {
             var maxOffset = ((_allSignals.Length - 1) / EvidencePageSize) * EvidencePageSize;
@@ -1002,20 +1082,6 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
         }
         RefreshSignalPage();
     }
-
-    private void SetSignalCategoryFilter(SignalKind kind)
-    {
-        if (_signalViewKind != SignalViewModeKind.NodeSignals) return;
-        _signalKindFilter = kind == SignalKind.Summary ? ProjectSignalProjection.SummarySources : kind;
-        ApplyFilteredNodeSignals(preserveOffset: false);
-        NotifySignalFilterChanged();
-    }
-
-    [RelayCommand] private void FilterSignalsAll() => SetSignalCategoryFilter(SignalKind.All);
-    [RelayCommand] private void FilterSignalsHub() => SetSignalCategoryFilter(SignalKind.Hub);
-    [RelayCommand] private void FilterSignalsEntry() => SetSignalCategoryFilter(SignalKind.Entry);
-    [RelayCommand] private void FilterSignalsComplexity() => SetSignalCategoryFilter(SignalKind.Complexity);
-    [RelayCommand] private void FilterSignalsRisk() => SetSignalCategoryFilter(SignalKind.Risk);
 
     private void RefreshSignalPage()
     {
@@ -1045,6 +1111,8 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     public void ShowChain(SignalSubject subject, IReadOnlyList<SignalEvidence> rows, bool activateEvidenceTab = true, bool preserveOffset = false)
     {
         _signalViewKind = SignalViewModeKind.Chain;
+        _signalRiskFilter = RiskKind.None;
+        _signalRiskCounts = default;
         _signalSubject = subject;
         _signalKindFilter = SignalKind.All;
         _signalSourceEvidence = rows.ToArray();
@@ -1185,7 +1253,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     {
         if (!HasUnresolved) return;
         SetUnresolvedFilter(preferSyntaxOnly);
-        SignalMode = false;
+        ExitSignalView();
         ActiveTab = ProjectDrawerTab.Evidence;
         IsUnresolvedExpanded = true;
         ScrollToUnresolvedRequested?.Invoke();
@@ -1206,3 +1274,12 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 }
 
 public sealed record CycleRow(string Label, IRelayCommand Open);
+
+public sealed class SignalFilterOption(SignalKind kind, RiskKind risk, string label, string tip)
+{
+    public SignalKind Kind { get; } = kind;
+    public RiskKind Risk { get; } = risk;
+    public string Label { get; } = label;
+    public string Tip { get; } = tip;
+    public bool IsSubItem => Risk != RiskKind.None;
+}

@@ -697,4 +697,13 @@
   <data name="Map_UsingNote" xml:space="preserve"><value>This using directive is excluded from candidate matching.</value></data>
   <data name="Drawer_UnresolvedAll" xml:space="preserve"><value>All ({0})</value></data>
   <data name="Drawer_UnresolvedSyntax" xml:space="preserve"><value>Incomplete parses ({0})</value></data>
+  <data name="Signal_FilterCount" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="Signal_RiskConcurrency" xml:space="preserve"><value>Concurrency risk</value></data>
+  <data name="Signal_RiskResource" xml:space="preserve"><value>Resource risk</value></data>
+  <data name="Signal_RiskTransaction" xml:space="preserve"><value>Transaction risk</value></data>
+  <data name="Signal_RiskAllTip" xml:space="preserve"><value>Show all risks. Counts reflect risk clues collected for this node. Containers include up to 256 strong clues from descendants across complexity and risk.</value></data>
+  <data name="Signal_RiskConcurrencyTip" xml:space="preserve"><value>Show concurrency clues such as locks, atomic operations and threads.</value></data>
+  <data name="Signal_RiskResourceTip" xml:space="preserve"><value>Show resource lifecycle clues such as loading and freeing native libraries.</value></data>
+  <data name="Signal_RiskTransactionTip" xml:space="preserve"><value>Show transaction boundaries such as starting, committing and rolling back transactions.</value></data>
+  <data name="Signal_SummaryTip" xml:space="preserve"><value>Show strong complexity and risk clues collected from descendant files in this container (up to 256 clues).</value></data>
 </root>

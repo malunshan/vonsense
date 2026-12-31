@@ -391,6 +391,14 @@ public sealed partial class LocalizationTests : IDisposable
     [InlineData("Signal_EntryTip")]
     [InlineData("Signal_ComplexityTip")]
     [InlineData("Signal_RiskTip")]
+    [InlineData("Signal_SummaryTip")]
+    [InlineData("Signal_RiskConcurrency")]
+    [InlineData("Signal_RiskResource")]
+    [InlineData("Signal_RiskTransaction")]
+    [InlineData("Signal_RiskAllTip")]
+    [InlineData("Signal_RiskConcurrencyTip")]
+    [InlineData("Signal_RiskResourceTip")]
+    [InlineData("Signal_RiskTransactionTip")]
     [InlineData("Map_IncludeAllSignalsTip")]
     [InlineData("Signal_FilterTip")]
     [InlineData("Signal_ListTip")]
@@ -405,5 +413,15 @@ public sealed partial class LocalizationTests : IDisposable
         Assert.NotEqual(key, english);
         Assert.NotEqual(key, chinese);
         Assert.NotEqual(english, chinese);
+    }
+
+    [Theory]
+    [InlineData("en-US", "Resource risk (2)")]
+    [InlineData("zh-CN", "资源风险 (2)")]
+    public void SignalFilterCountFormatsLabelAndCount(string language, string expected)
+    {
+        var culture = CultureInfo.GetCultureInfo(language);
+        var format = AppLocalization.GetString("Signal_FilterCount", culture);
+        Assert.Equal(expected, string.Format(culture, format, AppLocalization.GetString("Signal_RiskResource", culture), 2));
     }
 }

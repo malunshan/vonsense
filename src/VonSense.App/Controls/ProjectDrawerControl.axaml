@@ -272,53 +272,35 @@
               <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding SignalTitle}" TextWrapping="Wrap" />
               <Button Classes="subtle compact" Content="{loc:Tr Drawer_CycleView}" IsVisible="{Binding ShowCycleLink}"
                       Command="{Binding SwitchToRelationsTabCommand}" />
-              <WrapPanel IsVisible="{Binding ShowSignalCategoryFilter}">
-                <Button Classes="pill compact"
-                        Classes.active="{Binding IsSignalFilterAll}"
-                        Margin="0,0,4,4"
-                        Padding="6,2"
-                        FontSize="10.5"
-                        Content="{loc:Tr Signal_All}"
-                        ToolTip.Tip="{loc:Tr Signal_AllTip}"
-                        AutomationProperties.HelpText="{loc:Tr Signal_AllTip}"
-                        Command="{Binding FilterSignalsAllCommand}" />
-                <Button Classes="pill compact"
-                        Classes.active="{Binding IsSignalFilterHub}"
-                        Margin="0,0,4,4"
-                        Padding="6,2"
-                        FontSize="10.5"
-                        Content="{loc:Tr Signal_Hub}"
-                        ToolTip.Tip="{loc:Tr Signal_HubTip}"
-                        AutomationProperties.HelpText="{loc:Tr Signal_HubTip}"
-                        Command="{Binding FilterSignalsHubCommand}" />
-                <Button Classes="pill compact"
-                        Classes.active="{Binding IsSignalFilterEntry}"
-                        Margin="0,0,4,4"
-                        Padding="6,2"
-                        FontSize="10.5"
-                        Content="{loc:Tr Signal_Entry}"
-                        ToolTip.Tip="{loc:Tr Signal_EntryTip}"
-                        AutomationProperties.HelpText="{loc:Tr Signal_EntryTip}"
-                        Command="{Binding FilterSignalsEntryCommand}" />
-                <Button Classes="pill compact"
-                        Classes.active="{Binding IsSignalFilterComplexity}"
-                        Margin="0,0,4,4"
-                        Padding="6,2"
-                        FontSize="10.5"
-                        Content="{loc:Tr Signal_Complexity}"
-                        ToolTip.Tip="{loc:Tr Signal_ComplexityTip}"
-                        AutomationProperties.HelpText="{loc:Tr Signal_ComplexityTip}"
-                        Command="{Binding FilterSignalsComplexityCommand}" />
-                <Button Classes="pill compact"
-                        Classes.active="{Binding IsSignalFilterRisk}"
-                        Margin="0,0,4,4"
-                        Padding="6,2"
-                        FontSize="10.5"
-                        Content="{loc:Tr Signal_Risk}"
-                        ToolTip.Tip="{loc:Tr Signal_RiskTip}"
-                        AutomationProperties.HelpText="{loc:Tr Signal_RiskTip}"
-                        Command="{Binding FilterSignalsRiskCommand}" />
-              </WrapPanel>
+              <ComboBox x:Name="SignalFilterCombo" IsVisible="{Binding ShowSignalCategoryFilter}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        FontSize="11" MinHeight="26" Padding="8,3"
+                        ItemsSource="{Binding SignalFilterOptions}"
+                        SelectedItem="{Binding SelectedSignalFilterOption, Mode=TwoWay}"
+                        ToolTip.Tip="{Binding SelectedSignalFilterTip}"
+                        AutomationProperties.HelpText="{Binding SelectedSignalFilterTip}">
+                <ComboBox.Styles>
+                  <Style Selector="ComboBoxItem" x:DataType="vm:SignalFilterOption">
+                    <Setter Property="ToolTip.Tip" Value="{Binding Tip}" />
+                    <Setter Property="AutomationProperties.HelpText" Value="{Binding Tip}" />
+                  </Style>
+                </ComboBox.Styles>
+                <ComboBox.SelectionBoxItemTemplate>
+                  <DataTemplate x:DataType="vm:SignalFilterOption">
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </DataTemplate>
+                </ComboBox.SelectionBoxItemTemplate>
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SignalFilterOption">
+                    <Grid ColumnDefinitions="Auto,*">
+                      <Border IsVisible="{Binding IsSubItem}" Background="{DynamicResource SignalRiskBrush}"
+                              Width="2" Margin="10,2,6,2" />
+                      <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
               <Button Classes="subtle compact"
                       HorizontalAlignment="Left"
                       FontSize="11"

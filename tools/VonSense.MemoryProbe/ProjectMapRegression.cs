@@ -600,7 +600,22 @@ internal static partial class Program
               </ItemGroup>
             </Project>
             """);
-        Write("src/App/Program.cs", "using MapDemo.Core;\nusing MapDemo.Data;\nnamespace MapDemo.App;\npublic sealed class Program { Store _s = new(); }\n");
+        Write("src/App/Program.cs", """
+            using MapDemo.Core;
+            using MapDemo.Data;
+            namespace MapDemo.App;
+            public sealed class Program
+            {
+                Store _s = new();
+                int calls;
+                void Run()
+                {
+                    var handle = NativeLibrary.Load("demo");
+                    Interlocked.Increment(ref calls);
+                    NativeLibrary.Free(handle);
+                }
+            }
+            """);
 
         RunGit(dir, "add", "--", ".");
         RunGit(dir, "commit", "-qm", "initial map repo");

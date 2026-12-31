@@ -179,4 +179,69 @@ public sealed class SignalPresentationTests
         Assert.Equal([SignalKind.Hub], SignalBadgeLayout.CompactKinds(SignalKind.Hub));
         Assert.Empty(SignalBadgeLayout.CompactKinds(SignalKind.All));
     }
+
+    [Fact]
+    public void RiskFiltersCountWeakEvidenceAndOnlyNarrowPureRisk()
+    {
+        SignalEvidence[] source =
+        [
+            new(SignalKind.Risk, "A.cs", 3, "Risk", Risk: RiskKind.Resource),
+            new(SignalKind.Risk, "A.cs", 4, "Risk", Risk: RiskKind.Transaction),
+            new(SignalKind.Risk, "A.cs", 1, "Risk", Risk: RiskKind.Concurrency, Strong: false),
+            new(SignalKind.Risk, "A.cs", 2, "Risk", Risk: RiskKind.Concurrency),
+            new(SignalKind.Entry, "A.cs", 5, "Auto"),
+            new(SignalKind.Complexity, "A.cs", 6, "Complexity")
+        ];
+        int[] Lines(SignalKind kind, RiskKind risk) =>
+            SignalEvidenceFilter.Filter(source, kind, risk).Select(e => e.Line).ToArray();
+
+        Assert.Equal(new SignalRiskCounts(4, 2, 1, 1), SignalEvidenceFilter.CountRisks(source));
+        Assert.Equal([2, 1], Lines(SignalKind.Risk, RiskKind.Concurrency));
+        Assert.Equal([3], Lines(SignalKind.Risk, RiskKind.Resource));
+        Assert.Equal([4], Lines(SignalKind.Risk, RiskKind.Transaction));
+        Assert.Equal([2, 1, 3, 4], Lines(SignalKind.Risk, RiskKind.None));
+        Assert.Equal([5, 6, 2, 1, 3, 4], Lines(SignalKind.All, RiskKind.Resource));
+        Assert.Equal([6, 2, 1, 3, 4], Lines(ProjectSignalProjection.SummarySources, RiskKind.Resource));
+        Assert.Equal([6, 2, 1, 3, 4], Lines(SignalKind.Summary, RiskKind.Transaction));
+    }
+
+    [Fact]
+    public void RiskOrderingUsesStrengthScoreOrdinalPathLineAndStableTies()
+    {
+        var first = new SignalEvidence(SignalKind.Risk, "Z.cs", 2, "Risk", Score: 2, Risk: RiskKind.Resource);
+        var tied = first with { Detail = "second" };
+        var later = first with { Line = 3 };
+        var lowercase = first with { Path = "a.cs", Line = 1 };
+        var low = first with { Score = 1, Line = 1 };
+        var weak = first with { Score = 10, Strong = false };
+        var result = SignalEvidenceFilter.Filter([weak, low, lowercase, later, first, tied], SignalKind.Risk, RiskKind.Resource);
+        Assert.Equal([first, tied, later, lowercase, low, weak], result);
+    }
+
+    [Fact]
+    public void RiskCountsReflectTruncatedContainerEvidence()
+    {
+        const string path = "src/App/A.cs";
+        // Two manifests enable module boundaries in addition to directory aggregation.
+        ProjectSnapshotFileEntry[] files = [new("src/App/App.csproj", null), new(path, null), new("src/Core/Core.csproj", null)];
+        var partition = ProjectMapGraphBuilder.BuildModulePartition(files,
+            new Dictionary<string, FileChangeItem>(), new Dictionary<string, bool>());
+        var snapshot = new ProjectMapSnapshot(null, new WorkingTreeTarget(false),
+            new(ProjectMapBuildStatus.Complete, files.Length, files.Length, files.Length, 128, 0, true, true, [], null, false), files, [],
+            new Dictionary<string, FileChangeItem>(), new Dictionary<string, bool>(),
+            partition.Modules, partition.FileToModuleId, [], [], []);
+        var risks = Enumerable.Range(1, 260).Select(line =>
+            new SignalEvidence(SignalKind.Risk, path, line, "Risk", Risk: RiskKind.Resource)).ToArray();
+        var raw = ProjectSignalProjection.Build(snapshot, new Dictionary<string, ContentFacts> { [path] = new(risks) },
+            [], includeAll: false, partial: false);
+        var projected = ProjectSignalProjection.WithMarks(snapshot, raw, []);
+        Assert.Equal(260, SignalEvidenceFilter.CountRisks(projected.Get(new SignalSubject(ProjectMapNodeKind.File, path)).Evidence).Total);
+        foreach (var kind in new[] { ProjectMapNodeKind.Directory, ProjectMapNodeKind.Module })
+        {
+            var node = projected.Get(new SignalSubject(kind, "src/App"));
+            Assert.Equal(1, node.Affected);
+            Assert.Equal(new SignalRiskCounts(256, 0, 256, 0), SignalEvidenceFilter.CountRisks(node.Evidence));
+            Assert.Equal(256, SignalEvidenceFilter.Filter(node.Evidence, SignalKind.Risk, RiskKind.Resource).Length);
+        }
+    }
 }

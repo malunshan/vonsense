@@ -697,4 +697,13 @@
   <data name="Map_UsingNote" xml:space="preserve"><value>此 using 指令不参与候选依赖匹配。</value></data>
   <data name="Drawer_UnresolvedAll" xml:space="preserve"><value>全部 ({0})</value></data>
   <data name="Drawer_UnresolvedSyntax" xml:space="preserve"><value>仅解析不完整 ({0})</value></data>
+  <data name="Signal_FilterCount" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="Signal_RiskConcurrency" xml:space="preserve"><value>并发风险</value></data>
+  <data name="Signal_RiskResource" xml:space="preserve"><value>资源风险</value></data>
+  <data name="Signal_RiskTransaction" xml:space="preserve"><value>事务风险</value></data>
+  <data name="Signal_RiskAllTip" xml:space="preserve"><value>显示全部风险。数量按当前节点已收录的风险线索条数统计。目录和模块最多汇总 256 条来自后代的复杂度与风险强证据。</value></data>
+  <data name="Signal_RiskConcurrencyTip" xml:space="preserve"><value>仅显示锁、原子操作和线程等并发线索。</value></data>
+  <data name="Signal_RiskResourceTip" xml:space="preserve"><value>仅显示加载和释放原生库等资源生命周期线索。</value></data>
+  <data name="Signal_RiskTransactionTip" xml:space="preserve"><value>仅显示开始、提交和回滚事务等事务边界线索。</value></data>
+  <data name="Signal_SummaryTip" xml:space="preserve"><value>显示当前容器后代文件中收录的复杂度与风险强证据（最多 256 条）。</value></data>
 </root>
