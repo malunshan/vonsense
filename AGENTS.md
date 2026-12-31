@@ -61,7 +61,7 @@
   ```
   若 VSTest 在发现用例前报告无法连接 `testhost`，先检查运行环境是否允许本机进程通信。可在获准的环境中重跑同一命令。连接超时表示测试未能启动。
 
-### Native AOT 单文件发布
+### Native AOT 发布
 
 日常开发使用上面的构建和运行命令。发布时，在目标系统选用 `src/VonSense.App/Properties/PublishProfiles/` 中对应的配置。以下示例从仓库根目录发布并验证 Windows x64 版本。
 
@@ -72,8 +72,8 @@ $process = Start-Process -FilePath .\bin\publish\win-x64\VonSense.exe -ArgumentL
 if ($process.ExitCode -ne 0) { throw "原生依赖检查失败，退出码 $($process.ExitCode)" }
 ```
 
-- 仅发布配置定义 `VONSENSE_BUNDLED_NATIVE`。`--verify-native` 必须作为发布程序的唯一参数传入，才会在无窗口模式下检查 SQLite、Skia、HarfBuzz、TextMate 和七种 Tree-sitter 语法。普通 `dotnet run` 会把它当作仓库路径。
-- 各平台工具链、配置名与输出路径见 [README 发布说明](README.md#发布-native-aot-单文件版)。手动触发 [Native AOT 工作流](.github/workflows/native-aot.yml) 时填写已有标签，Windows、Linux 和 macOS 的 x64 与 ARM64 全部构建、验证和打包成功后自动发布 GitHub Release。仅发布作业拥有写权限。
+- 仅发布配置定义 `VONSENSE_NATIVE_AOT`。`--verify-native` 必须作为发布程序的唯一参数传入，才会在无窗口模式下检查 SQLite、Skia、HarfBuzz、TextMate 和七种 Tree-sitter 语法。普通 `dotnet run` 会把它当作仓库路径。
+- 各平台工具链、配置名与输出路径见 [README 发布说明](README.md#发布-native-aot)。手动触发 [Native AOT 工作流](.github/workflows/native-aot.yml) 时填写已有标签，Windows、Linux 和 macOS 的 x64 与 ARM64 全部构建、验证和打包成功后自动发布 GitHub Release。仅发布作业拥有写权限。
 
 ---
 
@@ -106,5 +106,5 @@ if ($process.ExitCode -ne 0) { throw "原生依赖检查失败，退出码 $($pr
    - `WindowSizingService` 读取屏幕工作区并应用弹窗布局，`WindowBoundsHelper` 负责窗口定位、侧栏限宽与批注抽屉布局。保存和恢复 `WindowBoundsState` 时，位置使用物理像素，宽高使用逻辑单位。修改相关计算时同步检查 `WindowBoundsHelperTests`。
    - 修改一体化标题栏时，保留 `MainWindow.SyncWindowChromeInsets` 为系统按钮预留的空间。拖动和双击最大化逻辑要避开按钮、输入框与下拉框。
 8. **原生依赖与语法扩展**：
-   - `NativeAot.targets` 按目标 RID 嵌入原生库。`Program.Main` 在启动 Avalonia 前调用 `NativeDependencies.Load()`，校验 SHA-256 并加载本地应用数据目录下 `VonSense/native` 中的库。
-   - 增减 Tree-sitter 语法时，同步修改 `TreeSitterSymbolExtractor.DetectLanguage`、`NativeAot.targets` 的库名筛选与数量检查（当前为 1 个运行库和 7 个语法库），以及 `NativeDependencies.Verify()` 的解析样例，并用发布产物运行 `--verify-native`。
+   - `NativeAot.targets` 按目标 RID 筛选原生库并校验它们与主程序同目录。Windows 和 Linux 分发完整发布目录（压缩包顶层为 `VonSense/`），macOS 分发完整的 `VonSense.app`，库位于 `Contents/MacOS/`。新版不再释放缓存，退出所有旧版实例后可按需手动删除本地应用数据目录下的旧 `VonSense/native`。
+   - 增减 Tree-sitter 语法时，同步修改 `TreeSitterSymbolExtractor.DetectLanguage`、`NativeAot.targets` 的库名筛选与数量检查（当前为 1 个运行库和 7 个语法库），工作流中的精确文件清单，以及 `NativeDependencies.Verify()` 的解析样例，并用发布产物运行 `--verify-native`。

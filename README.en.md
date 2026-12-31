@@ -71,7 +71,7 @@ dotnet run --project src/VonSense.App
 dotnet run --project src/VonSense.App -- "path/to/repo1" "path/to/repo2"
 ```
 
-### Publish a single-file Native AOT build
+### Publish a Native AOT build
 
 Install the .NET 10 SDK and build tools on the target operating system. Build on the target CPU architecture when possible. To build for a different architecture on the same OS, see the [Native AOT cross-compilation guide](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/cross-compile).
 
@@ -85,16 +85,18 @@ Run the following command from the repository root for Linux x64. For other targ
 dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-build-servers -m:1
 ```
 
-| Target | PublishProfile | Executable or app bundle |
-| --- | --- | --- |
-| Windows x64 | `WinX64` | `bin/publish/win-x64/VonSense.exe` |
-| Windows ARM64 | `WinArm64` | `bin/publish/win-arm64/VonSense.exe` |
-| Linux x64 | `LinuxX64` | `bin/publish/linux-x64/VonSense` |
-| Linux ARM64 | `LinuxArm64` | `bin/publish/linux-arm64/VonSense` |
-| macOS Intel | `OsxX64` | `bin/publish/osx-x64/VonSense.app` |
-| macOS Apple Silicon | `OsxArm64` | `bin/publish/osx-arm64/VonSense.app` |
+| Target | PublishProfile | Publish directory or app bundle | Archive root |
+| --- | --- | --- | --- |
+| Windows x64 | `WinX64` | `bin/publish/win-x64/` | `VonSense/` |
+| Windows ARM64 | `WinArm64` | `bin/publish/win-arm64/` | `VonSense/` |
+| Linux x64 | `LinuxX64` | `bin/publish/linux-x64/` | `VonSense/` |
+| Linux ARM64 | `LinuxArm64` | `bin/publish/linux-arm64/` | `VonSense/` |
+| macOS Intel | `OsxX64` | `bin/publish/osx-x64/VonSense.app` | `VonSense.app` |
+| macOS Apple Silicon | `OsxArm64` | `bin/publish/osx-arm64/VonSense.app` | `VonSense.app` |
 
-The target computer needs Git to review repositories but can run the published app without installing .NET. VonSense extracts embedded native libraries to `VonSense/native` under the current user’s local data directory and verifies SHA-256 checksums before loading them. The first symbol query loads the Tree-sitter runtime and the grammar for the requested language. You can delete this cache after closing all instances. Regular `dotnet build` and `dotnet run` commands still produce standard development builds.
+The target computer needs Git to review repositories and can run the published app without installing .NET. On Windows and Linux, distribute the entire publish directory. After extracting the archive, launch the executable in `VonSense/` and keep all native libraries beside it. On macOS, distribute the complete `VonSense.app` bundle. The executable and its native libraries share `Contents/MacOS/`. Omit `-o` when publishing for macOS to preserve this layout.
+
+VonSense no longer extracts native libraries to the user’s local data directory. After closing all older versions, you can manually delete their `VonSense/native` cache from that directory. Regular `dotnet build` and `dotnet run` commands still produce standard development builds.
 
 To check dependencies on the target machine, run the published executable with `--verify-native` as its only argument. For example, on Apple Silicon, run `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`. This checks an in-memory SQLite database, a Skia bitmap, a HarfBuzz text buffer, syntax highlighting, and seven Tree-sitter grammars without opening a window. Exit code 0 indicates success.
 

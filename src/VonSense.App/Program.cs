@@ -12,8 +12,7 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-#if VONSENSE_BUNDLED_NATIVE
-        NativeDependencies.Load();
+#if VONSENSE_NATIVE_AOT
         if (args is ["--verify-native"])
         {
             NativeDependencies.Verify();
@@ -40,7 +39,7 @@ public static class Program
 
     private static AppBuilder BuildAvaloniaApp(SqliteStorage? storage, AppSettings? settings)
     {
-#if !VONSENSE_BUNDLED_NATIVE
+#if !VONSENSE_NATIVE_AOT
         // Native AOT 会将只读标签常量折叠，发布配置改用 FontTables.xml。
         Services.FontTableMemoryTrimmer.DisableManagedOutlines();
 #endif

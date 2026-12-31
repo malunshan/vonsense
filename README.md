@@ -66,7 +66,7 @@ dotnet run --project src/VonSense.App
 dotnet run --project src/VonSense.App -- <仓库路径1> <仓库路径2>
 ```
 
-### 发布 Native AOT 单文件版
+### 发布 Native AOT
 
 在目标系统安装 .NET 10 SDK 和对应的编译工具。建议直接在目标 CPU 架构上编译，同一系统需要跨架构编译时请参阅 [Native AOT 交叉编译说明](https://learn.microsoft.com/zh-cn/dotnet/core/deploying/native-aot/cross-compile)。
 
@@ -80,16 +80,18 @@ dotnet run --project src/VonSense.App -- <仓库路径1> <仓库路径2>
 dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-build-servers -m:1
 ```
 
-| 目标平台 | PublishProfile | 分发文件或应用包 |
-| --- | --- | --- |
-| Windows x64 | `WinX64` | `bin/publish/win-x64/VonSense.exe` |
-| Windows ARM64 | `WinArm64` | `bin/publish/win-arm64/VonSense.exe` |
-| Linux x64 | `LinuxX64` | `bin/publish/linux-x64/VonSense` |
-| Linux ARM64 | `LinuxArm64` | `bin/publish/linux-arm64/VonSense` |
-| macOS Intel | `OsxX64` | `bin/publish/osx-x64/VonSense.app` |
-| macOS Apple Silicon | `OsxArm64` | `bin/publish/osx-arm64/VonSense.app` |
+| 目标平台 | PublishProfile | 发布目录或应用包 | 压缩包顶层 |
+| --- | --- | --- | --- |
+| Windows x64 | `WinX64` | `bin/publish/win-x64/` | `VonSense/` |
+| Windows ARM64 | `WinArm64` | `bin/publish/win-arm64/` | `VonSense/` |
+| Linux x64 | `LinuxX64` | `bin/publish/linux-x64/` | `VonSense/` |
+| Linux ARM64 | `LinuxArm64` | `bin/publish/linux-arm64/` | `VonSense/` |
+| macOS Intel | `OsxX64` | `bin/publish/osx-x64/VonSense.app` | `VonSense.app` |
+| macOS Apple Silicon | `OsxArm64` | `bin/publish/osx-arm64/VonSense.app` | `VonSense.app` |
 
-目标电脑无需安装 .NET，审查仓库仍需 Git。原生依赖嵌入可执行文件，使用时解压到当前用户本地数据目录下的 `VonSense/native`，加载前按 SHA-256 校验。首次解析符号时才加载 Tree-sitter 运行库和对应语言的语法库。退出所有实例后可删除该缓存。日常 `dotnet build` 和 `dotnet run` 保留常规开发输出。
+目标电脑无需安装 .NET，审查仓库仍需 Git。Windows 和 Linux 请分发完整的发布目录，解压后从 `VonSense/` 中启动程序，保留可执行文件旁的所有原生库。macOS 请保留完整的 `VonSense.app`，原生库与主程序同在 `Contents/MacOS/` 下，发布时请勿用 `-o` 覆盖输出目录。
+
+新版不再向用户本地数据目录释放原生库。退出所有旧版实例后，可按需手动删除旧版遗留的 `VonSense/native` 缓存目录。日常 `dotnet build` 和 `dotnet run` 保留常规开发输出。
 
 如需在目标机检查依赖，可给可执行文件传入 `--verify-native`。例如在 macOS Apple Silicon 上运行 `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`。该模式不打开窗口，会测试 SQLite 内存数据库、Skia 位图、HarfBuzz 文本缓冲区、语法高亮和七种 Tree-sitter 语法，成功时退出码为 0。
 

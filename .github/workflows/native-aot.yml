@@ -103,23 +103,79 @@ jobs:
         working-directory: bin/publish/${{ matrix.rid }}
         shell: pwsh
         run: |
-          if (@(Get-ChildItem -Force).Count -ne 1) { throw "Expected one executable" }
-          $process = Start-Process -FilePath .\VonSense.exe -ArgumentList '--verify-native' -WindowStyle Hidden -PassThru -Wait
-          if ($process.ExitCode -ne 0) { throw "Native checks failed with exit code $($process.ExitCode)" }
-          Compress-Archive -LiteralPath VonSense.exe -DestinationPath "$env:RUNNER_TEMP/VonSense-${{ matrix.rid }}.zip"
-      - name: Verify and package Linux executable
+          $expected = @(
+            'VonSense.exe', 'av_libglesv2.dll', 'e_sqlite3.dll',
+            'libHarfBuzzSharp.dll', 'libonigwrap.dll', 'libSkiaSharp.dll',
+            'tree-sitter.dll', 'tree-sitter-c.dll', 'tree-sitter-cpp.dll',
+            'tree-sitter-c-sharp.dll', 'tree-sitter-javascript.dll', 'tree-sitter-python.dll',
+            'tree-sitter-tsx.dll', 'tree-sitter-typescript.dll'
+          )
+          $items = @(Get-ChildItem -Force)
+          foreach ($item in $items) {
+            if ($item.PSIsContainer -or $item.Attributes -band [IO.FileAttributes]'Hidden,ReparsePoint') {
+              throw "Unexpected entry: $item"
+            }
+          }
+          $diff = Compare-Object $expected @($items.Name) -CaseSensitive
+          if ($diff) { throw "Unexpected publish layout: $($diff | Out-String)" }
+
+          $exe = (Resolve-Path VonSense.exe).Path
+          foreach ($cwd in $PWD.Path, $env:RUNNER_TEMP) {
+            $process = Start-Process -FilePath $exe -WorkingDirectory $cwd -ArgumentList '--verify-native' -WindowStyle Hidden -PassThru -Wait
+            if ($process.ExitCode -ne 0) { throw "Native checks in $cwd failed with exit code $($process.ExitCode)" }
+          }
+          $stage = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid())
+          $folder = New-Item -ItemType Directory -Path "$stage/VonSense" -Force
+          Copy-Item -LiteralPath $expected -Destination $folder.FullName
+          Compress-Archive -LiteralPath $folder.FullName -DestinationPath "$env:RUNNER_TEMP/VonSense-${{ matrix.rid }}.zip"
+      - name: Verify Linux and macOS native libraries
+        if: runner.os != 'Windows'
+        working-directory: bin/publish/${{ matrix.rid }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          root = Path.cwd()
+          libraries = {'libe_sqlite3', 'libHarfBuzzSharp', 'libonigwrap', 'libSkiaSharp', 'libtree-sitter'}
+          libraries.update('libtree-sitter-' + name for name in
+                           ('c', 'cpp', 'c-sharp', 'javascript', 'python', 'tsx', 'typescript'))
+          suffix = '.so'
+          if sys.platform == 'darwin':
+              bundle = root / 'VonSense.app'
+              if list(root.iterdir()) != [bundle] or bundle.is_symlink() or not bundle.is_dir():
+                  sys.exit('Expected only VonSense.app')
+              root = bundle / 'Contents' / 'MacOS'
+              libraries.add('libAvaloniaNative')
+              suffix = '.dylib'
+          expected = {'VonSense'} | {name + suffix for name in libraries}
+          entries = list(root.iterdir())
+          actual = {p.name for p in entries}
+          invalid = [p.name for p in entries if p.is_symlink() or not p.is_file()]
+          if invalid or expected != actual:
+              sys.exit(f'Missing: {expected - actual}, unexpected: {actual - expected}, invalid: {invalid}')
+          PY
+
+          app="$PWD"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --verify --deep --strict VonSense.app
+            app="$PWD/VonSense.app/Contents/MacOS"
+          fi
+          (cd "$app" && ./VonSense --verify-native)
+          (cd "$RUNNER_TEMP" && "$app/VonSense" --verify-native)
+      - name: Package Linux executable
         if: runner.os == 'Linux'
         working-directory: bin/publish/${{ matrix.rid }}
         run: |
-          test "$(ls -A)" = VonSense
-          ./VonSense --verify-native
-          tar -czf "$RUNNER_TEMP/VonSense-${{ matrix.rid }}.tar.gz" VonSense
-      - name: Verify and package macOS application
+          stage=$(mktemp -d)
+          mkdir "$stage/VonSense"
+          cp -a VonSense *.so "$stage/VonSense/"
+          tar -czf "$RUNNER_TEMP/VonSense-${{ matrix.rid }}.tar.gz" -C "$stage" VonSense
+      - name: Package macOS application
         if: runner.os == 'macOS'
         working-directory: bin/publish/${{ matrix.rid }}
         run: |
-          test "$(ls -A)" = VonSense.app
-          ./VonSense.app/Contents/MacOS/VonSense --verify-native
           ditto -c -k --keepParent VonSense.app "$RUNNER_TEMP/VonSense-${{ matrix.rid }}.zip"
       - uses: actions/upload-artifact@v7
         with:
