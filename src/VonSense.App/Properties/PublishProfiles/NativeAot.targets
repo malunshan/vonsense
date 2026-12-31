@@ -32,20 +32,17 @@
            Text="macOS profiles require the bundle publish directory. Do not override PublishDir or use -o." />
     <ItemGroup>
       <_NativeLibrary Include="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '$(_NativeExtension)'" />
-      <_TreeSitterAsset Include="@(_NativeLibrary)" Condition="'%(NuGetPackageId)' == 'TreeSitter.DotNet'" />
-      <_TreeSitterLibrary Include="@(_TreeSitterAsset)"
-                          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(lib)?tree-sitter(-(c|cpp|c-sharp|python|javascript|typescript|tsx))?$'))" />
-      <_UnusedGrammar Include="@(_TreeSitterAsset)" Exclude="@(_TreeSitterLibrary)" />
-      <ResolvedFileToPublish Remove="@(_UnusedGrammar)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+      <_TreeSitterLibrary Include="@(ResolvedFileToPublish)"
+                          Condition="'%(RelativePath)' == 'libtree-sitter-bundle$(_NativeExtension)'" />
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
 
       <!-- 按源路径核对发布项，防止缺失或落入 runtimes 等子目录。 -->
       <_FlatPublishFile Include="@(ResolvedFileToPublish)" Condition="'%(RelativePath)' == '%(Filename)%(Extension)'" />
-      <_MissingNativeLibrary Include="@(_NativeLibrary)" Exclude="@(_UnusedGrammar)" />
+      <_MissingNativeLibrary Include="@(_NativeLibrary)" />
       <_MissingNativeLibrary Remove="@(_FlatPublishFile)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
     </ItemGroup>
-    <Error Condition="'@(_TreeSitterLibrary->Count())' != '8'"
-           Text="Expected the Tree-sitter runtime and seven grammars for $(RuntimeIdentifier)." />
+    <Error Condition="'@(_TreeSitterLibrary->Count())' != '1'"
+           Text="Expected one flat libtree-sitter-bundle library for $(RuntimeIdentifier)." />
     <Error Condition="'@(_MissingNativeLibrary)' != ''"
            Text="Native libraries must be published beside the executable: @(_MissingNativeLibrary)" />
   </Target>

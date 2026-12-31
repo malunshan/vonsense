@@ -85,6 +85,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.commit }}
+          submodules: true
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -96,6 +97,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang binutils zlib1g-dev libfontconfig1
+      - name: Test native bindings
+        run: dotnet test tests/VonSense.Tests -c Release --filter FullyQualifiedName~VonSenseTreeSitterTests --disable-build-servers -m:1
       - name: Publish
         run: dotnet publish src/VonSense.App -c Release -p:PublishProfile=${{ matrix.profile }} --disable-build-servers -m:1
       - name: Verify and package Windows executable
@@ -106,9 +109,7 @@ jobs:
           $expected = @(
             'VonSense.exe', 'av_libglesv2.dll', 'e_sqlite3.dll',
             'libHarfBuzzSharp.dll', 'libonigwrap.dll', 'libSkiaSharp.dll',
-            'tree-sitter.dll', 'tree-sitter-c.dll', 'tree-sitter-cpp.dll',
-            'tree-sitter-c-sharp.dll', 'tree-sitter-javascript.dll', 'tree-sitter-python.dll',
-            'tree-sitter-tsx.dll', 'tree-sitter-typescript.dll'
+            'libtree-sitter-bundle.dll'
           )
           $items = @(Get-ChildItem -Force)
           foreach ($item in $items) {
@@ -138,9 +139,7 @@ jobs:
           import sys
 
           root = Path.cwd()
-          libraries = {'libe_sqlite3', 'libHarfBuzzSharp', 'libonigwrap', 'libSkiaSharp', 'libtree-sitter'}
-          libraries.update('libtree-sitter-' + name for name in
-                           ('c', 'cpp', 'c-sharp', 'javascript', 'python', 'tsx', 'typescript'))
+          libraries = {'libe_sqlite3', 'libHarfBuzzSharp', 'libonigwrap', 'libSkiaSharp', 'libtree-sitter-bundle'}
           suffix = '.so'
           if sys.platform == 'darwin':
               bundle = root / 'VonSense.app'

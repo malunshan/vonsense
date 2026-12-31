@@ -1,0 +1,30 @@
+<Project>
+  <PropertyGroup>
+    <_TsRid>$(RuntimeIdentifier)</_TsRid>
+    <_TsRid Condition="'$(_TsRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_TsRid>
+    <_TsDir>$(MSBuildThisFileDirectory)</_TsDir>
+    <_TsOut>$(MSBuildProjectDirectory)/obj/native/$(Configuration)/$(_TsRid)</_TsOut>
+    <_TsName>libtree-sitter-bundle</_TsName>
+    <_TsName Condition="'$(IsTestProject)' == 'true'">libinvalid_language</_TsName>
+    <_TsName Condition="'$(IsTestProject)' == 'true' And $(_TsRid.StartsWith('win-'))">invalid_language</_TsName>
+    <_TsFixture Condition="'$(IsTestProject)' == 'true'">fixture</_TsFixture>
+    <_TsWinFixture Condition="'$(IsTestProject)' == 'true'">-Fixture</_TsWinFixture>
+    <_TsFile Condition="$(_TsRid.StartsWith('win-'))">$(_TsName).dll</_TsFile>
+    <_TsFile Condition="$(_TsRid.StartsWith('linux-'))">$(_TsName).so</_TsFile>
+    <_TsFile Condition="$(_TsRid.StartsWith('osx-'))">$(_TsName).dylib</_TsFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
+    <None Include="$(_TsOut)/$(_TsFile)" TargetPath="$(_TsFile)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildTreeSitterNative" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(_TsFile)' == '' Or '$(_TsRid)' != '$(NETCoreSdkRuntimeIdentifier)'"
+           Text="Build Tree-sitter on the target platform ($(_TsRid))." />
+    <ReadLinesFromFile File="$(_TsDir)sources.txt">
+      <Output TaskParameter="Lines" ItemName="_TsSource" />
+    </ReadLinesFromFile>
+    <Error Condition="!Exists('$(_TsDir)%(_TsSource.Identity)')" Text="Missing %(_TsSource.Identity). Run git submodule update --init --recursive" />
+    <Exec Condition="$(_TsRid.StartsWith('win-'))" Command="pwsh -NoProfile -NonInteractive -File &quot;$(_TsDir)build-native.ps1&quot; $(_TsRid) &quot;$(_TsOut)&quot; $(_TsWinFixture)" />
+    <Exec Condition="!$(_TsRid.StartsWith('win-'))" Command="bash &quot;$(_TsDir)build-native.sh&quot; $(_TsRid) &quot;$(_TsOut)&quot; $(_TsFixture)" />
+  </Target>
+</Project>

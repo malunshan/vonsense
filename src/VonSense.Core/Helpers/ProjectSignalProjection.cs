@@ -11,6 +11,7 @@ public static class ProjectSignalProjection
     public static SignalIndex Build(ProjectMapSnapshot snapshot, IReadOnlyDictionary<string, ContentFacts> facts,
         IReadOnlyList<DependencyEvidence> head, bool includeAll, bool partial)
     {
+        var isPartial = partial;
         var all = snapshot.AllFiles.Where(f => !f.IsDeleted && !f.IsConflicted).Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
         var total = all.Count;
         if (!includeAll) all.RemoveWhere(ProjectSignalScope.IsExcluded);
@@ -25,21 +26,21 @@ public static class ProjectSignalProjection
             (e.TargetFile == null
                 ? validModules.Contains(e.TargetModuleId) && modules.ContainsKey(e.TargetModuleId)
                 : all.Contains(e.TargetFile))).Take(60001).ToList();
-        if (links.Count > 60000) { partial = true; links.RemoveAt(60000); }
+        if (links.Count > 60000) { isPartial = true; links.RemoveAt(60000); }
         var items = new Dictionary<SignalSubject,List<SignalEvidence>>();
         int remaining = 12000;
         long estimated = links.Count * 8L;
         void Add(SignalSubject subject, SignalEvidence ev)
         {
             estimated += 176 + 2L * (ev.Detail?.Length ?? 0);
-            if (remaining-- <= 0 || estimated > 4 * 1024 * 1024) { partial = true; return; }
+            if (remaining-- <= 0 || estimated > 4 * 1024 * 1024) { isPartial = true; return; }
             if (!items.TryGetValue(subject, out var list)) items[subject] = list = [];
             list.Add(ev);
         }
         foreach (var (path, content) in facts.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             if (!all.Contains(path)) continue;
-            partial |= content.Partial;
+            isPartial |= content.Partial;
             foreach (var ev in content.Items.OrderByDescending(e => e.Strong))
             {
                 var target = path;
@@ -57,7 +58,7 @@ public static class ProjectSignalProjection
         int linkBudget = 60000;
         void Link(SignalSubject target, string source, DependencyEvidence e)
         {
-            if (--linkBudget < 0) { partial = true; return; }
+            if (--linkBudget < 0) { isPartial = true; return; }
             if (!incoming.TryGetValue(target, out var map)) incoming[target] = map = new(StringComparer.Ordinal);
             map.TryAdd(source, e);
         }
@@ -93,7 +94,7 @@ public static class ProjectSignalProjection
         foreach (var group in population.GroupBy(Group))
         {
             var min = ProjectSignalGraph.Threshold(group.Select(s => incoming.GetValueOrDefault(s)?.Count ?? 0),
-                group.Key is "cpp" or "js", partial);
+                group.Key is "cpp" or "js", isPartial);
             foreach (var subject in group)
                 if (incoming.TryGetValue(subject, out var sources) && sources.Count >= min)
                     foreach (var ev in sources.Values)
@@ -104,7 +105,7 @@ public static class ProjectSignalProjection
             var icons = p.Value.Where(e => e.Strong).Aggregate(SignalKind.All, (k,e) => k | e.Kind);
             return new NodeSignals(icons, icons, p.Value, Automatic: icons.HasFlag(SignalKind.Entry));
         });
-        return new(includeAll, total - all.Count, partial, nodes, links);
+        return new(includeAll, total - all.Count, isPartial, nodes, links);
     }
 
     public static SignalIndex WithMarks(ProjectMapSnapshot snapshot, SignalIndex raw, IEnumerable<ProjectMark> marks)

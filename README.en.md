@@ -31,7 +31,7 @@ VonSense uses **.NET 10** and **Avalonia UI 12.2.2** to deliver a lightweight, r
 
 ### 4. Code navigation and repository search
 
-- **Built-in symbol navigation.** VonSense uses `TreeSitter.DotNet` to parse C, C++, C#, Python, TypeScript, and JavaScript across platforms. C++20 module support includes `.cppm`, `.ixx`, `.ccm`, `.cxxm`, and `.mpp` files.
+- **Built-in symbol navigation.** VonSense uses `VonSense.TreeSitter` to parse C, C++, C#, Python, TypeScript, and JavaScript across platforms. C++20 module support includes `.cppm`, `.ixx`, `.ccm`, `.cxxm`, and `.mpp` files.
 - **Symbol indexing.** By default, the first symbol search or Tree-sitter definition lookup builds the index. Enable background indexing in **Code intelligence (LSP)** to start on repository open. The least recently used indexes are evicted to keep up to four historical revisions and an estimated 64 MiB cache budget across repositories.
 - **Optional local language servers.** Under **Code intelligence (LSP)** in Settings, configure a server such as `clangd`, `csharp-ls`, `pyright-langserver`, or `typescript-language-server`. In the working tree, `F12` or `Ctrl+Click` tries the language server first. VonSense falls back to Tree-sitter if the server is unavailable or takes longer than 2.5 seconds. History and comparison views use Tree-sitter directly.
 - **Quick search.** Press `Ctrl+P` to search by filename, enter `@symbol` to jump to a definition, or enter `#text` to search for literal text across the repository. Search covers untracked files in the working tree and supports historical snapshots. You can also right-click selected text in any of the three views to search for it. Use `Alt+←` and `Alt+→` to navigate back and forward.
@@ -48,6 +48,7 @@ VonSense uses **.NET 10** and **Avalonia UI 12.2.2** to deliver a lightweight, r
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/) (`net10.0`)
 - Git 2.23 or later is recommended for `git switch`.
+- Native builds require PowerShell 7.2+, Visual Studio 2022 C++ tools and a Windows SDK on Windows, Clang and binutils on Linux, or Xcode Command Line Tools on macOS. Build on the target architecture. These tools are only needed to build from source.
 
 ---
 
@@ -56,8 +57,11 @@ VonSense uses **.NET 10** and **Avalonia UI 12.2.2** to deliver a lightweight, r
 ### Build the solution
 
 ```powershell
+git submodule update --init --recursive
 dotnet build VonSense.sln --disable-build-servers -m:1
 ```
+
+The build combines Tree-sitter and 16 grammars into `libtree-sitter-bundle` and reuses unchanged native outputs. Symbol navigation and signals cover C, C++, C#, Python, JavaScript, TypeScript and TSX. The parser API also supports Go, Rust, Java, JSON, YAML, HTML, CSS, Bash and Kotlin. See [versions and licenses](native/tree-sitter/THIRD_PARTY_NOTICES.md).
 
 After the initial restore, add `--no-restore` to speed up incremental builds. On Windows, close any running instance of `VonSense.exe` before rebuilding so the build can replace the executable.
 
@@ -98,7 +102,7 @@ The target computer needs Git to review repositories and can run the published a
 
 VonSense no longer extracts native libraries to the user’s local data directory. After closing all older versions, you can manually delete their `VonSense/native` cache from that directory. Regular `dotnet build` and `dotnet run` commands still produce standard development builds.
 
-To check dependencies on the target machine, run the published executable with `--verify-native` as its only argument. For example, on Apple Silicon, run `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`. This checks an in-memory SQLite database, a Skia bitmap, a HarfBuzz text buffer, syntax highlighting, and seven Tree-sitter grammars without opening a window. Exit code 0 indicates success.
+To check dependencies on the target machine, run the published executable with `--verify-native` as its only argument. For example, on Apple Silicon, run `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`. This checks an in-memory SQLite database, a Skia bitmap, a HarfBuzz text buffer, syntax highlighting, and 16 Tree-sitter grammars without opening a window. Exit code 0 indicates success.
 
 #### Publish a release with GitHub Actions
 
@@ -174,6 +178,7 @@ Open **⚙ Settings / Shortcuts** in the upper-right corner to search for a comm
 | **VonSense.Core** | `src/VonSense.Core/` | Domain models such as `ReviewTarget` and `DiffModels`, service interfaces, and UI-independent helpers |
 | **VonSense.Git** | `src/VonSense.Git/` | Git CLI process management, streaming parsers for `-z` output, and a debounced working tree watcher |
 | **VonSense.Storage** | `src/VonSense.Storage/` | SQLite storage in WAL mode, shortcut settings, and exporters for Markdown reports and AI prompts |
+| **VonSense.TreeSitter** | `src/VonSense.TreeSitter/` | Native C runtime and 16 grammars in one shared library, with a read-only .NET API for UTF-16 and UTF-8. |
 | **VonSense.Intelligence** | `src/VonSense.Intelligence/` | Tree-sitter symbol indexing across languages, an LSP JSON-RPC client over stdio, and a hybrid symbol service |
 | **VonSense.App** | `src/VonSense.App/` | Native Avalonia 12.2.2 desktop UI, custom source, diff, and blame controls, and theme styles |
 | **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit tests and integration tests with Git, SQLite, and LSP communication over pipes |

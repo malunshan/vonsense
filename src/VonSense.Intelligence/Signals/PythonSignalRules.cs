@@ -1,4 +1,4 @@
-using TreeSitter;
+using VonSense.TreeSitter;
 using VonSense.Core.Models;
 
 namespace VonSense.Intelligence.Signals;
@@ -7,13 +7,13 @@ internal sealed class PythonSignalRules
 {
     private readonly Dictionary<string, RiskKind> _handles = new(StringComparer.Ordinal);
 
-    public static bool Entry(Node node)
+    public static bool Entry(TsNode node)
     {
         if (node.Type == "if_statement" && node.Parent?.Type == "module" &&
             node.GetChildForField("condition") is { Type: "comparison_operator" } condition)
         {
-            var parts = condition.Children.ToArray();
-            return parts.Length == 3 && parts[0].Text == "__name__" && parts[1].Type == "==" &&
+            var parts = condition.Children;
+            return parts.Count == 3 && parts[0].Text == "__name__" && parts[1].Type == "==" &&
                 parts[2].Text is "'__main__'" or "\"__main__\"";
         }
         if (node.Type != "decorator" || node.NamedChildren.FirstOrDefault() is not { } expression) return false;
@@ -23,7 +23,7 @@ internal sealed class PythonSignalRules
             or "router.get" or "router.post" or "router.put" or "router.delete" or "router.patch";
     }
 
-    public static bool Decision(Node node) => node.Type switch
+    public static bool Decision(TsNode node) => node.Type switch
     {
         "elif_clause" or "except_clause" => true,
         "boolean_operator" => node.GetChildForField("operator")?.Text is "and" or "or",
@@ -39,12 +39,12 @@ internal sealed class PythonSignalRules
         or "ThreadPoolExecutor" or "ProcessPoolExecutor"
         or "concurrent.futures.ThreadPoolExecutor" or "concurrent.futures.ProcessPoolExecutor";
 
-    public RiskKind Risk(Node node)
+    public RiskKind Risk(TsNode node)
     {
         if (node.Type == "assignment" && node.GetChildForField("left") is { Type: "identifier" } variable)
         {
             var rhs = node.GetChildForField("right");
-            var factory = rhs?.Type == "call" ? rhs.GetChildForField("function")?.Text : null;
+            var factory = rhs is { Type: "call" } call ? call.GetChildForField("function")?.Text : null;
             if (Concurrent(factory)) _handles[variable.Text] = RiskKind.Concurrency;
             else if (factory is "open" or "io.open" or "socket.socket") _handles[variable.Text] = RiskKind.Resource;
             else _handles.Remove(variable.Text);
@@ -73,7 +73,7 @@ internal sealed class PythonSignalRules
         return RiskKind.None;
     }
 
-    private static bool TransactionSql(Node literal)
+    private static bool TransactionSql(TsNode literal)
     {
         var text = literal.Text;
         if (text.Length < 2 || text[0] is not ('\'' or '"') || text[^1] != text[0]) return false;

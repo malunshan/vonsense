@@ -13,20 +13,21 @@
   - MVVM：`CommunityToolkit.Mvvm 8.4.0`
   - 文本差异：`DiffPlex 1.7.2`
   - 本地存储：`Microsoft.Data.Sqlite 10.0.16`（WAL 模式跨平台存储）
-  - 多语言符号解析：`TreeSitter.DotNet 1.3.0`
+  - 多语言符号解析：`VonSense.TreeSitter`
   - 测试框架：`xunit 2.9.3`、`Microsoft.NET.Test.Sdk 18.7.1`、`xunit.runner.visualstudio 3.0.2`
 
 ---
 
 ## 2. 解决方案分层与依赖边界
 
-`VonSense.sln` 包含 7 个项目。`Git` 和 `Storage` 只引用 `Core` 项目，`Intelligence` 引用 `Core` 和 `Git`。`App` 与 `Tests` 分别引用这四个项目，彼此独立。`MemoryProbe` 引用 `App`。
+`VonSense.sln` 包含 8 个项目。`Git` 和 `Storage` 只引用 `Core` 项目，`Intelligence` 引用 `Core`、`Git` 和 `TreeSitter`。`App` 与 `Tests` 分别引用 `Core`、`Git`、`Storage` 和 `Intelligence`，彼此独立。`MemoryProbe` 引用 `App`。
 
 | 项目 | 路径 | 职责说明 |
 | :--- | :--- | :--- |
 | **VonSense.Core** | `src/VonSense.Core/` | 领域模型（`ReviewTarget` 体系：`WorkingTreeTarget` / `SingleCommitTarget` / `CommitRangeTarget` / `BranchCompareTarget` / `StashTarget`）、核心接口（`IGitService` / `IAppStorage` / `IKeybindingService` / `ISymbolService`）、`Localization/AppLocalization.cs` 与 `Resources/` 双语资源，以及无 UI 依赖的 `Helpers/`（含 `WindowBoundsHelper`）。 |
 | **VonSense.Git** | `src/VonSense.Git/` | Git CLI 封装与流式解析：`GitProcessRunner`、`Parsers/`（`GitStatusParser` / `GitDiffParser` / `GitLogParser` / `GitBlameParser`）、`GitService`（工作区暂存/Hunk Patch/Commit、单提交与多提交区间聚合、3-dot/2-dot 分支对比与 `git switch`、含 `^3` 未跟踪树的 Stash 生命周期、Submodule 摘要、Blame `previous` 父提交追溯、`git grep` 全仓库字面量快搜）以及 300ms 防抖 `RepoFileWatcher`。 |
 | **VonSense.Storage** | `src/VonSense.Storage/` | 本地跨平台持久化：`AppPaths`、`SqliteStorage`（`recent_repos`、`app_settings`、`file_review_states`、`review_comments`）、`KeybindingStore`、`StorageJsonContext` 与 `ReviewExporter`（Markdown 审查报告与 AI 修复 Prompt）。 |
+| **VonSense.TreeSitter** | `src/VonSense.TreeSitter/` | 只读 UTF-16 / UTF-8 API。运行库和 16 套语法合编到一个原生共享库。 |
 | **VonSense.Intelligence** | `src/VonSense.Intelligence/` | 代码智能与符号跳转：`TreeSitterSymbolExtractor`（C、C++ 含 C++20 模块、C#、Python、JavaScript、TypeScript、TSX）、`TreeSitterSymbolService`、`Lsp/LspJsonRpcClient`、`HybridSymbolService`（工作区启用 LSP 时优先使用本地服务器，超时 2.5 秒、不可用或查看历史时回退到 Tree-sitter）与 `NullSymbolService`。 |
 | **VonSense.App** | `src/VonSense.App/` | Avalonia 桌面 UI：`Program.cs`（多仓库启动、CJK 字体回退）、`App.axaml(.cs)`、`Views/`、`Controls/`（Diff、源码、注解、快搜与快捷键录制）、`ViewModels/`、`Services/`（`KeybindingRouter` / `SyntaxHighlightService` / `WindowSizingService`）、`Localization/TrExtension.cs` 与 `Styles/`。 |
 | **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit 单元测试与真实 Git / SQLite / LSP 管道集成测试。**不引用 `VonSense.App`**；任何需要单元测试覆盖的纯计算逻辑（如颜色对比度、Diff 选区裁剪、标识符提取）须沉淀在 `VonSense.Core/Helpers/` 中。 |
@@ -38,6 +39,7 @@
 
 > Windows/受限环境提示：构建时建议附加 `--disable-build-servers -m:1` 避免 MSBuild 服务器命名管道或并发锁冲突。
 
+- 首次克隆后执行 `git submodule update --init --recursive`。Windows 需 PowerShell 7.2+、VS 2022 C++ 工具和 Windows SDK，Linux / macOS 需 Bash、Clang 和平台开发工具。仅在目标架构上构建。
 - **编译全解决方案**：
   ```powershell
   dotnet build VonSense.sln --no-restore --disable-build-servers -m:1
@@ -72,7 +74,7 @@ $process = Start-Process -FilePath .\bin\publish\win-x64\VonSense.exe -ArgumentL
 if ($process.ExitCode -ne 0) { throw "原生依赖检查失败，退出码 $($process.ExitCode)" }
 ```
 
-- 仅发布配置定义 `VONSENSE_NATIVE_AOT`。`--verify-native` 必须作为发布程序的唯一参数传入，才会在无窗口模式下检查 SQLite、Skia、HarfBuzz、TextMate 和七种 Tree-sitter 语法。普通 `dotnet run` 会把它当作仓库路径。
+- 仅发布配置定义 `VONSENSE_NATIVE_AOT`。`--verify-native` 必须作为发布程序的唯一参数传入，才会在无窗口模式下检查 SQLite、Skia、HarfBuzz、TextMate 和 16 种 Tree-sitter 语法。普通 `dotnet run` 会把它当作仓库路径。
 - 各平台工具链、配置名与输出路径见 [README 发布说明](README.md#发布-native-aot)。手动触发 [Native AOT 工作流](.github/workflows/native-aot.yml) 时填写已有标签，Windows、Linux 和 macOS 的 x64 与 ARM64 全部构建、验证和打包成功后自动发布 GitHub Release。仅发布作业拥有写权限。
 
 ---
@@ -107,4 +109,4 @@ if ($process.ExitCode -ne 0) { throw "原生依赖检查失败，退出码 $($pr
    - 修改一体化标题栏时，保留 `MainWindow.SyncWindowChromeInsets` 为系统按钮预留的空间。拖动和双击最大化逻辑要避开按钮、输入框与下拉框。
 8. **原生依赖与语法扩展**：
    - `NativeAot.targets` 按目标 RID 筛选原生库并校验它们与主程序同目录。Windows 和 Linux 分发完整发布目录（压缩包顶层为 `VonSense/`），macOS 分发完整的 `VonSense.app`，库位于 `Contents/MacOS/`。新版不再释放缓存，退出所有旧版实例后可按需手动删除本地应用数据目录下的旧 `VonSense/native`。
-   - 增减 Tree-sitter 语法时，同步修改 `TreeSitterSymbolExtractor.DetectLanguage`、`NativeAot.targets` 的库名筛选与数量检查（当前为 1 个运行库和 7 个语法库），工作流中的精确文件清单，以及 `NativeDependencies.Verify()` 的解析样例，并用发布产物运行 `--verify-native`。
+   - `native/tree-sitter/Native.targets` 按配置和 RID 缓存 `libtree-sitter-bundle`，通过单个 None 项平铺到输出目录。更新语法时同步维护 gitlink、`THIRD_PARTY_NOTICES.md`、`sources.txt`、三份导出表、托管导入、枚举、测试和 `NativeDependencies.Verify()`。业务符号和信号分析仍只开放原 7 种语言。`native-aot.yml` 在 6 个平台发版时先执行 `VonSenseTreeSitterTests` 绑定单测，再用 `--verify-native` 检查发布产物。

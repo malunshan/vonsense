@@ -10,7 +10,7 @@ public sealed record SymbolLocation(
     string SignaturePreview);
 
 /// <summary>
-/// 符号索引与跨文件跳转接口（M1 占位，M2 由 TreeSitter.DotNet 实现，M3 增强 LSP）。
+/// 符号索引与跨文件跳转接口（M1 占位，M2 由 VonSense.TreeSitter 实现，M3 增强 LSP）。
 /// </summary>
 public interface ISymbolService
 {

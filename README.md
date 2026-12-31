@@ -28,7 +28,7 @@
 
 ### 4. 代码智能跳转与全仓库快搜
 - **Tree-sitter + 可选本地 LSP 混合引擎**：
-  - 内置 `TreeSitter.DotNet` 跨平台解析器，原生支持 **C / C++（含 C++20 `.cppm`/`.ixx`/`.ccm`/`.cxxm`/`.mpp` 模块）**、**C#**、**Python**、**TypeScript / JavaScript**。
+  - 内置 `VonSense.TreeSitter` 跨平台解析器，原生支持 **C / C++（含 C++20 `.cppm`/`.ixx`/`.ccm`/`.cxxm`/`.mpp` 模块）**、**C#**、**Python**、**TypeScript / JavaScript**。
   - 默认在首次搜索符号或需要 Tree-sitter 跳转时建立索引。可在「代码智能 (LSP)」中启用「打开仓库时在后台建立符号索引」。索引缓存按最近使用顺序淘汰，最多保留 4 个历史版本，所有仓库共享约 64 MiB 的估算缓存预算。
   - 可在设置窗口的「代码智能 (LSP)」中按需配置本地语言服务器（如 `clangd`、`csharp-ls`、`pyright-langserver`、`typescript-language-server`）；工作区下 `F12` / `Ctrl+Click` 优先走 2.5s 超时 LSP，不可用或处于历史/对比视图时无缝降级至内置 Tree-sitter。
 - **全局快搜（`Ctrl+P` / 右键全局快搜）**：支持搜文件名、`@符号名` 跳符号定义、`#关键字` 执行全仓库字面量快搜（覆盖工作区未跟踪文件与历史快照）；支持在 Diff / 源码 / Blame 三视图中选中文本右键一键全局快搜，配合 `Alt+←` / `Alt+→` 导航历史自由穿梭。
@@ -44,6 +44,7 @@
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/)（`net10.0`）
 - `Git`（建议 2.23 及以上版本，以支持 `git switch`）
+- 源码编译需在目标架构上进行。Windows 需 PowerShell 7.2+、Visual Studio 2022 C++ 工具和 Windows SDK，Linux 需 Clang 和 binutils，macOS 需 Xcode 命令行工具。使用发布包无需安装编译工具。
 
 ---
 
@@ -52,8 +53,12 @@
 ### 编译解决方案
 
 ```powershell
+git submodule update --init --recursive
 dotnet build VonSense.sln --disable-build-servers -m:1
 ```
+
+构建时将 Tree-sitter 和 16 套语法合编为 `libtree-sitter-bundle`，原生输入未变化时复用缓存。符号导航与信号分析支持 C、C++、C#、Python、JavaScript、TypeScript 和 TSX。解析 API 还支持 Go、Rust、Java、JSON、YAML、HTML、CSS、Bash 和 Kotlin。详见[版本和许可证](native/tree-sitter/THIRD_PARTY_NOTICES.md)。
+
 *(若已完成首次还原，可追加 `--no-restore` 加快增量构建；Windows 下若当前已运行 `VonSense.exe`，重新编译前请先关闭应用窗口以免输出文件被占用。)*
 
 ### 运行应用
@@ -93,7 +98,7 @@ dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-
 
 新版不再向用户本地数据目录释放原生库。退出所有旧版实例后，可按需手动删除旧版遗留的 `VonSense/native` 缓存目录。日常 `dotnet build` 和 `dotnet run` 保留常规开发输出。
 
-如需在目标机检查依赖，可给可执行文件传入 `--verify-native`。例如在 macOS Apple Silicon 上运行 `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`。该模式不打开窗口，会测试 SQLite 内存数据库、Skia 位图、HarfBuzz 文本缓冲区、语法高亮和七种 Tree-sitter 语法，成功时退出码为 0。
+如需在目标机检查依赖，可给可执行文件传入 `--verify-native`。例如在 macOS Apple Silicon 上运行 `./bin/publish/osx-arm64/VonSense.app/Contents/MacOS/VonSense --verify-native`。该模式不打开窗口，会测试 SQLite 内存数据库、Skia 位图、HarfBuzz 文本缓冲区、语法高亮和 16 种 Tree-sitter 语法，成功时退出码为 0。
 
 #### 通过 GitHub Actions 发布版本
 
@@ -169,6 +174,7 @@ dotnet run --project tools/VonSense.MemoryProbe -c Release -- --desktop
 | **VonSense.Core** | `src/VonSense.Core/` | 领域模型（`ReviewTarget`、`DiffModels` 等）、服务接口与纯逻辑辅助类 |
 | **VonSense.Git** | `src/VonSense.Git/` | Git CLI 进程调度、`-z` 流式解析器与防抖工作区文件监听器 |
 | **VonSense.Storage** | `src/VonSense.Storage/` | SQLite WAL 持久化、快捷键配置存储与 Markdown / AI Prompt 导出器 |
+| **VonSense.TreeSitter** | `src/VonSense.TreeSitter/` | 只读 UTF-16 / UTF-8 API。运行库和 16 套语法合编到一个原生共享库。 |
 | **VonSense.Intelligence** | `src/VonSense.Intelligence/` | Tree-sitter 多语言符号索引、stdio LSP JSON-RPC 客户端与混合符号服务 |
 | **VonSense.App** | `src/VonSense.App/` | Avalonia 12.2.2 原生桌面 UI、自定义源码/Diff/Blame 视图控件与主题样式 |
 | **VonSense.Tests** | `tests/VonSense.Tests/` | xUnit 单元测试与真实 Git / SQLite / LSP 管道集成测试 |

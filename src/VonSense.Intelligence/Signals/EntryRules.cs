@@ -1,10 +1,10 @@
-using TreeSitter;
+using VonSense.TreeSitter;
 
 namespace VonSense.Intelligence.Signals;
 
 internal static class EntryRules
 {
-    public static bool Matches(Node node, SupportedSyntaxLanguage language)
+    public static bool Matches(TsNode node, SupportedSyntaxLanguage language)
     {
         switch (node.Type)
         {
@@ -22,7 +22,7 @@ internal static class EntryRules
                     && !node.NamedChildren.Any(c => c.Type == "type_parameter_list")
                     && node.GetChildForField("returns")?.Text is "void" or "int" or "Task" or "Task<int>"
                     && node.GetChildForField("parameters") is { } args
-                    && (!args.NamedChildren.Any() || args.NamedChildren.Count() == 1 && args.Text.Contains("string[]"));
+                    && (args.NamedChildCount == 0 || args.NamedChildCount == 1 && args.Text.Contains("string[]"));
             case "function_definition":
                 if (language is not (SupportedSyntaxLanguage.C or SupportedSyntaxLanguage.Cpp)) return false;
                 if (!IsTopLevelNativeFunction(node)) return false;
@@ -43,20 +43,20 @@ internal static class EntryRules
         }
     }
 
-    private static bool IsHttpRouteAttribute(Node attribute)
+    private static bool IsHttpRouteAttribute(TsNode attribute)
     {
         var nameNode = attribute.GetChildForField("name") ?? attribute.NamedChildren.FirstOrDefault();
         if (nameNode is null) return false;
-        var raw = nameNode.Text;
+        var raw = nameNode.Value.Text;
         var dot = raw.LastIndexOf('.');
         var name = dot >= 0 ? raw[(dot + 1)..] : raw;
         return name is "HttpGet" or "HttpPost" or "HttpPut" or "HttpDelete" or "HttpPatch"
             or "HttpGetAttribute" or "HttpPostAttribute" or "HttpPutAttribute" or "HttpDeleteAttribute" or "HttpPatchAttribute";
     }
 
-    private static bool IsTopLevelNativeFunction(Node node)
+    private static bool IsTopLevelNativeFunction(TsNode node)
     {
-        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
+        for (var next = node.Parent; next is { } parent; next = parent.Parent)
         {
             switch (parent.Type)
             {
@@ -77,20 +77,20 @@ internal static class EntryRules
         return true;
     }
 
-    private static string? ExtractNativeFunctionName(Node? declarator)
+    private static string? ExtractNativeFunctionName(TsNode? declarator)
     {
-        while (declarator is not null)
+        while (declarator is { } part)
         {
-            if (declarator.Type is "function_declarator" or "parenthesized_declarator")
+            if (part.Type is "function_declarator" or "parenthesized_declarator")
             {
-                declarator = declarator.GetChildForField("declarator") ?? declarator.NamedChildren.FirstOrDefault();
+                declarator = part.GetChildForField("declarator") ?? part.NamedChildren.FirstOrDefault();
                 continue;
             }
-            if (declarator.Type == "identifier") return declarator.Text;
-            if (declarator.Type == "qualified_identifier" && !declarator.Text.Contains("::", StringComparison.Ordinal))
+            if (part.Type == "identifier") return part.Text;
+            if (part.Type == "qualified_identifier" && !part.Text.Contains("::", StringComparison.Ordinal))
             {
-                var nameNode = declarator.GetChildForField("name") ?? declarator.NamedChildren.LastOrDefault();
-                return nameNode?.Type == "identifier" ? nameNode.Text : null;
+                var nameNode = part.GetChildForField("name") ?? part.NamedChildren.LastOrDefault();
+                return nameNode?.Type == "identifier" ? nameNode.Value.Text : null;
             }
             return null;
         }

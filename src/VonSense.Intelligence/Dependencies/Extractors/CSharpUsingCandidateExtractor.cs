@@ -1,4 +1,4 @@
-using TreeSitter;
+using VonSense.TreeSitter;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Models;
 
@@ -46,7 +46,7 @@ public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
         {
             var lineConditions = ComputeLinePreprocessorConditions(content);
 
-            using var parser = new Parser(tsLanguage);
+            using var parser = new TsParser(tsLanguage);
             using var tree = parser.Parse(content);
             if (tree?.RootNode is not { } root)
             {
@@ -85,7 +85,7 @@ public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
     }
 
     private static void WalkNode(
-        Node node,
+        TsNode node,
         string? namespacePrefix,
         string?[] lineConditions,
         List<RawDependencyDeclaration> declarations,
@@ -124,7 +124,7 @@ public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
     }
 
     private static void ExtractUsingDirective(
-        Node node,
+        TsNode node,
         string?[] lineConditions,
         List<RawDependencyDeclaration> declarations)
     {
@@ -180,10 +180,10 @@ public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
             lineNumber));
     }
 
-    private static string ExtractNamespaceFromUsing(Node node, string afterGlobal)
+    private static string ExtractNamespaceFromUsing(TsNode node, string afterGlobal)
     {
         var target = node.NamedChildren.LastOrDefault(c => c.Type is "qualified_name" or "identifier" or "alias_qualified_name");
-        if (target is not null && !string.IsNullOrWhiteSpace(target.Text))
+        if (!target.IsNull && !string.IsNullOrWhiteSpace(target.Text))
         {
             return target.Text.Trim();
         }

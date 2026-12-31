@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using TreeSitter;
+using VonSense.TreeSitter;
 using VonSense.Core.Interfaces;
 
 namespace VonSense.Intelligence;
@@ -19,7 +19,7 @@ public enum SupportedSyntaxLanguage
 public static class TreeSitterSymbolExtractor
 {
     private const int MaxFileSizeBytes = 512 * 1024;
-    private static readonly ConcurrentDictionary<SupportedSyntaxLanguage, Language?> LanguageCache = new();
+    private static readonly ConcurrentDictionary<SupportedSyntaxLanguage, TsLanguage?> LanguageCache = new();
 
     public static SupportedSyntaxLanguage DetectLanguage(string filePath)
     {
@@ -60,7 +60,7 @@ public static class TreeSitterSymbolExtractor
 
             var originalLines = sourceCode.Split('\n');
 
-            using var parser = new Parser(tsLanguage);
+            using var parser = new TsParser(tsLanguage);
             using var tree = parser.Parse(parseText);
             if (tree?.RootNode is not { } root)
             {
@@ -77,40 +77,24 @@ public static class TreeSitterSymbolExtractor
         }
     }
 
-    private static Language? GetOrLoadLanguage(SupportedSyntaxLanguage kind)
+    private static TsLanguage? GetOrLoadLanguage(SupportedSyntaxLanguage kind)
     {
-        return LanguageCache.GetOrAdd(kind, k =>
+        if (kind == SupportedSyntaxLanguage.None) return null;
+        return LanguageCache.GetOrAdd(kind, static k => TsLanguage.GetBuiltin(k switch
         {
-            string[] candidates = k switch
-            {
-                SupportedSyntaxLanguage.C => ["C", "c"],
-                SupportedSyntaxLanguage.Cpp => ["CPP", "C++", "cpp"],
-                SupportedSyntaxLanguage.CSharp => ["C_Sharp", "C#", "c-sharp", "c_sharp"],
-                SupportedSyntaxLanguage.Python => ["Python", "python"],
-                SupportedSyntaxLanguage.TypeScript => ["TypeScript", "typescript"],
-                SupportedSyntaxLanguage.Tsx => ["TSX", "tsx", "TypeScript"],
-                SupportedSyntaxLanguage.JavaScript => ["JavaScript", "javascript"],
-                _ => []
-            };
-
-            foreach (var alias in candidates)
-            {
-                try
-                {
-                    return new Language(alias);
-                }
-                catch
-                {
-                    // 继续尝试下一个别名
-                }
-            }
-
-            return null;
-        });
+            SupportedSyntaxLanguage.C => TsBuiltinLanguage.C,
+            SupportedSyntaxLanguage.Cpp => TsBuiltinLanguage.Cpp,
+            SupportedSyntaxLanguage.CSharp => TsBuiltinLanguage.CSharp,
+            SupportedSyntaxLanguage.Python => TsBuiltinLanguage.Python,
+            SupportedSyntaxLanguage.JavaScript => TsBuiltinLanguage.JavaScript,
+            SupportedSyntaxLanguage.TypeScript => TsBuiltinLanguage.TypeScript,
+            SupportedSyntaxLanguage.Tsx => TsBuiltinLanguage.Tsx,
+            _ => throw new ArgumentOutOfRangeException(nameof(k))
+        }));
     }
 
     private static void WalkNode(
-        Node node,
+        TsNode node,
         SupportedSyntaxLanguage lang,
         string filePath,
         string[] originalLines,
@@ -141,7 +125,7 @@ public static class TreeSitterSymbolExtractor
         }
     }
 
-    private static void TryExtractCppSymbol(Node node, string filePath, string[] originalLines, List<SymbolLocation> results)
+    private static void TryExtractCppSymbol(TsNode node, string filePath, string[] originalLines, List<SymbolLocation> results)
     {
         switch (node.Type)
         {
@@ -180,9 +164,9 @@ public static class TreeSitterSymbolExtractor
             case "namespace_definition":
             {
                 var nameNode = node.GetChildForField("name");
-                if (nameNode is { Type: "nested_namespace_specifier" })
+                if (nameNode is { Type: "nested_namespace_specifier" } nested)
                 {
-                    nameNode = nameNode.NamedChildren.LastOrDefault();
+                    nameNode = nested.NamedChildren.LastOrDefault();
                 }
 
                 AddIfValid(nameNode, node, filePath, originalLines, results);
@@ -206,7 +190,7 @@ public static class TreeSitterSymbolExtractor
         }
     }
 
-    private static void TryExtractCSharpSymbol(Node node, string filePath, string[] originalLines, List<SymbolLocation> results)
+    private static void TryExtractCSharpSymbol(TsNode node, string filePath, string[] originalLines, List<SymbolLocation> results)
     {
         switch (node.Type)
         {
@@ -224,7 +208,7 @@ public static class TreeSitterSymbolExtractor
         }
     }
 
-    private static void TryExtractPythonSymbol(Node node, string filePath, string[] originalLines, List<SymbolLocation> results)
+    private static void TryExtractPythonSymbol(TsNode node, string filePath, string[] originalLines, List<SymbolLocation> results)
     {
         switch (node.Type)
         {
@@ -235,7 +219,7 @@ public static class TreeSitterSymbolExtractor
         }
     }
 
-    private static void TryExtractTypeScriptSymbol(Node node, string filePath, string[] originalLines, List<SymbolLocation> results)
+    private static void TryExtractTypeScriptSymbol(TsNode node, string filePath, string[] originalLines, List<SymbolLocation> results)
     {
         switch (node.Type)
         {
@@ -261,19 +245,19 @@ public static class TreeSitterSymbolExtractor
         }
     }
 
-    private static Node? UnwrapCppDeclaratorName(Node? node)
+    private static TsNode? UnwrapCppDeclaratorName(TsNode? node)
     {
         var current = node;
-        for (var depth = 0; current is not null && depth < 12; depth++)
+        for (var depth = 0; current is { } part && depth < 12; depth++)
         {
-            if (current.Type is "identifier" or "field_identifier" or "type_identifier" or "destructor_name")
+            if (part.Type is "identifier" or "field_identifier" or "type_identifier" or "destructor_name")
             {
                 return current;
             }
 
-            if (current.Type == "qualified_identifier")
+            if (part.Type == "qualified_identifier")
             {
-                var name = current.GetChildForField("name");
+                var name = part.GetChildForField("name");
                 if (name is not null)
                 {
                     current = name;
@@ -281,7 +265,7 @@ public static class TreeSitterSymbolExtractor
                 }
             }
 
-            var inner = current.GetChildForField("declarator");
+            var inner = part.GetChildForField("declarator");
             if (inner is not null)
             {
                 current = inner;
@@ -294,19 +278,19 @@ public static class TreeSitterSymbolExtractor
         return null;
     }
 
-    private static bool ContainsNodeType(Node? root, string targetType)
+    private static bool ContainsNodeType(TsNode? root, string targetType)
     {
-        if (root is null)
+        if (root is not { } value)
         {
             return false;
         }
 
-        if (root.Type == targetType)
+        if (value.Type == targetType)
         {
             return true;
         }
 
-        foreach (var child in root.NamedChildren)
+        foreach (var child in value.NamedChildren)
         {
             if (ContainsNodeType(child, targetType))
             {
@@ -318,25 +302,25 @@ public static class TreeSitterSymbolExtractor
     }
 
     private static void AddIfValid(
-        Node? nameNode,
-        Node declarationNode,
+        TsNode? nameNode,
+        TsNode declarationNode,
         string filePath,
         string[] originalLines,
         List<SymbolLocation> results)
     {
-        if (nameNode is null)
+        if (nameNode is not { } nameValue)
         {
             return;
         }
 
-        var rawName = nameNode.Text.Trim();
+        var rawName = nameValue.Text.Trim();
         if (string.IsNullOrEmpty(rawName) || rawName.Length > 128)
         {
             return;
         }
 
-        var line = nameNode.StartPosition.Row + 1;
-        var col = nameNode.StartPosition.Column + 1;
+        var line = nameValue.StartPosition.Row + 1;
+        var col = nameValue.StartPosition.Column + 1;
         var declRow = declarationNode.StartPosition.Row;
         var rawPreview = declRow >= 0 && declRow < originalLines.Length
             ? originalLines[declRow]
@@ -1134,7 +1118,7 @@ public static class TreeSitterSymbolExtractor
     internal static bool SupportsSignals(SupportedSyntaxLanguage kind) =>
         kind != SupportedSyntaxLanguage.None;
 
-    internal static Language? TryGetLanguage(SupportedSyntaxLanguage kind) => GetOrLoadLanguage(kind);
+    internal static TsLanguage? TryGetLanguage(SupportedSyntaxLanguage kind) => GetOrLoadLanguage(kind);
 
     internal static string PrepareSourceForParsing(SupportedSyntaxLanguage kind, string sourceCode) =>
         kind == SupportedSyntaxLanguage.Cpp &&
@@ -1143,33 +1127,21 @@ public static class TreeSitterSymbolExtractor
             ? SanitizeCppModuleExports(sourceCode)
             : sourceCode;
 
-    internal static bool HasRealSyntaxError(Node root, SupportedSyntaxLanguage language, string source) =>
+    internal static bool HasRealSyntaxError(TsNode root, SupportedSyntaxLanguage language, string source) =>
         FindFirstRealSyntaxErrorLine(root, language, source).HasValue;
 
-    internal static int? FindFirstRealSyntaxErrorLine(Node root, SupportedSyntaxLanguage language, string source)
+    internal static int? FindFirstRealSyntaxErrorLine(TsNode root, SupportedSyntaxLanguage language, string source)
     {
         if (!root.HasError) return null;
 
-        var pending = new Stack<Node>();
+        var pending = new Stack<TsNode>();
         pending.Push(root);
         while (pending.TryPop(out var node))
         {
             // A whole-file ERROR can wrap more precise errors (e.g. unsafe C# casts).
-            if (node.IsMissing || (node.IsError && !ReferenceEquals(node, root)))
+            if (node.IsMissing || (node.IsError && node != root))
                 return Math.Max(1, node.StartPosition.Row + 1);
             var children = node.Children;
-            // The bundled grammar hides MISSING _identifier_token inside a zero-width
-            // identifier. The wrapper has HasError but does not expose IsMissing.
-            if (language == SupportedSyntaxLanguage.CSharp &&
-                node.Type == "element_binding_expression" && node.EndIndex == node.StartIndex + 2 &&
-                node.EndIndex <= source.Length && source.AsSpan(node.StartIndex, 2).SequenceEqual("[]") &&
-                children is [{ Type: "[", HasError: false }, { Type: "argument", HasError: true, IsError: false, IsMissing: false } argument,
-                             { Type: "]", HasError: false }] &&
-                argument.Children is [{ Type: "identifier", HasError: true, IsError: false, Children.Count: 0 } id] &&
-                id.StartIndex == node.StartIndex + 1 && id.EndIndex == id.StartIndex &&
-                argument.StartIndex == id.StartIndex && argument.EndIndex == id.EndIndex)
-                continue;
-
             var before = pending.Count;
             for (var i = children.Count - 1; i >= 0; i--)
             {

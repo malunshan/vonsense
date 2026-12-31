@@ -1,11 +1,11 @@
-using TreeSitter;
+using VonSense.TreeSitter;
 using VonSense.Core.Models;
 
 namespace VonSense.Intelligence.Signals;
 
 internal static class RiskRules
 {
-    public static RiskKind Match(Node n, HashSet<string> types, bool locked, SupportedSyntaxLanguage language)
+    public static RiskKind Match(TsNode n, HashSet<string> types, bool locked, SupportedSyntaxLanguage language)
     {
         if (n.Type == "lock_statement" && locked) return RiskKind.Concurrency;
         if (n.Type is "object_creation_expression" or "new_expression")
@@ -40,13 +40,14 @@ internal static class RiskRules
             or "tx.Commit" or "tx.Rollback" or "tx.CommitAsync" or "tx.RollbackAsync") return RiskKind.Transaction;
         if (call is "sqlite3_exec" or "PQexec" or "client.query" or "db.query")
         {
-            var arg = n.GetChildForField("arguments")?.NamedChildren.Skip(call is "sqlite3_exec" or "PQexec" ? 1 : 0).FirstOrDefault();
-            if (arg is not null && IsSqlTransactionLiteral(arg)) return RiskKind.Transaction;
+            var index = call is "sqlite3_exec" or "PQexec" ? 1 : 0;
+            if (n.GetChildForField("arguments") is { } args && args.NamedChildCount > index &&
+                IsSqlTransactionLiteral(args.GetNamedChild(index))) return RiskKind.Transaction;
         }
         return RiskKind.None;
     }
 
-    public static (string RequiredType, RiskKind Risk)? MatchDeferred(Node n, SupportedSyntaxLanguage language)
+    public static (string RequiredType, RiskKind Risk)? MatchDeferred(TsNode n, SupportedSyntaxLanguage language)
     {
         if (n.Type is not ("call_expression" or "invocation_expression")) return null;
         var call = n.GetChildForField("function")?.Text;
@@ -63,7 +64,7 @@ internal static class RiskRules
         return null;
     }
 
-    private static bool IsSqlTransactionLiteral(Node arg)
+    private static bool IsSqlTransactionLiteral(TsNode arg)
     {
         if (arg.Type is not ("string" or "string_literal" or "verbatim_string_literal")) return false;
         var text = arg.Text.Trim();

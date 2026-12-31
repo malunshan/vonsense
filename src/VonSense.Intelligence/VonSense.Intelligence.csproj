@@ -4,7 +4,7 @@
     <ProjectReference Include="..\VonSense.Git\VonSense.Git.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="TreeSitter.DotNet" />
+    <ProjectReference Include="..\VonSense.TreeSitter\VonSense.TreeSitter.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="VonSense.Tests" />

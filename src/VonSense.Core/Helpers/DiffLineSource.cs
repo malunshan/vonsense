@@ -97,7 +97,7 @@ public sealed class DiffLineSource : IReadOnlyList<string>
         ct.ThrowIfCancellationRequested();
         var lines = new string[count];
         var buffer = ArrayPool<byte>.Shared.Rent(BlockSize);
-        var partial = new ArrayBufferWriter<byte>();
+        var lineBuffer = new ArrayBufferWriter<byte>();
         int line = 1, written = 0;
         try
         {
@@ -106,7 +106,7 @@ public sealed class DiffLineSource : IReadOnlyList<string>
                 var size = await stream.ReadAsync(buffer.AsMemory(0, BlockSize), ct).ConfigureAwait(false);
                 if (size == 0)
                 {
-                    if (partial.WrittenCount > 0) FinishLine([]);
+                    if (lineBuffer.WrittenCount > 0) FinishLine([]);
                     if (written < count) throw new EndOfStreamException();
                     break;
                 }
@@ -116,7 +116,7 @@ public sealed class DiffLineSource : IReadOnlyList<string>
                     var lf = Array.IndexOf(buffer, (byte)'\n', start, size - start);
                     if (lf < 0)
                     {
-                        if (line >= firstLine) partial.Write(buffer.AsSpan(start, size - start));
+                        if (line >= firstLine) lineBuffer.Write(buffer.AsSpan(start, size - start));
                         break;
                     }
                     if (line++ >= firstLine) FinishLine(buffer.AsSpan(start, lf - start));
@@ -132,14 +132,14 @@ public sealed class DiffLineSource : IReadOnlyList<string>
 
         void FinishLine(ReadOnlySpan<byte> end)
         {
-            if (partial.WrittenCount > 0)
+            if (lineBuffer.WrittenCount > 0)
             {
-                partial.Write(end);
-                end = partial.WrittenSpan;
+                lineBuffer.Write(end);
+                end = lineBuffer.WrittenSpan;
             }
             if (!end.IsEmpty && end[^1] == '\r') end = end[..^1];
             lines[written++] = Encoding.UTF8.GetString(end);
-            partial.ResetWrittenCount();
+            lineBuffer.ResetWrittenCount();
         }
     }
 

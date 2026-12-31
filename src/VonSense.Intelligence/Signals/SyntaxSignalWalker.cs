@@ -1,4 +1,4 @@
-using TreeSitter;
+using VonSense.TreeSitter;
 using VonSense.Core.Models;
 
 namespace VonSense.Intelligence.Signals;
@@ -10,12 +10,12 @@ public static class SyntaxSignalWalker
         var kind = TreeSitterSymbolExtractor.DetectLanguage(path);
         if (!TreeSitterSymbolExtractor.SupportsSignals(kind) ||
             TreeSitterSymbolExtractor.TryGetLanguage(kind) is not { } lang) return new([], true);
-        using var parser = new Parser(lang);
+        using var parser = new TsParser(lang);
         using var tree = parser.Parse(TreeSitterSymbolExtractor.PrepareSourceForParsing(kind, text));
         return tree?.RootNode is { } root ? Walk(root, kind, ct, text) : new([], true);
     }
 
-    internal static ContentFacts Walk(Node root, SupportedSyntaxLanguage language, CancellationToken ct,
+    internal static ContentFacts Walk(TsNode root, SupportedSyntaxLanguage language, CancellationToken ct,
         string source = "", bool? syntaxError = null)
     {
         var items = new List<SignalEvidence>();
@@ -23,20 +23,20 @@ public static class SyntaxSignalWalker
         var deferred = new List<(string RequiredType, SignalEvidence Evidence)>();
         var deferredCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         int visited = 0, score = 1, depth = 0, maxDepth = 0, longest = 0;
-        bool partial = syntaxError ?? TreeSitterSymbolExtractor.HasRealSyntaxError(root, language, source);
+        bool isPartial = syntaxError ?? TreeSitterSymbolExtractor.HasRealSyntaxError(root, language, source);
         var python = language == SupportedSyntaxLanguage.Python ? new PythonSignalRules() : null;
         void Add(SignalEvidence e)
         {
             if (items.Count < 32) items.Add(e);
             else
             {
-                partial = true;
+                isPartial = true;
                 if (e.Strong && !items.Any(x => x.Kind == e.Kind && x.Risk == e.Risk && x.Strong)) items[^1] = e;
             }
         }
-        void Visit(Node node, int level, bool locked, bool alternative)
+        void Visit(TsNode node, int level, bool locked, bool alternative)
         {
-            if (++visited > 200000 || level > 256) { partial = true; return; }
+            if (++visited > 200000 || level > 256) { isPartial = true; return; }
             if ((visited & 255) == 1) ct.ThrowIfCancellationRequested();
             var t = node.Type;
             if (python != null && t == "string")
@@ -114,6 +114,6 @@ public static class SyntaxSignalWalker
         }
         if (items.Any(e => e.Kind == SignalKind.Complexity))
             Add(new(SignalKind.Complexity, "", 1, "Metrics", longest, maxDepth, Strong: false));
-        return new(items, partial);
+        return new(items, isPartial);
     }
 }

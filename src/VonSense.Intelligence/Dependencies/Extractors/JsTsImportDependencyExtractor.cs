@@ -1,4 +1,4 @@
-using TreeSitter;
+using VonSense.TreeSitter;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Models;
 
@@ -50,7 +50,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
 
         try
         {
-            using var parser = new Parser(tsLanguage);
+            using var parser = new TsParser(tsLanguage);
             using var tree = parser.Parse(content);
             if (tree?.RootNode is not { } root)
             {
@@ -90,7 +90,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
     }
 
     private static void WalkNode(
-        Node node,
+        TsNode node,
         Stack<HashSet<string>> scopes,
         List<RawDependencyDeclaration> results,
         CancellationToken ct)
@@ -144,10 +144,9 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         }
     }
 
-    private static void ExtractImportStatement(Node node, List<RawDependencyDeclaration> results)
+    private static void ExtractImportStatement(TsNode node, List<RawDependencyDeclaration> results)
     {
-        var sourceNode = node.GetChildForField("source");
-        if (sourceNode is null)
+        if (node.GetChildForField("source") is not { } sourceNode)
         {
             return;
         }
@@ -163,10 +162,9 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         AddSpecifierDeclaration(DependencyReferenceKind.JsTsImport, raw, spec, node.StartPosition.Row + 1, isTypeOnly, results);
     }
 
-    private static void ExtractExportStatement(Node node, List<RawDependencyDeclaration> results)
+    private static void ExtractExportStatement(TsNode node, List<RawDependencyDeclaration> results)
     {
-        var sourceNode = node.GetChildForField("source");
-        if (sourceNode is null)
+        if (node.GetChildForField("source") is not { } sourceNode)
         {
             return;
         }
@@ -183,13 +181,12 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
     }
 
     private static void ExtractCallExpression(
-        Node node,
+        TsNode node,
         Stack<HashSet<string>> scopes,
         List<RawDependencyDeclaration> results)
     {
-        var funcNode = node.GetChildForField("function");
-        var argsNode = node.GetChildForField("arguments");
-        if (funcNode is null || argsNode is null)
+        if (!node.TryGetChildForField("function", out var funcNode) ||
+            !node.TryGetChildForField("arguments", out var argsNode))
         {
             return;
         }
@@ -226,8 +223,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
                 return;
             }
 
-            var firstArg = argsNode.NamedChildren.FirstOrDefault();
-            if (firstArg is null)
+            if (argsNode.NamedChildren.FirstOrDefault() is not { } firstArg)
             {
                 return;
             }
@@ -290,7 +286,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
             UnresolvedDetail: looksLikeAlias ? "Path alias or non-relative specifier" : "External package specifier"));
     }
 
-    private static bool IsTypeOnlyImportOrExport(Node node, string rawFirstLine)
+    private static bool IsTypeOnlyImportOrExport(TsNode node, string rawFirstLine)
     {
         if (rawFirstLine.StartsWith("import type ", StringComparison.Ordinal) ||
             rawFirstLine.StartsWith("import type{", StringComparison.Ordinal) ||
@@ -315,10 +311,10 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         return false;
     }
 
-    private static List<Node> CollectDescendants(Node root, string typeName)
+    private static List<TsNode> CollectDescendants(TsNode root, string typeName)
     {
-        var list = new List<Node>();
-        var stack = new Stack<Node>();
+        var list = new List<TsNode>();
+        var stack = new Stack<TsNode>();
         stack.Push(root);
         while (stack.Count > 0)
         {
@@ -337,7 +333,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         return list;
     }
 
-    private static void CollectHoistedBindings(Node block, HashSet<string> target)
+    private static void CollectHoistedBindings(TsNode block, HashSet<string> target)
     {
         foreach (var child in block.NamedChildren)
         {
@@ -345,7 +341,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         }
     }
 
-    private static void CollectParametersAndBlockBindings(Node scopeNode, HashSet<string> target)
+    private static void CollectParametersAndBlockBindings(TsNode scopeNode, HashSet<string> target)
     {
         if (scopeNode.GetChildForField("parameters") is { } parameters)
         {
@@ -374,7 +370,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         }
     }
 
-    private static void CollectStatementBindings(Node stmt, HashSet<string> target)
+    private static void CollectStatementBindings(TsNode stmt, HashSet<string> target)
     {
         switch (stmt.Type)
         {
@@ -409,7 +405,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         }
     }
 
-    private static void CollectPatternIdentifiers(Node node, HashSet<string> target)
+    private static void CollectPatternIdentifiers(TsNode node, HashSet<string> target)
     {
         if (node.Type is "identifier" or "shorthand_property_identifier_pattern")
         {
@@ -441,7 +437,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         return false;
     }
 
-    private static string? TryExtractStaticString(Node node)
+    private static string? TryExtractStaticString(TsNode node)
     {
         if (node.Type == "string")
         {

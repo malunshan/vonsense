@@ -1,0 +1,48 @@
+[submodule "native/tree-sitter/vendor/tree-sitter"]
+	path = native/tree-sitter/vendor/tree-sitter
+	url = https://github.com/tree-sitter/tree-sitter.git
+[submodule "native/tree-sitter/grammars/c"]
+	path = native/tree-sitter/grammars/c
+	url = https://github.com/tree-sitter/tree-sitter-c.git
+[submodule "native/tree-sitter/grammars/cpp"]
+	path = native/tree-sitter/grammars/cpp
+	url = https://github.com/tree-sitter/tree-sitter-cpp.git
+[submodule "native/tree-sitter/grammars/c-sharp"]
+	path = native/tree-sitter/grammars/c-sharp
+	url = https://github.com/tree-sitter/tree-sitter-c-sharp.git
+[submodule "native/tree-sitter/grammars/python"]
+	path = native/tree-sitter/grammars/python
+	url = https://github.com/tree-sitter/tree-sitter-python.git
+[submodule "native/tree-sitter/grammars/javascript"]
+	path = native/tree-sitter/grammars/javascript
+	url = https://github.com/tree-sitter/tree-sitter-javascript.git
+[submodule "native/tree-sitter/grammars/typescript"]
+	path = native/tree-sitter/grammars/typescript
+	url = https://github.com/tree-sitter/tree-sitter-typescript.git
+[submodule "native/tree-sitter/grammars/go"]
+	path = native/tree-sitter/grammars/go
+	url = https://github.com/tree-sitter/tree-sitter-go.git
+[submodule "native/tree-sitter/grammars/rust"]
+	path = native/tree-sitter/grammars/rust
+	url = https://github.com/tree-sitter/tree-sitter-rust.git
+[submodule "native/tree-sitter/grammars/java"]
+	path = native/tree-sitter/grammars/java
+	url = https://github.com/tree-sitter/tree-sitter-java.git
+[submodule "native/tree-sitter/grammars/json"]
+	path = native/tree-sitter/grammars/json
+	url = https://github.com/tree-sitter/tree-sitter-json.git
+[submodule "native/tree-sitter/grammars/yaml"]
+	path = native/tree-sitter/grammars/yaml
+	url = https://github.com/tree-sitter-grammars/tree-sitter-yaml.git
+[submodule "native/tree-sitter/grammars/html"]
+	path = native/tree-sitter/grammars/html
+	url = https://github.com/tree-sitter/tree-sitter-html.git
+[submodule "native/tree-sitter/grammars/css"]
+	path = native/tree-sitter/grammars/css
+	url = https://github.com/tree-sitter/tree-sitter-css.git
+[submodule "native/tree-sitter/grammars/bash"]
+	path = native/tree-sitter/grammars/bash
+	url = https://github.com/tree-sitter/tree-sitter-bash.git
+[submodule "native/tree-sitter/grammars/kotlin"]
+	path = native/tree-sitter/grammars/kotlin
+	url = https://github.com/fwcd/tree-sitter-kotlin.git

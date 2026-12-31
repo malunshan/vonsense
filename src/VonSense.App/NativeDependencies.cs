@@ -7,6 +7,7 @@ using Avalonia.Platform;
 using Microsoft.Data.Sqlite;
 using VonSense.App.Services;
 using VonSense.Intelligence;
+using VonSense.TreeSitter;
 
 namespace VonSense.App;
 
@@ -70,12 +71,54 @@ internal static class NativeDependencies
             if (!Intelligence.Signals.SyntaxSignalWalker.Analyze(file,code).Items.Any(e => e.Strong))
                 throw new InvalidOperationException(file);
 
-        // 提取器允许 TSX 回退到 TypeScript，直接检查 JSX 是否被正确解析。
-        using var tsx = new TreeSitter.Language("tsx");
-        using var parser = new TreeSitter.Parser(tsx);
-        using var tree = parser.Parse("const view = <div>Hello</div>;");
-        if (tree?.RootNode is not { HasError: false })
-            throw new InvalidOperationException("Tree-sitter TSX failed to parse JSX.");
+        foreach (var language in Enum.GetValues<TsBuiltinLanguage>())
+        {
+            var sample = language switch
+            {
+                TsBuiltinLanguage.C => "int main(void) { return 0; }",
+                TsBuiltinLanguage.Cpp => "class Probe {};",
+                TsBuiltinLanguage.CSharp => """
+                    static unsafe class Probe {
+                        static int[] values = [];
+                        static void Read(nint p) { var value = *(nint**)p; }
+                        extension(string x) { public int Length2 => x.Length; }
+                    }
+                    """,
+                TsBuiltinLanguage.Python => "def probe(): pass\n",
+                TsBuiltinLanguage.JavaScript => "let x = 1;",
+                TsBuiltinLanguage.TypeScript => "const x: number = 1;",
+                TsBuiltinLanguage.Tsx => "const view = <div>Hello</div>;",
+                TsBuiltinLanguage.Go => "package main\nfunc main() {}\n",
+                TsBuiltinLanguage.Rust => "fn main() {}",
+                TsBuiltinLanguage.Java => "class Probe {}",
+                TsBuiltinLanguage.Json => "{\"x\":1}",
+                TsBuiltinLanguage.Yaml => "x: 1\n",
+                TsBuiltinLanguage.Html => "<div>Hello</div>",
+                TsBuiltinLanguage.Css => "div { color: red; }",
+                TsBuiltinLanguage.Bash => "echo hello\n",
+                TsBuiltinLanguage.Kotlin => "fun main() {}\n",
+                _ => throw new ArgumentOutOfRangeException()
+            };
+            using var grammar = TsLanguage.GetBuiltin(language);
+            using var parser = new TsParser(grammar);
+            using var tree = parser.Parse(sample);
+            using var cursor = tree.Walk();
+            if (tree.RootNode.HasError || !cursor.GotoFirstChild() || cursor.CurrentNode.Parent != tree.RootNode ||
+                !cursor.GotoParent() || cursor.CurrentNode != tree.RootNode)
+                throw new InvalidOperationException($"Tree-sitter failed for {language}.");
+            if (language == TsBuiltinLanguage.CSharp &&
+                (!Contains(tree.RootNode, "collection_expression") || !Contains(tree.RootNode, "extension_declaration")
+                 || !Contains(tree.RootNode, "pointer_type")))
+                throw new InvalidOperationException("Missing C# syntax nodes.");
+        }
+
+        static bool Contains(TsNode node, string type)
+        {
+            if (node.Type == type) return true;
+            foreach (var child in node.NamedChildren)
+                if (Contains(child, type)) return true;
+            return false;
+        }
 
         // 无窗口检查不会初始化平台窗口或 GPU 后端。
         var platformLibrary = OperatingSystem.IsWindows() ? "av_libglesv2.dll"

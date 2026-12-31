@@ -23,6 +23,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VonSense.Tests", "tests\Von
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VonSense.MemoryProbe", "tools\VonSense.MemoryProbe\VonSense.MemoryProbe.csproj", "{22222222-2222-2222-2222-222222222207}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VonSense.TreeSitter", "src\VonSense.TreeSitter\VonSense.TreeSitter.csproj", "{7D33023D-6682-46C3-875E-262BE10BB19A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -57,6 +59,10 @@ Global
 		{22222222-2222-2222-2222-222222222207}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{22222222-2222-2222-2222-222222222207}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{22222222-2222-2222-2222-222222222207}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7D33023D-6682-46C3-875E-262BE10BB19A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7D33023D-6682-46C3-875E-262BE10BB19A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7D33023D-6682-46C3-875E-262BE10BB19A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7D33023D-6682-46C3-875E-262BE10BB19A}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -69,5 +75,6 @@ Global
 		{22222222-2222-2222-2222-222222222205} = {11111111-1111-1111-1111-111111111101}
 		{22222222-2222-2222-2222-222222222206} = {11111111-1111-1111-1111-111111111102}
 		{22222222-2222-2222-2222-222222222207} = {11111111-1111-1111-1111-111111111103}
+		{7D33023D-6682-46C3-875E-262BE10BB19A} = {11111111-1111-1111-1111-111111111101}
 	EndGlobalSection
 EndGlobal
