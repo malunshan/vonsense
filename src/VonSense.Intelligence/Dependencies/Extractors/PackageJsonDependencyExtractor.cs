@@ -35,7 +35,7 @@ public sealed class PackageJsonDependencyExtractor : IDependencyExtractor
 
         var declarations = new List<RawDependencyDeclaration>();
         string? packageName = null;
-        var hasSyntaxError = false;
+        int? firstSyntaxErrorLine = null;
         var lines = content.Replace("\r\n", "\n").Split('\n');
 
         try
@@ -126,9 +126,9 @@ public sealed class PackageJsonDependencyExtractor : IDependencyExtractor
         {
             throw;
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            hasSyntaxError = true;
+            firstSyntaxErrorLine = ex.LineNumber is >= 0 and < int.MaxValue ? (int)ex.LineNumber + 1 : 1;
         }
 
         return new RawExtractionResult(
@@ -137,8 +137,11 @@ public sealed class PackageJsonDependencyExtractor : IDependencyExtractor
             declarations,
             [],
             PackageName: packageName,
-            HasSyntaxErrors: hasSyntaxError,
-            EstimatedBytes: 128 + (packageName?.Length ?? 0) * 2 + declarations.Sum(d => 128 + d.RawText.Length * 2));
+            HasSyntaxErrors: firstSyntaxErrorLine.HasValue,
+            EstimatedBytes: 128 + (packageName?.Length ?? 0) * 2 + declarations.Sum(d => 128 + d.RawText.Length * 2))
+        {
+            FirstSyntaxErrorLine = firstSyntaxErrorLine
+        };
     }
 
     private static int FindSectionStartLine(string[] lines, string sectionName)

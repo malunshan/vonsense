@@ -569,8 +569,8 @@
   <data name="Map_EdgeAdded" xml:space="preserve"><value>新增</value></data>
   <data name="Map_EdgeRemoved" xml:space="preserve"><value>移除</value></data>
   <data name="Map_TotalUnknown" xml:space="preserve"><value>总数未知</value></data>
-  <data name="Map_PartialCoverageBanner" xml:space="preserve"><value>部分覆盖：已扫描 {0} / {1} 个文件。</value></data>
-  <data name="Map_PartialCoverageBannerWithReasons" xml:space="preserve"><value>部分覆盖：已扫描 {0} / {1} 个文件（{2}）。</value></data>
+  <data name="Map_PartialCoverageBanner" xml:space="preserve"><value>部分覆盖：已扫描 {0} / {1} 个可分析文件。</value></data>
+  <data name="Map_PartialCoverageBannerWithReasons" xml:space="preserve"><value>部分覆盖：已扫描 {0} / {1} 个可分析文件。{2}</value></data>
   <data name="Map_HardLimitFallback" xml:space="preserve"><value>当前范围包含 {0} 个节点、{1} 条边（超过 48/96 画布上限），已自动切换虚拟化列表；可下钻子目录返回画布。</value></data>
   <data name="Map_SoftLimitCollapsed" xml:space="preserve"><value>为保持可读性，当前显示 {0}/{1} 个节点、{2}/{3} 条边。</value></data>
   <data name="Map_SideOld" xml:space="preserve"><value>旧侧</value></data>
@@ -595,7 +595,7 @@
   <data name="Unresolved_DynamicOrMacro" xml:space="preserve"><value>动态或宏</value></data>
   <data name="Unresolved_ConditionalOrVariable" xml:space="preserve"><value>条件或变量</value></data>
   <data name="Unresolved_ConflictedIndex" xml:space="preserve"><value>索引冲突</value></data>
-  <data name="Unresolved_SyntaxErrorPartial" xml:space="preserve"><value>语法不全</value></data>
+  <data name="Unresolved_SyntaxErrorPartial" xml:space="preserve"><value>解析不完整</value></data>
   <data name="Unresolved_BudgetExceeded" xml:space="preserve"><value>触发预算</value></data>
   <data name="Map_OpenFileBtn" xml:space="preserve"><value>打开</value></data>
   <data name="Map_FileStatusAdded" xml:space="preserve"><value>新增</value></data>
@@ -636,7 +636,7 @@
   <data name="Signal_Resource" xml:space="preserve"><value>资源</value></data>
   <data name="Signal_Transaction" xml:space="preserve"><value>事务</value></data>
   <data name="Signal_Excluded" xml:space="preserve"><value>已排除 {0} 个文件</value></data>
-  <data name="Signal_Partial" xml:space="preserve"><value>覆盖不全</value></data>
+  <data name="Signal_Partial" xml:space="preserve"><value>部分线索可能缺失</value></data>
   <data name="Signal_Missing" xml:space="preserve"><value>C# 文件级结构证据不足</value></data>
   <data name="Signal_Module" xml:space="preserve"><value>仅显示所属项目依赖</value></data>
   <data name="Signal_Empty" xml:space="preserve"><value>当前范围没有匹配线索</value></data>
@@ -679,4 +679,22 @@
   <data name="Drawer_CycleReturn" xml:space="preserve"><value>返回循环</value></data>
   <data name="Drawer_CycleMemberTip" xml:space="preserve"><value>选中地图中的同环节点</value></data>
   <data name="Drawer_CycleEdgeTip" xml:space="preserve"><value>查看该依赖的声明证据</value></data>
+  <data name="Map_Rescan" xml:space="preserve"><value>重新扫描</value></data>
+  <data name="Map_Scanning" xml:space="preserve"><value>扫描中…</value></data>
+  <data name="Map_Details" xml:space="preserve"><value>查看明细</value></data>
+  <data name="Map_Rescanned" xml:space="preserve"><value>已重新扫描。{0}</value></data>
+  <data name="Map_Complete" xml:space="preserve"><value>已扫描全部可分析文件。</value></data>
+  <data name="Map_SyntaxCount" xml:space="preserve"><value>{0} 个文件未能完整解析</value></data>
+  <data name="Map_PathLimit" xml:space="preserve"><value>快照路径数量或长度达到上限</value></data>
+  <data name="Map_BaseFailed" xml:space="preserve"><value>无法列出基线文件</value></data>
+  <data name="Map_Conflict" xml:space="preserve"><value>存在未合并的文件</value></data>
+  <data name="Map_ReadLimit" xml:space="preserve"><value>读取量达到上限</value></data>
+  <data name="Map_ReadFailed" xml:space="preserve"><value>部分文件过大或无法读取</value></data>
+  <data name="Map_AnalysisLimit" xml:space="preserve"><value>分析预算已用尽</value></data>
+  <data name="Map_DetailLimit" xml:space="preserve"><value>部分明细因数量或内存限制已省略</value></data>
+  <data name="Map_ChangesFailed" xml:space="preserve"><value>无法列出变更文件</value></data>
+  <data name="Map_SyntaxDetail" xml:space="preserve"><value>解析器未能完整识别此文件的声明。</value></data>
+  <data name="Map_UsingNote" xml:space="preserve"><value>此 using 指令不参与候选依赖匹配。</value></data>
+  <data name="Drawer_UnresolvedAll" xml:space="preserve"><value>全部 ({0})</value></data>
+  <data name="Drawer_UnresolvedSyntax" xml:space="preserve"><value>仅解析不完整 ({0})</value></data>
 </root>

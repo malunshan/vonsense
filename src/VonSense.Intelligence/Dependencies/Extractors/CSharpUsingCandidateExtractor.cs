@@ -40,7 +40,7 @@ public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
 
         var declarations = new List<RawDependencyDeclaration>();
         var namespaces = new List<RawNamespaceDefinition>();
-        var hasSyntaxError = false;
+        int? firstSyntaxErrorLine = null;
 
         try
         {
@@ -53,10 +53,10 @@ public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
                 return RawExtractionResult.Empty(Id, RuleVersion);
             }
 
-            hasSyntaxError = root.HasError;
+            firstSyntaxErrorLine = TreeSitterSymbolExtractor.FindFirstRealSyntaxErrorLine(root, SupportedSyntaxLanguage.CSharp, content);
             if (analyze)
             {
-                try { facts = Signals.SyntaxSignalWalker.Walk(root, TreeSitterSymbolExtractor.DetectLanguage(filePath), ct); }
+                try { facts = Signals.SyntaxSignalWalker.Walk(root, SupportedSyntaxLanguage.CSharp, ct, content, firstSyntaxErrorLine.HasValue); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { facts = new([], true); }
             }
             WalkNode(root, namespacePrefix: null, lineConditions, declarations, namespaces, ct);
@@ -67,7 +67,7 @@ public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
         }
         catch
         {
-            hasSyntaxError = true;
+            firstSyntaxErrorLine = 1;
         }
 
         return new RawExtractionResult(
@@ -75,10 +75,13 @@ public sealed class CSharpUsingCandidateExtractor : ISharedSyntaxExtractor
             RuleVersion,
             declarations,
             namespaces,
-            HasSyntaxErrors: hasSyntaxError,
+            HasSyntaxErrors: firstSyntaxErrorLine.HasValue,
             EstimatedBytes: 128 +
                             declarations.Sum(d => 128 + d.RawText.Length * 2 + d.Specifier.Length * 2) +
-                            namespaces.Sum(n => 48 + n.NamespaceName.Length * 2));
+                            namespaces.Sum(n => 48 + n.NamespaceName.Length * 2))
+        {
+            FirstSyntaxErrorLine = firstSyntaxErrorLine
+        };
     }
 
     private static void WalkNode(

@@ -148,9 +148,11 @@ public sealed record UnresolvedReference(
     string? Detail = null,
     IReadOnlyList<string>? Candidates = null,
     DiffSide Side = DiffSide.Right,
-    bool IsConditional = false)
+    bool IsConditional = false,
+    DependencyReferenceKind? ReferenceKind = null)
 {
-    public bool IsPendingInRepo => Reason is not UnresolvedReason.External;
+    public bool IsPendingInRepo => Reason != UnresolvedReason.External &&
+        !(ReferenceKind == DependencyReferenceKind.CSharpUsingCandidate && Reason == UnresolvedReason.ConditionalOrVariable);
 }
 
 public enum ProjectMapBuildStatus
@@ -175,6 +177,9 @@ public sealed record MapCoverageReport(
     string? ErrorMessage = null,
     bool HasPendingInRepoUnresolved = false)
 {
+    public int? EligibleFiles { get; init; }
+    public int SyntaxErrorFileCount { get; init; }
+
     public bool CanShowNoDirectDependenciesMessage =>
         Status == ProjectMapBuildStatus.Complete && !HasPendingInRepoUnresolved;
 }

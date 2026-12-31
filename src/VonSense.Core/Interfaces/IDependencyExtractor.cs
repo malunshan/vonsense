@@ -39,6 +39,9 @@ public sealed record RawExtractionResult(
     RawCppModuleDeclaration? DeclaredCppModule = null,
     IReadOnlyList<RawCppModuleDeclaration>? DeclaredCppModules = null)
 {
+    /// <summary>First parser error in the original source, one-based when known.</summary>
+    public int? FirstSyntaxErrorLine { get; init; }
+
     public static RawExtractionResult Empty(string extractorId, int ruleVersion) =>
         new(extractorId, ruleVersion, [], [], null, false, 64, null, null);
 }

@@ -75,16 +75,7 @@ public sealed partial class MainWindowViewModel
                         if (ReferenceEquals(updated,ProjectMap.Snapshot) && ReferenceEquals(owner,ActiveRepoTab))
                         {
                             ProjectDrawer.LoadSnapshot(updated, owner.ProjectMapState.ExpandedDirectories, preserveSignals: true);
-                            if (ProjectDrawer.TryGetChainSubject(out var chainSubject))
-                            {
-                                var candidates = ProjectMap.ShowCandidateLayer;
-                                var rows = await Task.Run(() => ProjectSignalGraph.ChainEvidence(updated, chainSubject, candidates));
-                                if (ReferenceEquals(updated, ProjectMap.Snapshot) && ReferenceEquals(owner, ActiveRepoTab) &&
-                                    ProjectDrawer.TryGetChainSubject(out var stillSubject) && stillSubject == chainSubject)
-                                {
-                                    ProjectDrawer.ShowChain(chainSubject, rows, activateEvidenceTab: false);
-                                }
-                            }
+                            await RefreshChainEvidenceAsync(updated, CancellationToken.None);
                         }
                         return;
                     }
@@ -195,5 +186,19 @@ public sealed partial class MainWindowViewModel
         foreach (var old in _signalTabs)
             if (!active.Contains(old)) old.CompactSignals = null;
         _signalTabs = active;
+    }
+
+    private async Task RefreshChainEvidenceAsync(ProjectMapSnapshot snapshot, CancellationToken ct)
+    {
+        if (!ProjectDrawer.TryGetChainSubject(out var subject)) return;
+        var owner = ActiveRepoTab;
+        var candidates = ProjectMap.ShowCandidateLayer;
+        var rows = await Task.Run(() => ProjectSignalGraph.ChainEvidence(snapshot, subject, candidates), ct);
+        if (!ct.IsCancellationRequested && ReferenceEquals(snapshot, ProjectMap.Snapshot) &&
+            ReferenceEquals(owner, ActiveRepoTab) && candidates == ProjectMap.ShowCandidateLayer &&
+            ProjectDrawer.TryGetChainSubject(out var current) && current == subject)
+        {
+            ProjectDrawer.ShowChain(subject, rows, activateEvidenceTab: false, preserveOffset: true);
+        }
     }
 }

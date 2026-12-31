@@ -210,6 +210,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
 
     partial void OnIsLoadingChanged(bool value)
     {
+        OnPropertyChanged(nameof(RescanLabel));
         OnPropertyChanged(nameof(ShowSignalBar));
         SignalSnapshotChanged?.Invoke();
     }
@@ -237,6 +238,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         Cycles = null;
         CycleContextChanged?.Invoke();
         Snapshot = null;
+        OnPropertyChanged(nameof(HasUnresolvedDetails));
         SignalSnapshotChanged?.Invoke();
         ViewGraph = null;
         Layout = null;
@@ -307,7 +309,9 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         CancellationToken ct = default)
     {
         _presentations.Clear();
+        _rescanned = false;
         Snapshot = snapshot;
+        OnPropertyChanged(nameof(HasUnresolvedDetails));
         SignalSnapshotChanged?.Invoke();
         TargetTitle = snapshot.Target.DisplayTitle;
         HasAnyChanges = snapshot.HasAnyChanges;
@@ -527,6 +531,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
 
     public void RefreshLocalization()
     {
+        OnPropertyChanged(nameof(RescanLabel));
         _presentations.Clear();
         if (Snapshot is { } snap)
         {
@@ -569,9 +574,28 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         }
     }
 
+    public bool HasUnresolvedDetails => Snapshot?.UnresolvedReferences.Count > 0;
+    public event Action<bool>? ShowDetailsRequested;
+
+    [RelayCommand]
+    private void ShowDetails()
+    {
+        if (!IsLoading && HasUnresolvedDetails)
+            ShowDetailsRequested?.Invoke(Snapshot?.Coverage.SyntaxErrorFileCount > 0);
+    }
+
+    private bool _rescanned;
+    public string RescanLabel => AppLocalization.GetString(IsLoading ? "Map_Scanning" : "Map_Rescan");
+
+    public void ReportRescan()
+    {
+        _rescanned = true;
+        if (Snapshot is { } snapshot) UpdateCoverageBanner(snapshot.Coverage);
+    }
+
     private void UpdateCoverageBanner(MapCoverageReport coverage)
     {
-        if (coverage.Status != ProjectMapBuildStatus.Partial)
+        if (coverage.Status != ProjectMapBuildStatus.Partial && !(_rescanned && coverage.Status == ProjectMapBuildStatus.Complete))
         {
             HasCoverageWarning = false;
             CoverageBannerText = string.Empty;
@@ -579,15 +603,7 @@ public sealed partial class ProjectMapViewModel : ObservableObject
         }
 
         HasCoverageWarning = true;
-        var totalText = coverage.TotalFiles.HasValue
-            ? coverage.TotalFiles.Value.ToString()
-            : AppLocalization.GetString("Map_TotalUnknown");
-        var reasons = coverage.SkipReasons.Count > 0
-            ? string.Join("; ", coverage.SkipReasons.Take(3))
-            : string.Empty;
-        CoverageBannerText = string.IsNullOrEmpty(reasons)
-            ? AppLocalization.Format("Map_PartialCoverageBanner", coverage.ScannedFiles, totalText)
-            : AppLocalization.Format("Map_PartialCoverageBannerWithReasons", coverage.ScannedFiles, totalText, reasons);
+        CoverageBannerText = MapCoverageSummary.Format(coverage, _rescanned);
     }
 
     private void RebuildBreadcrumbs(string scope)

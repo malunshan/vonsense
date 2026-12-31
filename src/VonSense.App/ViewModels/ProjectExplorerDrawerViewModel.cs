@@ -203,6 +203,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     private bool _canNextEvidencePage;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUnresolved))]
     private int _unresolvedCount;
 
     [ObservableProperty]
@@ -261,6 +262,12 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
         HasEvidencePagination = false;
         CanPrevEvidencePage = false;
         CanNextEvidencePage = false;
+        _unresolvedSource = [];
+        SyntaxErrorUnresolvedCount = 0;
+        IsUnresolvedFilterSyntaxOnly = false;
+        _coverage = null;
+        _rescanned = false;
+        IsUnresolvedExpanded = false;
         UnresolvedCount = 0;
         HasPartialCoverage = false;
         PartialCoverageText = string.Empty;
@@ -269,10 +276,11 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     public void LoadSnapshot(ProjectMapSnapshot snapshot, HashSet<string> expandedDirs, bool preserveSignals = false)
     {
-        if (!preserveSignals)
+        if (!preserveSignals || snapshot.Signals is null)
         {
             ResetSignals();
         }
+        _rescanned = false;
         SetSignalCoverageFromIndex(snapshot.Signals);
         SelectedEvidenceRow = null;
         _expandedDirs = expandedDirs;
@@ -455,6 +463,9 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     public void RefreshLocalization()
     {
+        OnPropertyChanged(nameof(RescanLabel));
+        RefreshCoverage();
+        RebuildUnresolvedRows();
         RefreshCycle();
         OutgoingHeader = AppLocalization.Format("Drawer_OutgoingHeader", OutgoingRelations.Count);
         IncomingHeader = AppLocalization.Format("Drawer_IncomingHeader", IncomingRelations.Count);
@@ -479,20 +490,37 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     private void LoadUnresolvedAndCoverage(ProjectMapSnapshot snapshot)
     {
         SelectedUnresolvedRow = null;
-        UnresolvedItems.Clear();
+        _coverage = snapshot.Coverage;
         // 仅展示未解析总数与前 200 条代表明细（优先仓内未解析，其次外部）
-        var ordered = snapshot.UnresolvedReferences
+        _unresolvedSource = snapshot.UnresolvedReferences
             .OrderByDescending(u => u.IsPendingInRepo)
+            .ThenByDescending(u => u.Reason == UnresolvedReason.SyntaxErrorPartial)
             .ThenBy(u => u.SourceFile, StringComparer.Ordinal)
             .ThenBy(u => u.LineNumber)
             .Take(UnresolvedLimit)
             .ToArray();
 
         UnresolvedCount = snapshot.UnresolvedReferences.Count;
+        // Count retained matches before the UI cap. The coverage summary separately
+        // reports all affected files even when the pipeline omitted their details.
+        SyntaxErrorUnresolvedCount = snapshot.UnresolvedReferences.Count(u => u.Reason == UnresolvedReason.SyntaxErrorPartial);
+        if (!HasSyntaxErrorUnresolved) IsUnresolvedFilterSyntaxOnly = false;
         UpdateUnresolvedHeader();
 
-        foreach (var item in ordered)
+        if (UnresolvedCount == 0) IsUnresolvedExpanded = false;
+        RebuildUnresolvedRows();
+        RefreshCoverage();
+    }
+
+    private void RebuildUnresolvedRows()
+    {
+        OnPropertyChanged(nameof(UnresolvedAllLabel));
+        OnPropertyChanged(nameof(UnresolvedSyntaxLabel));
+        SelectedUnresolvedRow = null;
+        UnresolvedItems.Clear();
+        foreach (var item in _unresolvedSource)
         {
+            if (IsUnresolvedFilterSyntaxOnly && item.Reason != UnresolvedReason.SyntaxErrorPartial) continue;
             var reasonText = item.Reason switch
             {
                 UnresolvedReason.External => AppLocalization.GetString("Unresolved_External"),
@@ -515,20 +543,11 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
                 $"{item.SourceFile}:{item.LineNumber}",
                 item.RawText,
                 reasonText,
-                item.Detail ?? string.Empty,
+                item.Reason == UnresolvedReason.SyntaxErrorPartial ? AppLocalization.GetString("Map_SyntaxDetail") :
+                    item.ReferenceKind == DependencyReferenceKind.CSharpUsingCandidate ? AppLocalization.GetString("Map_UsingNote") :
+                    item.Detail ?? string.Empty,
                 candidatesText,
                 !string.IsNullOrEmpty(candidatesText)));
-        }
-
-        HasPartialCoverage = snapshot.Coverage.Status == ProjectMapBuildStatus.Partial;
-        if (HasPartialCoverage)
-        {
-            var total = snapshot.Coverage.TotalFiles?.ToString() ?? AppLocalization.GetString("Map_TotalUnknown");
-            PartialCoverageText = AppLocalization.Format("Map_PartialCoverageBanner", snapshot.Coverage.ScannedFiles, total);
-        }
-        else
-        {
-            PartialCoverageText = string.Empty;
         }
     }
 
@@ -795,6 +814,7 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowEvidenceEmptyHint))]
+    [NotifyPropertyChangedFor(nameof(RescanLabel))]
     private bool _isMapLoading;
 
     public bool ShowEvidenceEmptyHint => !IsMapLoading && EvidenceTotalCount == 0 && EvidenceEdgeTitle.Length == 0;
@@ -942,6 +962,8 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
         LastEdge = null;
         SignalRows = [];
         _allSignals = [];
+        _signalOffset = 0;
+        RefreshSignalPage();
         SignalMode = false;
         SignalTitle = SignalCoverage = "";
         NotifySignalFilterChanged();
@@ -997,14 +1019,18 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
 
     private void RefreshSignalPage()
     {
+        PreviousSignalCommand.NotifyCanExecuteChanged();
+        NextSignalCommand.NotifyCanExecuteChanged();
         SignalRows = _allSignals.Skip(_signalOffset).Take(EvidencePageSize)
             .Select(e => new SignalRow(SignalPresentation.Describe(e), new RelayCommand(() => SignalJump?.Invoke(e), () => e.Line > 0))).ToArray();
         SignalPage = _allSignals.Length == 0 ? AppLocalization.GetString("Signal_Empty") :
             $"{_signalOffset+1}–{_signalOffset+SignalRows.Count} / {_allSignals.Length}";
     }
 
-    [RelayCommand] private void PreviousSignal() { _signalOffset = Math.Max(0,_signalOffset-EvidencePageSize); RefreshSignalPage(); }
-    [RelayCommand] private void NextSignal() { if (_signalOffset+EvidencePageSize < _allSignals.Length) _signalOffset += EvidencePageSize; RefreshSignalPage(); }
+    public bool CanPreviousSignal => _signalOffset > 0;
+    public bool CanNextSignal => _signalOffset + EvidencePageSize < _allSignals.Length;
+    [RelayCommand(CanExecute = nameof(CanPreviousSignal))] private void PreviousSignal() { _signalOffset = Math.Max(0,_signalOffset-EvidencePageSize); RefreshSignalPage(); }
+    [RelayCommand(CanExecute = nameof(CanNextSignal))] private void NextSignal() { if (_signalOffset+EvidencePageSize < _allSignals.Length) _signalOffset += EvidencePageSize; RefreshSignalPage(); }
     [ObservableProperty] private string? _lastEdge;
     public Action<string>? RestoreEdge { get; set; }
     [RelayCommand] private void ReturnEdge()
@@ -1016,14 +1042,14 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     public Action? ShowSelected { get; set; }
     public void ShowCurrentSignals() => ShowSelected?.Invoke();
 
-    public void ShowChain(SignalSubject subject, IReadOnlyList<SignalEvidence> rows, bool activateEvidenceTab = true)
+    public void ShowChain(SignalSubject subject, IReadOnlyList<SignalEvidence> rows, bool activateEvidenceTab = true, bool preserveOffset = false)
     {
         _signalViewKind = SignalViewModeKind.Chain;
         _signalSubject = subject;
         _signalKindFilter = SignalKind.All;
         _signalSourceEvidence = rows.ToArray();
         _allSignals = _signalSourceEvidence;
-        _signalOffset = 0;
+        _signalOffset = preserveOffset ? Math.Min(_signalOffset, Math.Max(0, rows.Count - 1) / EvidencePageSize * EvidencePageSize) : 0;
         RebuildSignalTitleText();
         NotifySignalFilterChanged();
         RefreshSignalPage();
@@ -1115,6 +1141,67 @@ public sealed partial class ProjectExplorerDrawerViewModel : ObservableObject
     private void ReturnCycle()
     {
         if (CycleReturnId is { } id) CycleReturnRequested?.Invoke(id);
+    }
+
+    private MapCoverageReport? _coverage;
+    private bool _rescanned;
+    public string RescanLabel => AppLocalization.GetString(IsMapLoading ? "Map_Scanning" : "Map_Rescan");
+    public bool HasUnresolved => UnresolvedCount > 0;
+    [ObservableProperty] private bool _isUnresolvedExpanded;
+    public event Action? ScrollToUnresolvedRequested;
+
+    private UnresolvedReference[] _unresolvedSource = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSyntaxErrorUnresolved))]
+    [NotifyPropertyChangedFor(nameof(ShowUnresolvedFilterBar))]
+    private int _syntaxErrorUnresolvedCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsUnresolvedFilterAll))]
+    private bool _isUnresolvedFilterSyntaxOnly;
+
+    public bool HasSyntaxErrorUnresolved => SyntaxErrorUnresolvedCount > 0;
+    public bool ShowUnresolvedFilterBar => HasSyntaxErrorUnresolved;
+    public bool IsUnresolvedFilterAll => !IsUnresolvedFilterSyntaxOnly;
+    public string UnresolvedAllLabel => AppLocalization.Format("Drawer_UnresolvedAll", UnresolvedCount);
+    public string UnresolvedSyntaxLabel => AppLocalization.Format("Drawer_UnresolvedSyntax", SyntaxErrorUnresolvedCount);
+
+    [RelayCommand] private void FilterUnresolvedAll() => SetUnresolvedFilter(false);
+    [RelayCommand] private void FilterUnresolvedSyntaxOnly() => SetUnresolvedFilter(true);
+
+    private void SetUnresolvedFilter(bool syntaxOnly)
+    {
+        var next = syntaxOnly && HasSyntaxErrorUnresolved;
+        if (IsUnresolvedFilterSyntaxOnly == next) return;
+        IsUnresolvedFilterSyntaxOnly = next;
+        RebuildUnresolvedRows();
+    }
+
+    [RelayCommand]
+    private void ShowUnresolved() => ShowUnresolved(preferSyntaxOnly: true);
+
+    public void ShowUnresolved(bool preferSyntaxOnly)
+    {
+        if (!HasUnresolved) return;
+        SetUnresolvedFilter(preferSyntaxOnly);
+        SignalMode = false;
+        ActiveTab = ProjectDrawerTab.Evidence;
+        IsUnresolvedExpanded = true;
+        ScrollToUnresolvedRequested?.Invoke();
+    }
+
+    public void ReportRescan()
+    {
+        _rescanned = true;
+        RefreshCoverage();
+    }
+
+    private void RefreshCoverage()
+    {
+        HasPartialCoverage = _coverage?.Status == ProjectMapBuildStatus.Partial;
+        PartialCoverageText = _coverage is null || (!_rescanned && _coverage.Status == ProjectMapBuildStatus.Complete)
+            ? string.Empty : MapCoverageSummary.Format(_coverage, _rescanned);
     }
 }
 

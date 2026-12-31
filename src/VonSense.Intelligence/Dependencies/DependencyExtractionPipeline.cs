@@ -335,6 +335,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
             return ProjectMapSnapshot.EmptyRepo(key, request.Target);
         }
 
+        if (headList.ConflictedPaths.Count > 0) skipReasons.TryAdd("Unmerged index entries.", 0);
         var headPathTruncated = headList.Status == ProjectSnapshotListStatus.Truncated;
         var basePathTruncated = baseList.Status == ProjectSnapshotListStatus.Truncated;
         if (headPathTruncated) skipReasons.TryAdd("Head snapshot path limit reached (50,000 entries / 8 MiB).", 0);
@@ -471,7 +472,11 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
             ReverseScanComplete: !headPathTruncated && headSideResult.IsComplete && !graphTruncated,
             SkipReasons: skipReasons.Keys.OrderBy(s => s, StringComparer.Ordinal).ToArray(),
             ErrorMessage: null,
-            HasPendingInRepoUnresolved: hasPendingInRepo);
+            HasPendingInRepoUnresolved: hasPendingInRepo)
+        {
+            EligibleFiles = headPathTruncated ? null : headSideResult.EligibleFiles,
+            SyntaxErrorFileCount = headSideResult.SyntaxErrorFileCount
+        };
 
         var snapshot = new ProjectMapSnapshot(
             SnapshotKey: key,
@@ -939,7 +944,8 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
 
         ct.ThrowIfCancellationRequested();
         return BindSide(extractedByFile, allPathsSet, allPathsCaseInsensitive, fileToModuleId,
-            side, unresolved, unresolvedTruncated, skipReasons, scannedCount, sideComplete, hasSyntaxErrors, ct);
+            side, unresolved, unresolvedTruncated, skipReasons, scannedCount, sideComplete, hasSyntaxErrors, ct)
+            with { EligibleFiles = candidates.Count };
     }
 
     // 阶段二：结合当前快照清单同步绑定目标。
@@ -958,6 +964,7 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
         CancellationToken ct)
     {
         const int unresolvedCap = MaxRetainedUnresolvedPerSide;
+        int syntaxErrorFileCount = 0;
 
         // 建立 package.json 包名 -> 清单路径索引（用于 workspace: 绑定）
         var packagesByName = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -1019,11 +1026,12 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
 
             if (result.HasSyntaxErrors)
             {
+                syntaxErrorFileCount++;
                 TryAddUnresolved(
                     unresolved,
                     new UnresolvedReference(
                         normPath,
-                        1,
+                        Math.Max(1, result.FirstSyntaxErrorLine ?? 1),
                         normPath,
                         UnresolvedReason.SyntaxErrorPartial,
                         "File had syntax errors; partial declarations extracted",
@@ -1084,7 +1092,8 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
                             hint,
                             decl.UnresolvedDetail,
                             Side: side,
-                            IsConditional: decl.IsConditional),
+                            IsConditional: decl.IsConditional,
+                            ReferenceKind: decl.Kind),
                         unresolvedCap,
                         ref unresolvedTruncated,
                         skipReasons);
@@ -1150,7 +1159,8 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
             Volatile.Write(ref sideComplete, false);
         }
 
-        return new SideBindingResult(evidences, unresolved, scannedCount, sideComplete, hasSyntaxErrors);
+        return new SideBindingResult(evidences, unresolved, scannedCount, sideComplete, hasSyntaxErrors)
+            { SyntaxErrorFileCount = syntaxErrorFileCount };
     }
 
     private static void BindCsprojReference(
@@ -2521,6 +2531,8 @@ public sealed class DependencyExtractionPipeline : IProjectMapService
         bool IsComplete,
         bool HasSyntaxErrors)
     {
+        public int EligibleFiles { get; init; }
+        public int SyntaxErrorFileCount { get; init; }
         public static SideBindingResult Empty { get; } = new([], [], 0, true, false);
     }
 

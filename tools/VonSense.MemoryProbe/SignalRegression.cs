@@ -33,6 +33,14 @@ internal static partial class Program
         badge.Open.Execute(null);
         if (!vm.ProjectDrawer.SignalMode || vm.ProjectDrawer.SignalRows.Count < 2 || !vm.ProjectDrawer.IsSignalFilterHub)
             throw new InvalidDataException("Expected Core fan-in evidence.");
+        var panel = vm.ProjectDrawer;
+        if (panel.PreviousSignalCommand.CanExecute(null) || panel.NextSignalCommand.CanExecute(null))
+            throw new InvalidDataException("Single-page signal evidence must disable both paging commands.");
+        panel.RetryBuildCommand.Execute(null);
+        for (var i = 0; i < 400 && panel.IsMapLoading; i++) await Task.Delay(25);
+        if (!panel.SignalMode || !panel.IsSignalFilterHub || panel.IsMapLoading ||
+            panel.PartialCoverageText != VonSense.Core.Helpers.MapCoverageSummary.Format(map.Snapshot!.Coverage, rescanned: true))
+            throw new InvalidDataException("Manual rescan lost the signal context or result.");
         // Drawer category switch back to All
         vm.ProjectDrawer.FilterSignalsAllCommand.Execute(null);
         if (!vm.ProjectDrawer.IsSignalFilterAll || vm.ProjectDrawer.SignalRows.Count < 2)
@@ -68,6 +76,13 @@ internal static partial class Program
 
         map.SelectNode(app);
         if (!map.Chain.Contains(core.Id)) throw new InvalidDataException($"Expected App -> Core. {subject} marked={map.Snapshot?.Signals?.Get(subject).Mark} chain={string.Join(',',map.Chain)} status={map.SignalStatus} loading={map.IsLoading}, error={map.Snapshot?.Coverage.ErrorMessage}");
+
+        panel.ShowChain(subject, []);
+        map.RetryBuildCommand.Execute(null);
+        for (var i = 0; i < 400 && panel.IsMapLoading; i++) await Task.Delay(25);
+        if (panel.IsMapLoading || !panel.TryGetChainSubject(out var refreshed) || refreshed != subject || panel.SignalRows.Count == 0)
+            throw new InvalidDataException("Rescan did not recompute downstream evidence.");
+        panel.ShowSignals(map.Present(subject), SignalKind.All);
 
         // Hot-switch localization updates SignalCoverage, SignalTitle, SignalStatus, and list-view badge tooltips
         var model = vm.ProjectDrawer;

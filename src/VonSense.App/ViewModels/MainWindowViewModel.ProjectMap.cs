@@ -53,7 +53,12 @@ public sealed partial class MainWindowViewModel
 
         InitializeSignals();
         ProjectMap.SwitchToWorkingTreeRequested += () => _ = SwitchProjectMapToWorkingTreeAsync();
-        ProjectMap.RetryBuildRequested += () => _ = LoadProjectMapAsync(forceRebuild: true);
+        ProjectMap.RetryBuildRequested += () => _ = RescanProjectMapAsync();
+        ProjectMap.ShowDetailsRequested += syntaxOnly =>
+        {
+            IsProjectDrawerVisible = true;
+            ProjectDrawer.ShowUnresolved(syntaxOnly);
+        };
         ProjectMap.ReturnToCodeRequested += () => ReturnFromProjectMapToCode();
         ProjectMap.ScopeChangedByUser += OnProjectMapScopeChangedByUser;
         ProjectMap.NodeSelected += OnProjectMapNodeSelected;
@@ -82,7 +87,7 @@ public sealed partial class MainWindowViewModel
         ProjectDrawer.RelationClicked += row => _ = OpenRelationRowAsync(row);
         ProjectDrawer.EvidenceClicked += ev => _ = OpenEvidenceLocationAsync(ev);
         ProjectDrawer.UnresolvedClicked += u => _ = OpenUnresolvedLocationAsync(u);
-        ProjectDrawer.RetryBuildRequested += () => _ = LoadProjectMapAsync(forceRebuild: true);
+        ProjectDrawer.RetryBuildRequested += () => _ = RescanProjectMapAsync();
         ProjectDrawer.CloseRequested += () => CloseProjectDrawer(restoreMapFocus: IsProjectMapActive);
     }
 
@@ -320,7 +325,10 @@ public sealed partial class MainWindowViewModel
     public Task LoadProjectMapAsync(bool forceRebuild = false, bool preserveSignals = false) =>
         _mapBuildOp.RunAsync(ct => LoadProjectMapCoreAsync(forceRebuild, preserveSignals, ct));
 
-    private async Task LoadProjectMapCoreAsync(bool forceRebuild, bool preserveSignals, CancellationToken ct)
+    private Task RescanProjectMapAsync() =>
+        _mapBuildOp.RunAsync(ct => LoadProjectMapCoreAsync(true, true, ct, manual: true));
+
+    private async Task LoadProjectMapCoreAsync(bool forceRebuild, bool preserveSignals, CancellationToken ct, bool manual = false)
     {
         if (!HasRepo || ActiveRepoTab is not { } owner) return;
 
@@ -374,6 +382,11 @@ public sealed partial class MainWindowViewModel
             }
 
             ProjectDrawer.LoadSnapshot(snapshot, state.ExpandedDirectories, preserveSignals);
+            if (manual)
+            {
+                ProjectMap.ReportRescan();
+                ProjectDrawer.ReportRescan();
+            }
             if (ProjectMap.ViewGraph is null) ProjectDrawer.ClearEdgeEvidence(null);
             if (!IsProjectMapActive && ActiveTab is not null && IsProjectDrawerVisible)
             {
@@ -388,6 +401,8 @@ public sealed partial class MainWindowViewModel
                         snapshot, selNode, vg.Nodes, vg.Edges, ProjectMap.ShowCandidateLayer));
                 }
             }
+            if (preserveSignals && snapshot.Signals != null)
+                await RefreshChainEvidenceAsync(snapshot, ct);
         }
         catch (OperationCanceledException)
         {
@@ -395,11 +410,12 @@ public sealed partial class MainWindowViewModel
         }
         catch (Exception ex)
         {
-            if (repoVersion == _repoVersion && ReferenceEquals(ActiveRepoTab, owner))
+            if (!ct.IsCancellationRequested && buildId == _mapBuildVersion && repoVersion == _repoVersion && ReferenceEquals(ActiveRepoTab, owner))
             {
                 var failed = ProjectMapSnapshot.Failed(null, target, ex.Message);
                 await ProjectMap.ApplySnapshotAsync(failed, state.FocusChangedOnly, CancellationToken.None);
-                ProjectDrawer.ClearEdgeEvidence(failed);
+                ProjectDrawer.LoadSnapshot(failed, state.ExpandedDirectories);
+                ProjectDrawer.ClearEdgeEvidence(null);
             }
         }
         finally
@@ -467,6 +483,7 @@ public sealed partial class MainWindowViewModel
 
     private void OnProjectMapViewGraphUpdated()
     {
+        if (ProjectMap.IsLoading && ProjectDrawer.SignalMode) return;
         if (ProjectMap.SelectedEdgeId is { } id && ProjectMap.ViewGraph is { } graph &&
             ProjectMap.Snapshot is { } snapshot && graph.Edges.FirstOrDefault(e => e.Id == id) is { } edge)
         {
@@ -727,13 +744,8 @@ public sealed partial class MainWindowViewModel
         await OpenFileAsync(target, file, CodeViewMode.Source, lineNumber, side, asPreview: false, preserveView: false);
     }
 
-    private async Task OpenUnresolvedLocationAsync(UnresolvedReference item)
-    {
-        if (!HasRepo || ActiveRepoTab is not { } owner) return;
-        var target = ProjectMap.Snapshot?.Target ?? ResolveMapTarget(owner);
-        var file = new FileChangeItem(item.SourceFile, null, FileChangeStatus.Unchanged, target is WorkingTreeTarget { StagedOnly: true });
-        await OpenFileAsync(target, file, CodeViewMode.Source, item.LineNumber, item.Side, asPreview: false, preserveView: false);
-    }
+    private Task OpenUnresolvedLocationAsync(UnresolvedReference item) =>
+        OpenSignalLocationAsync(item.SourceFile, item.LineNumber, item.Side);
 
     private void CloseProjectDrawer(bool restoreMapFocus)
     {

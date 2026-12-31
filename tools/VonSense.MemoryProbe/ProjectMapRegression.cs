@@ -71,6 +71,7 @@ internal static partial class Program
         var overviewNodes = vm.ProjectMap.ViewGraph.Nodes.Count;
         var drawer = grid.GetControl<ProjectDrawerControl>("ProjectDrawerControl");
         await CheckSignalInteractionAsync(vm, storage, mapRepo, drawer);
+        await CheckSyntaxDetailsAsync(vm, drawer);
         if (overviewNodes < 3) throw new InvalidDataException($"Expected >= 3 modules, got {overviewNodes}");
         Console.WriteLine($"  project-map clean overview: {overviewNodes} modules, {vm.ProjectMap.ViewGraph.Edges.Count} edges");
 
@@ -127,6 +128,13 @@ internal static partial class Program
         await map.RebuildViewAndLayoutAsync();
         if (panel.CycleReturnId != null) throw new InvalidDataException("New graph retained a cycle return");
         map.SelectNode(hit.Node);
+        // On narrow desktops the window consumes the first Escape to close the overlay.
+        if (vm.IsProjectDrawerVisible && vm.IsProjectDrawerOverlayMode?.Invoke() == true)
+        {
+            canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            if (vm.IsProjectDrawerVisible || !panel.HasCycle)
+                throw new InvalidDataException("Overlay Escape should close only the drawer.");
+        }
         canvas.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         if (panel.HasCycle) throw new InvalidDataException("Escape left cycle visible");
         map.SelectNode(hit.Node);
@@ -506,8 +514,11 @@ internal static partial class Program
             try
             {
                 probe.ShowEdgeEvidence(many, "a", "b", snapshot);
-                expander.IsExpanded = true;
+                probe.ShowChain(new SignalSubject(ProjectMapNodeKind.File, "a.cs"), []);
+                probe.ShowUnresolvedCommand.Execute(null);
                 await LayoutAsync();
+                if (probe.SignalMode || !probe.IsUnresolvedExpanded || !expander.IsExpanded || !unresolved.IsEffectivelyVisible)
+                    throw new InvalidDataException("View details did not reveal unresolved rows from signal mode.");
                 evidence.SelectedIndex = 0;
                 if (jumps != 0 || probe.SelectedEvidenceRow != probe.PagedEvidences[0] ||
                     !probe.UnresolvedHeader.Contains("200") || !probe.UnresolvedHeader.Contains("201"))
@@ -647,5 +658,39 @@ internal static partial class Program
         RunGit(dir, "add", "--", ".");
         RunGit(dir, "commit", "-qm", "initial cpp20 modules repo");
         return dir;
+    }
+
+    private static async Task CheckSyntaxDetailsAsync(MainWindowViewModel vm, ProjectDrawerControl control)
+    {
+        var map = vm.ProjectMap;
+        var panel = vm.ProjectDrawer;
+        var original = map.Snapshot!;
+        var expanded = vm.ActiveRepoTab!.ProjectMapState.ExpandedDirectories;
+        var sample = original with
+        {
+            Coverage = original.Coverage with { Status = ProjectMapBuildStatus.Partial, SyntaxErrorFileCount = 1 },
+            UnresolvedReferences = Enumerable.Range(1, 200)
+                .Select(i => new UnresolvedReference("a.cs", i, "x", UnresolvedReason.NotFound))
+                .Append(new UnresolvedReference("z.cs", 42, "z.cs", UnresolvedReason.SyntaxErrorPartial)).ToArray()
+        };
+        await map.ApplySnapshotAsync(sample, map.FocusChangedOnly);
+        panel.LoadSnapshot(sample, expanded);
+        panel.ShowChain(new SignalSubject(ProjectMapNodeKind.File, "z.cs"), []);
+        vm.IsProjectDrawerVisible = false;
+        map.ShowDetailsCommand.Execute(null);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        if (!map.HasUnresolvedDetails || !vm.IsProjectDrawerVisible || panel.ActiveTab != ProjectDrawerTab.Evidence ||
+            panel.SignalMode || !panel.IsUnresolvedFilterSyntaxOnly || !control.GetControl<Expander>("UnresolvedExpander").IsExpanded ||
+            panel.UnresolvedItems.Count != 1 || panel.UnresolvedItems[0].Model is not { Reason: UnresolvedReason.SyntaxErrorPartial, LineNumber: 42 })
+            throw new InvalidDataException("Map details failed to prioritize the parser error beyond the drawer cap.");
+        panel.FilterUnresolvedAllCommand.Execute(null);
+        if (!panel.IsUnresolvedFilterAll || panel.UnresolvedItems.Count != 200 || panel.UnresolvedCount != 201)
+            throw new InvalidDataException("All unresolved details did not restore the capped list.");
+        panel.FilterUnresolvedSyntaxOnlyCommand.Execute(null);
+        await map.ApplySnapshotAsync(original, map.FocusChangedOnly);
+        panel.LoadSnapshot(original, expanded);
+        if (!panel.IsUnresolvedFilterAll || panel.HasSyntaxErrorUnresolved)
+            throw new InvalidDataException("Syntax filter survived a clean snapshot.");
+        Console.WriteLine("  map details, syntax filter, capped list and snapshot reset passed");
     }
 }

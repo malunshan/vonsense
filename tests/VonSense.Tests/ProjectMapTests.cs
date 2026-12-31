@@ -439,6 +439,7 @@ public sealed class ProjectMapTests : IDisposable
             var snap = await pathPipe.BuildSnapshotAsync(new ProjectMapBuildRequest(repo, new WorkingTreeTarget(false)));
             Assert.Equal(ProjectMapBuildStatus.Partial, snap.Coverage.Status);
             Assert.Null(snap.Coverage.TotalFiles);
+            Assert.Null(snap.Coverage.EligibleFiles);
             Assert.False(snap.Coverage.ReverseScanComplete);
             Assert.False(snap.Coverage.CanShowNoDirectDependenciesMessage);
         }
@@ -1440,6 +1441,8 @@ public sealed class ProjectMapTests : IDisposable
             ChangedFiles: []));
 
         Assert.Equal(ProjectMapBuildStatus.Partial, syntaxSnap.Coverage.Status);
+        Assert.Equal(2100, syntaxSnap.Coverage.SyntaxErrorFileCount);
+        Assert.Equal(2100, syntaxSnap.Coverage.EligibleFiles);
         Assert.Equal(2000, syntaxSnap.UnresolvedReferences.Count);
         Assert.All(syntaxSnap.UnresolvedReferences, u => Assert.Equal(UnresolvedReason.SyntaxErrorPartial, u.Reason));
     }
@@ -1728,10 +1731,12 @@ public sealed class ProjectMapTests : IDisposable
             snapshot.Signals!.Get(new SignalSubject(ProjectMapNodeKind.File, "main.py")).Icons);
         var test = new SignalSubject(ProjectMapNodeKind.File, "tests/sample.py");
         Assert.Empty(snapshot.Signals.Get(test).Evidence);
+        Assert.Equal(1, snapshot.Coverage.EligibleFiles);
         var hits = Intelligence.Signals.SignalDiagnostics.Hits;
         var full = await pipeline.BuildSnapshotAsync(request with { IncludeAllSignals = true });
         Assert.True(Intelligence.Signals.SignalDiagnostics.Hits > hits);
         Assert.Equal(SignalKind.Risk, full.Signals!.Get(test).Icons);
+        Assert.Equal(2, full.Coverage.EligibleFiles);
 
         RunGit(repo, "add", "--", "main.py");
         var staged = request with { Target = new WorkingTreeTarget(true) };
@@ -1740,6 +1745,7 @@ public sealed class ProjectMapTests : IDisposable
         Assert.True(cold.Coverage.TotalBytesRead > 0);
         var hot = await pipeline.BuildSnapshotAsync(staged);
         Assert.Equal(0, hot.Coverage.TotalBytesRead);
+        Assert.Equal(hot.Coverage.ScannedFiles, hot.Coverage.EligibleFiles);
         Assert.Equal(0, hot.Coverage.CollectedDeclarations);
         Assert.Equal(cold.Signals!.Nodes.Count, hot.Signals!.Nodes.Count);
     }
@@ -1765,6 +1771,107 @@ public sealed class ProjectMapTests : IDisposable
             var signals = snapshot.Signals!.Get(new SignalSubject(ProjectMapNodeKind.File, path));
             Assert.Equal(SignalKind.Risk, signals.Icons);
             Assert.Equal(path, Assert.Single(signals.Evidence).Path);
+        }
+    }
+
+    [Theory]
+    [InlineData("class 中文 { int[] a = []; int[] F() => []; }", false)]
+    [InlineData("class C { int[] a = []; int x = ; }", true)]
+    [InlineData("class C { int[] a = []; int x = 1 }", true)]
+    public void EmptyCollectionOnlyIgnoresTheKnownParserRecovery(string source, bool partialExpected)
+    {
+        var extractor = new CSharpUsingCandidateExtractor();
+        var result = extractor.ExtractWithFacts("C.cs", source, out var facts, default);
+        Assert.Equal(partialExpected, result.HasSyntaxErrors);
+        Assert.Equal(partialExpected, facts.Partial);
+        Assert.Equal(partialExpected, Intelligence.Signals.SyntaxSignalWalker.Analyze("C.cs", source).Partial);
+    }
+
+    [Fact]
+    public async Task UsingNotesDoNotReduceCoverageOrInvalidateWarmCaches()
+    {
+        var repo = CreateRepo("using-notes");
+        WriteRepoFile(repo, "Example.cs", """
+            global using System;
+            using static System.Math;
+            using Alias = System.Text;
+            #if DEBUG
+            using System.IO;
+            #endif
+            class Example { int[] Values = []; }
+            """);
+        WriteRepoFile(repo, "README.md", "Example");
+        WriteRepoFile(repo, "Example.csproj", "<Project />");
+        RunGit(repo, "add", ".");
+        using var pipeline = new DependencyExtractionPipeline(_git);
+        var request = new ProjectMapBuildRequest(repo, new WorkingTreeTarget(), ForceRebuild: true);
+        var first = await pipeline.BuildSnapshotAsync(request);
+        Assert.Equal(3, first.Coverage.TotalFiles);
+        Assert.Equal(2, first.Coverage.EligibleFiles);
+        Assert.Equal(2, first.Coverage.ScannedFiles);
+        Assert.Equal(0, first.Coverage.SyntaxErrorFileCount);
+        Assert.Equal(ProjectMapBuildStatus.Complete, first.Coverage.Status);
+        Assert.False(first.Coverage.HasPendingInRepoUnresolved);
+        Assert.False(first.Signals!.Partial);
+        Assert.Equal(4, first.UnresolvedReferences.Count);
+        Assert.All(first.UnresolvedReferences, u =>
+        {
+            Assert.Equal(DependencyReferenceKind.CSharpUsingCandidate, u.ReferenceKind);
+            Assert.Equal(UnresolvedReason.ConditionalOrVariable, u.Reason);
+            Assert.False(u.IsPendingInRepo);
+        });
+        var hits = Intelligence.Signals.SignalDiagnostics.Hits;
+        var warm = await pipeline.BuildSnapshotAsync(request);
+        Assert.True(Intelligence.Signals.SignalDiagnostics.Hits > hits);
+        Assert.False(warm.Signals!.Partial);
+
+        WriteRepoFile(repo, "Example.csproj", "<Project><ItemGroup><ProjectReference Include='$(Other)' /></ItemGroup></Project>");
+        WriteRepoFile(repo, "Example.cs", "class Example { int[] a = []; int x = ; }");
+        var broken = await pipeline.BuildSnapshotAsync(request);
+        Assert.Contains(broken.UnresolvedReferences, u => u.ReferenceKind == DependencyReferenceKind.ProjectReference &&
+            u.Reason == UnresolvedReason.ConditionalOrVariable && u.IsPendingInRepo);
+        Assert.True(broken.Signals!.Partial);
+        Assert.Equal(1, broken.Coverage.SyntaxErrorFileCount);
+        Assert.Contains(broken.UnresolvedReferences, u => u.Reason == UnresolvedReason.SyntaxErrorPartial);
+        var summary = MapCoverageSummary.Format(broken.Coverage);
+        Assert.Contains("2 / 2", summary);
+        Assert.Contains(Core.Localization.AppLocalization.Format("Map_SyntaxCount", 1), summary);
+    }
+
+    [Fact]
+    public void CoverageSummaryGroupsLimitsAndHandlesUnknownFileCounts()
+    {
+        var report = new MapCoverageReport(ProjectMapBuildStatus.Partial, 3, null, 3, 100, 2, false, false,
+            ["Head snapshot path limit reached", "Base snapshot enumeration failed: error", "Unmerged index entries.",
+             "Read byte budget reached", "Skipped file over 512 KiB: a.cs", "Skipped file over 512 KiB: b.cs"]);
+        var text = MapCoverageSummary.Format(report);
+        foreach (var key in new[] { "Map_TotalUnknown", "Map_PathLimit", "Map_BaseFailed", "Map_Conflict", "Map_ReadLimit", "Map_ReadFailed" })
+        {
+            var label = Core.Localization.AppLocalization.GetString(key);
+            Assert.Contains(label, text);
+            Assert.Equal(text.IndexOf(label, StringComparison.Ordinal), text.LastIndexOf(label, StringComparison.Ordinal));
+        }
+        Assert.Contains("3 / 4", MapCoverageSummary.Format(report with { TotalFiles = 4 }));
+    }
+
+    [Theory]
+    [InlineData("Sample.cs", "class C {\n int[] a = [];\n int x = ;\n int y = ;\n}", 3)]
+    [InlineData("sample.js", "const a = 1;\nconst b = 2;\nconst c = ;\nconst d = ;", 3)]
+    [InlineData("sample.ts", "const a: number = 1;\nconst b: number = ;", 2)]
+    [InlineData("Sample.csproj", "<Project>\n<ItemGroup>\n</Project>", 3)]
+    [InlineData("package.json", "{\n  \"name\": \"hello\",\n  \"bad\": ]\n}", 3)]
+    public async Task SyntaxDetailsPointToFirstRealError(string path, string content, int expected)
+    {
+        var repo = CreateRepo("first-error");
+        WriteRepoFile(repo, path, content);
+        using var pipeline = new DependencyExtractionPipeline(_git);
+        var request = new ProjectMapBuildRequest(repo, new WorkingTreeTarget(), ForceRebuild: true);
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var snapshot = await pipeline.BuildSnapshotAsync(request);
+            var error = Assert.Single(snapshot.UnresolvedReferences, item => item.Reason == UnresolvedReason.SyntaxErrorPartial);
+            Assert.Equal(expected, error.LineNumber);
+            Assert.Equal(path, error.SourceFile);
         }
     }
 }

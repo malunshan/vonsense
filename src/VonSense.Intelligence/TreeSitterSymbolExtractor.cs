@@ -1142,4 +1142,42 @@ public static class TreeSitterSymbolExtractor
          (sourceCode.Contains('#') && sourceCode.Contains("import", StringComparison.Ordinal)))
             ? SanitizeCppModuleExports(sourceCode)
             : sourceCode;
+
+    internal static bool HasRealSyntaxError(Node root, SupportedSyntaxLanguage language, string source) =>
+        FindFirstRealSyntaxErrorLine(root, language, source).HasValue;
+
+    internal static int? FindFirstRealSyntaxErrorLine(Node root, SupportedSyntaxLanguage language, string source)
+    {
+        if (!root.HasError) return null;
+
+        var pending = new Stack<Node>();
+        pending.Push(root);
+        while (pending.TryPop(out var node))
+        {
+            // A whole-file ERROR can wrap more precise errors (e.g. unsafe C# casts).
+            if (node.IsMissing || (node.IsError && !ReferenceEquals(node, root)))
+                return Math.Max(1, node.StartPosition.Row + 1);
+            var children = node.Children;
+            // The bundled grammar hides MISSING _identifier_token inside a zero-width
+            // identifier. The wrapper has HasError but does not expose IsMissing.
+            if (language == SupportedSyntaxLanguage.CSharp &&
+                node.Type == "element_binding_expression" && node.EndIndex == node.StartIndex + 2 &&
+                node.EndIndex <= source.Length && source.AsSpan(node.StartIndex, 2).SequenceEqual("[]") &&
+                children is [{ Type: "[", HasError: false }, { Type: "argument", HasError: true, IsError: false, IsMissing: false } argument,
+                             { Type: "]", HasError: false }] &&
+                argument.Children is [{ Type: "identifier", HasError: true, IsError: false, Children.Count: 0 } id] &&
+                id.StartIndex == node.StartIndex + 1 && id.EndIndex == id.StartIndex &&
+                argument.StartIndex == id.StartIndex && argument.EndIndex == id.EndIndex)
+                continue;
+
+            var before = pending.Count;
+            for (var i = children.Count - 1; i >= 0; i--)
+            {
+                var child = children[i];
+                if (child.HasError || child.IsError || child.IsMissing) pending.Push(child);
+            }
+            if (pending.Count == before) return Math.Max(1, node.StartPosition.Row + 1);
+        }
+        return root.IsError ? Math.Max(1, root.StartPosition.Row + 1) : null;
+    }
 }

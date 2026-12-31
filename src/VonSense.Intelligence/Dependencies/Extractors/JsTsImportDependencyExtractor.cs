@@ -46,7 +46,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         }
 
         var declarations = new List<RawDependencyDeclaration>();
-        var hasSyntaxError = false;
+        int? firstSyntaxErrorLine = null;
 
         try
         {
@@ -57,10 +57,10 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
                 return RawExtractionResult.Empty(Id, RuleVersion);
             }
 
-            hasSyntaxError = root.HasError;
+            firstSyntaxErrorLine = TreeSitterSymbolExtractor.FindFirstRealSyntaxErrorLine(root, langKind, content);
             if (analyze)
             {
-                try { facts = Signals.SyntaxSignalWalker.Walk(root, TreeSitterSymbolExtractor.DetectLanguage(filePath), ct); }
+                try { facts = Signals.SyntaxSignalWalker.Walk(root, langKind, ct, content, firstSyntaxErrorLine.HasValue); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { facts = new([], true); }
             }
             var scopes = new Stack<HashSet<string>>();
@@ -74,7 +74,7 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
         }
         catch
         {
-            hasSyntaxError = true;
+            firstSyntaxErrorLine = 1;
         }
 
         return new RawExtractionResult(
@@ -82,8 +82,11 @@ public sealed class JsTsImportDependencyExtractor : ISharedSyntaxExtractor
             RuleVersion,
             declarations,
             [],
-            HasSyntaxErrors: hasSyntaxError,
-            EstimatedBytes: 128 + declarations.Sum(d => 128 + d.RawText.Length * 2 + d.Specifier.Length * 2));
+            HasSyntaxErrors: firstSyntaxErrorLine.HasValue,
+            EstimatedBytes: 128 + declarations.Sum(d => 128 + d.RawText.Length * 2 + d.Specifier.Length * 2))
+        {
+            FirstSyntaxErrorLine = firstSyntaxErrorLine
+        };
     }
 
     private static void WalkNode(

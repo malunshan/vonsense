@@ -23,6 +23,7 @@ public partial class ProjectDrawerControl : UserControl
         DetachViewModel();
         _vm = vm;
         DataContext = vm;
+        vm.ScrollToUnresolvedRequested += OnScrollToUnresolved;
         vm.ScrollToTreeRowRequested += OnScrollToTreeRowRequested;
     }
 
@@ -41,6 +42,7 @@ public partial class ProjectDrawerControl : UserControl
     private void DetachViewModel()
     {
         if (_vm is null) return;
+        _vm.ScrollToUnresolvedRequested -= OnScrollToUnresolved;
         _vm.ScrollToTreeRowRequested -= OnScrollToTreeRowRequested;
         _vm = null;
     }
@@ -112,4 +114,16 @@ public partial class ProjectDrawerControl : UserControl
     }
 
     private void OnShowSignals(object? sender, RoutedEventArgs e) => _vm?.ShowCurrentSignals();
+
+    private void OnScrollToUnresolved()
+    {
+        var vm = _vm;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (vm is not { IsUnresolvedExpanded: true, HasUnresolved: true } || !ReferenceEquals(vm, _vm)) return;
+            UnresolvedList.ScrollIntoView(0);
+            UnresolvedList.BringIntoView();
+            UnresolvedList.Focus();
+        }, DispatcherPriority.Loaded);
+    }
 }

@@ -12,17 +12,18 @@ public static class SyntaxSignalWalker
             TreeSitterSymbolExtractor.TryGetLanguage(kind) is not { } lang) return new([], true);
         using var parser = new Parser(lang);
         using var tree = parser.Parse(TreeSitterSymbolExtractor.PrepareSourceForParsing(kind, text));
-        return tree?.RootNode is { } root ? Walk(root, kind, ct) : new([], true);
+        return tree?.RootNode is { } root ? Walk(root, kind, ct, text) : new([], true);
     }
 
-    internal static ContentFacts Walk(Node root, SupportedSyntaxLanguage language, CancellationToken ct)
+    internal static ContentFacts Walk(Node root, SupportedSyntaxLanguage language, CancellationToken ct,
+        string source = "", bool? syntaxError = null)
     {
         var items = new List<SignalEvidence>();
         var types = new HashSet<string>(StringComparer.Ordinal);
         var deferred = new List<(string RequiredType, SignalEvidence Evidence)>();
         var deferredCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         int visited = 0, score = 1, depth = 0, maxDepth = 0, longest = 0;
-        bool partial = root.HasError;
+        bool partial = syntaxError ?? TreeSitterSymbolExtractor.HasRealSyntaxError(root, language, source);
         var python = language == SupportedSyntaxLanguage.Python ? new PythonSignalRules() : null;
         void Add(SignalEvidence e)
         {

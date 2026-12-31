@@ -569,8 +569,8 @@
   <data name="Map_EdgeAdded" xml:space="preserve"><value>Added</value></data>
   <data name="Map_EdgeRemoved" xml:space="preserve"><value>Removed</value></data>
   <data name="Map_TotalUnknown" xml:space="preserve"><value>unknown total</value></data>
-  <data name="Map_PartialCoverageBanner" xml:space="preserve"><value>Partial coverage: scanned {0} of {1} files.</value></data>
-  <data name="Map_PartialCoverageBannerWithReasons" xml:space="preserve"><value>Partial coverage: scanned {0} of {1} files ({2}).</value></data>
+  <data name="Map_PartialCoverageBanner" xml:space="preserve"><value>Partial results. Scanned {0} / {1} eligible files.</value></data>
+  <data name="Map_PartialCoverageBannerWithReasons" xml:space="preserve"><value>Partial results. Scanned {0} / {1} eligible files. {2}</value></data>
   <data name="Map_HardLimitFallback" xml:space="preserve"><value>Scope has {0} nodes and {1} edges (over the 48/96 canvas limit). Showing virtualized list; drill into a folder to return to the canvas.</value></data>
   <data name="Map_SoftLimitCollapsed" xml:space="preserve"><value>Showing {0} of {1} nodes and {2} of {3} edges for readability.</value></data>
   <data name="Map_SideOld" xml:space="preserve"><value>Base</value></data>
@@ -595,7 +595,7 @@
   <data name="Unresolved_DynamicOrMacro" xml:space="preserve"><value>Dynamic / Macro</value></data>
   <data name="Unresolved_ConditionalOrVariable" xml:space="preserve"><value>Conditional / Variable</value></data>
   <data name="Unresolved_ConflictedIndex" xml:space="preserve"><value>Merge conflict</value></data>
-  <data name="Unresolved_SyntaxErrorPartial" xml:space="preserve"><value>Partial syntax</value></data>
+  <data name="Unresolved_SyntaxErrorPartial" xml:space="preserve"><value>Incomplete parse</value></data>
   <data name="Unresolved_BudgetExceeded" xml:space="preserve"><value>Budget limit</value></data>
   <data name="Map_OpenFileBtn" xml:space="preserve"><value>Open</value></data>
   <data name="Map_FileStatusAdded" xml:space="preserve"><value>Added</value></data>
@@ -636,7 +636,7 @@
   <data name="Signal_Resource" xml:space="preserve"><value>Resource</value></data>
   <data name="Signal_Transaction" xml:space="preserve"><value>Transaction</value></data>
   <data name="Signal_Excluded" xml:space="preserve"><value>Excluded {0}</value></data>
-  <data name="Signal_Partial" xml:space="preserve"><value>Partial coverage</value></data>
+  <data name="Signal_Partial" xml:space="preserve"><value>Some signals may be missing</value></data>
   <data name="Signal_Missing" xml:space="preserve"><value>Insufficient C# file-level structural evidence</value></data>
   <data name="Signal_Module" xml:space="preserve"><value>Project dependencies only</value></data>
   <data name="Signal_Empty" xml:space="preserve"><value>No matching signals in this scope</value></data>
@@ -679,4 +679,22 @@
   <data name="Drawer_CycleReturn" xml:space="preserve"><value>Return to cycle</value></data>
   <data name="Drawer_CycleMemberTip" xml:space="preserve"><value>Select this cycle member on the map</value></data>
   <data name="Drawer_CycleEdgeTip" xml:space="preserve"><value>View declaration evidence for this dependency</value></data>
+  <data name="Map_Rescan" xml:space="preserve"><value>Rescan</value></data>
+  <data name="Map_Scanning" xml:space="preserve"><value>Scanning…</value></data>
+  <data name="Map_Details" xml:space="preserve"><value>View details</value></data>
+  <data name="Map_Rescanned" xml:space="preserve"><value>Rescan finished. {0}</value></data>
+  <data name="Map_Complete" xml:space="preserve"><value>All eligible files scanned.</value></data>
+  <data name="Map_SyntaxCount" xml:space="preserve"><value>Parser limitations in {0} file(s)</value></data>
+  <data name="Map_PathLimit" xml:space="preserve"><value>Snapshot path limit reached</value></data>
+  <data name="Map_BaseFailed" xml:space="preserve"><value>Could not list baseline files</value></data>
+  <data name="Map_Conflict" xml:space="preserve"><value>Unmerged files</value></data>
+  <data name="Map_ReadLimit" xml:space="preserve"><value>Read limit reached</value></data>
+  <data name="Map_ReadFailed" xml:space="preserve"><value>Some files were too large or unreadable</value></data>
+  <data name="Map_AnalysisLimit" xml:space="preserve"><value>Analysis budget reached</value></data>
+  <data name="Map_DetailLimit" xml:space="preserve"><value>Some details were omitted</value></data>
+  <data name="Map_ChangesFailed" xml:space="preserve"><value>Could not list changed files</value></data>
+  <data name="Map_SyntaxDetail" xml:space="preserve"><value>The parser recovered only some declarations.</value></data>
+  <data name="Map_UsingNote" xml:space="preserve"><value>This using directive is excluded from candidate matching.</value></data>
+  <data name="Drawer_UnresolvedAll" xml:space="preserve"><value>All ({0})</value></data>
+  <data name="Drawer_UnresolvedSyntax" xml:space="preserve"><value>Incomplete parses ({0})</value></data>
 </root>

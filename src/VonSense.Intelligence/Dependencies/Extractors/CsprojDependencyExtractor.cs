@@ -27,7 +27,7 @@ public sealed class CsprojDependencyExtractor : IDependencyExtractor
         }
 
         var declarations = new List<RawDependencyDeclaration>();
-        var hasSyntaxError = false;
+        int? firstSyntaxErrorLine = null;
         var conditionStack = new Stack<string?>();
 
         var settings = new XmlReaderSettings
@@ -112,9 +112,9 @@ public sealed class CsprojDependencyExtractor : IDependencyExtractor
         {
             throw;
         }
-        catch (XmlException)
+        catch (XmlException ex)
         {
-            hasSyntaxError = true;
+            firstSyntaxErrorLine = ex.LineNumber > 0 ? ex.LineNumber : 1;
         }
 
         return new RawExtractionResult(
@@ -123,8 +123,11 @@ public sealed class CsprojDependencyExtractor : IDependencyExtractor
             declarations,
             [],
             PackageName: null,
-            HasSyntaxErrors: hasSyntaxError,
-            EstimatedBytes: EstimateBytes(declarations));
+            HasSyntaxErrors: firstSyntaxErrorLine.HasValue,
+            EstimatedBytes: EstimateBytes(declarations))
+        {
+            FirstSyntaxErrorLine = firstSyntaxErrorLine
+        };
     }
 
     private static string? CombineConditions(Stack<string?> stack, string? selfCondition)

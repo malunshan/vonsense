@@ -255,6 +255,17 @@
                    IsVisible="{Binding SignalCoverage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                    Text="{Binding SignalCoverage}"
                    TextWrapping="Wrap" />
+        <StackPanel DockPanel.Dock="Top" Margin="8,2,8,4" Spacing="4">
+          <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource FgSecondary}"
+                     IsVisible="{Binding PartialCoverageText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     Text="{Binding PartialCoverageText}" />
+          <WrapPanel IsEnabled="{Binding !IsMapLoading}">
+            <Button Classes="pill compact" FontSize="11" Margin="0,0,6,0"
+                    Content="{Binding RescanLabel}" Command="{Binding RetryBuildCommand}" />
+            <Button Classes="pill compact" FontSize="11" IsVisible="{Binding HasUnresolved}"
+                    Content="{loc:Tr Map_Details}" Command="{Binding ShowUnresolvedCommand}" />
+          </WrapPanel>
+        </StackPanel>
         <Grid>
           <DockPanel IsVisible="{Binding SignalMode}">
             <StackPanel DockPanel.Dock="Top" Margin="8,4" Spacing="5">
@@ -332,21 +343,6 @@
             </ListBox>
           </DockPanel>
       <Grid IsVisible="{Binding !SignalMode}" RowDefinitions="Auto,Auto,*,Auto">
-        <!-- 部分覆盖提示与重试 -->
-        <Border Grid.Row="0"
-                IsVisible="{Binding HasPartialCoverage}"
-                Margin="8,8,8,0"
-                Padding="8,6"
-                CornerRadius="6"
-                Background="{DynamicResource BgCanvas}"
-                BorderBrush="{DynamicResource BorderSubtle}"
-                BorderThickness="1">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-            <TextBlock Grid.Column="0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Text="{Binding PartialCoverageText}" />
-            <Button Grid.Column="1" Classes="pill compact" FontSize="10.5" Content="{loc:Tr Map_RetryBtn}" Command="{Binding RetryBuildCommand}" />
-          </Grid>
-        </Border>
-
         <!-- 选中边标题与分页控件 -->
         <StackPanel Grid.Row="1" Margin="8,8,8,4" Spacing="4"
                     IsVisible="{Binding EvidenceEdgeTitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -410,34 +406,44 @@
         <Expander x:Name="UnresolvedExpander" Grid.Row="3"
                   Margin="6,4,6,6"
                   Header="{Binding UnresolvedHeader}"
-                  IsExpanded="False"
+                  IsExpanded="{Binding IsUnresolvedExpanded, Mode=TwoWay}"
                   HorizontalAlignment="Stretch">
-          <ListBox x:Name="UnresolvedList"
-                   MaxHeight="220"
-                   Classes="compact-list"
-                   ItemsSource="{Binding UnresolvedItems}"
-                   Background="Transparent"
-                   BorderThickness="0"
-                   SelectedItem="{Binding SelectedUnresolvedRow, Mode=TwoWay}"
-                   Tapped="OnRowTapped" KeyDown="OnRowKeyDown">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <VirtualizingStackPanel />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:ProjectUnresolvedRowViewModel">
-                <StackPanel Spacing="1">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                    <TextBlock Grid.Column="0" FontSize="11" TextTrimming="LeadingCharacterEllipsis" Text="{Binding LocationText}" />
-                    <TextBlock Grid.Column="1" FontSize="10" Foreground="{DynamicResource WarningBrush}" Text="{Binding ReasonText}" />
-                  </Grid>
-                  <TextBlock FontFamily="{StaticResource CodeMonoFont}" FontSize="10.5" Foreground="{DynamicResource FgMuted}" TextTrimming="CharacterEllipsis" Text="{Binding RawText}" />
-                  <TextBlock IsVisible="{Binding HasCandidates}" FontSize="10" Foreground="{DynamicResource FgSecondary}" TextTrimming="CharacterEllipsis" Text="{Binding CandidatesText}" />
-                </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
+          <StackPanel Spacing="4">
+            <WrapPanel IsVisible="{Binding ShowUnresolvedFilterBar}">
+              <Button Classes="pill compact" Classes.active="{Binding IsUnresolvedFilterAll}"
+                      Margin="0,0,4,0" FontSize="10.5" Content="{Binding UnresolvedAllLabel}"
+                      Command="{Binding FilterUnresolvedAllCommand}" />
+              <Button Classes="pill compact" Classes.active="{Binding IsUnresolvedFilterSyntaxOnly}"
+                      FontSize="10.5" Content="{Binding UnresolvedSyntaxLabel}"
+                      Command="{Binding FilterUnresolvedSyntaxOnlyCommand}" />
+            </WrapPanel>
+            <ListBox x:Name="UnresolvedList"
+                     MaxHeight="220"
+                     Classes="compact-list"
+                     ItemsSource="{Binding UnresolvedItems}"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     SelectedItem="{Binding SelectedUnresolvedRow, Mode=TwoWay}"
+                     Tapped="OnRowTapped" KeyDown="OnRowKeyDown">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ProjectUnresolvedRowViewModel">
+                  <StackPanel Spacing="1" ToolTip.Tip="{Binding DetailText}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                      <TextBlock Grid.Column="0" FontSize="11" TextTrimming="LeadingCharacterEllipsis" Text="{Binding LocationText}" />
+                      <TextBlock Grid.Column="1" FontSize="10" Foreground="{DynamicResource WarningBrush}" Text="{Binding ReasonText}" />
+                    </Grid>
+                    <TextBlock FontFamily="{StaticResource CodeMonoFont}" FontSize="10.5" Foreground="{DynamicResource FgMuted}" TextTrimming="CharacterEllipsis" Text="{Binding RawText}" />
+                    <TextBlock IsVisible="{Binding HasCandidates}" FontSize="10" Foreground="{DynamicResource FgSecondary}" TextTrimming="CharacterEllipsis" Text="{Binding CandidatesText}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
         </Expander>
       </Grid>
         </Grid>
