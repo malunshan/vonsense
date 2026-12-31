@@ -1739,7 +1739,22 @@
                       Background="{DynamicResource BgElevated}"
                       BorderBrush="{DynamicResource BorderSubtle}"
                       BorderThickness="1,0,0,0">
-                <controls:ProjectDrawerControl x:Name="ProjectDrawerControl" />
+                <Grid>
+                  <controls:ProjectDrawerControl x:Name="ProjectDrawerControl" />
+                  <Border HorizontalAlignment="Left" Width="6" Background="Transparent" Cursor="SizeWestEast"
+                          PointerPressed="OnDrawerResizePressed"
+                          PointerMoved="OnDrawerResizeMoved"
+                          PointerReleased="OnDrawerResizeReleased"
+                          PointerCaptureLost="OnDrawerResizeCaptureLost"
+                          Unloaded="OnDrawerResizeUnloaded">
+                    <Border.Styles>
+                      <Style Selector="Border:pointerover > Border.resize-line, Border.dragging > Border.resize-line">
+                        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                      </Style>
+                    </Border.Styles>
+                    <Border Classes="resize-line" HorizontalAlignment="Left" Width="2" IsHitTestVisible="False" />
+                  </Border>
+                </Grid>
               </Border>
             </Grid>
           </Grid>

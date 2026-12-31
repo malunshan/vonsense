@@ -56,7 +56,8 @@ public partial class MainWindow : Window
         IKeybindingService keybindings,
         IAppStorage storage,
         SyntaxHighlightService syntaxService,
-        WindowBoundsState? initialBounds = null)
+        WindowBoundsState? initialBounds = null,
+        double drawerWidth = WindowBoundsHelper.DefaultProjectDrawerWidth)
     {
         InitializeComponent();
 
@@ -65,6 +66,7 @@ public partial class MainWindow : Window
         _storage = storage;
         _syntaxService = syntaxService;
         _initialBounds = initialBounds;
+        _desiredDrawerWidth = WindowBoundsHelper.NormalizeProjectDrawerWidth(drawerWidth);
         DataContext = vm;
 
         ApplyInitialWindowPlacement(_initialBounds);
@@ -957,6 +959,7 @@ public partial class MainWindow : Window
         }
 
         _isClosingSaved = true;
+        EndDrawerResize();
         CaptureNormalWindowBounds();
         var baseBounds = _lastNormalBounds ?? new WindowBoundsState(
             Position.X,
@@ -968,7 +971,7 @@ public partial class MainWindow : Window
         var toSave = baseBounds with { IsMaximized = WindowState == WindowState.Maximized };
         try
         {
-            Task.Run(() => _storage.SaveWindowBoundsAsync(toSave)).Wait(500);
+            Task.WaitAll([_drawerWrite, Task.Run(() => _storage.SaveWindowBoundsAsync(toSave))], 500);
         }
         catch
         {
@@ -1078,6 +1081,7 @@ public partial class MainWindow : Window
     private void UpdateCommentsDrawerPresentation()
     {
         if (WorkspaceGrid is null) return;
+        if (!_vm.IsProjectDrawerVisible) EndDrawerResize();
         var anyVisible = _vm.IsCommentsDrawerVisible || _vm.IsProjectDrawerVisible;
         if (!anyVisible)
         {
@@ -1090,20 +1094,23 @@ public partial class MainWindow : Window
         var windowWidth = ClientSize.Width > 0 ? ClientSize.Width : Width;
         var hostWidth = CodeAndCommentsGrid.Bounds.Width;
         var useOverlay = WindowBoundsHelper.ShouldOverlayCommentsDrawer(windowWidth, hostWidth);
-        ApplyDrawerPresentation(CommentsDrawer, _vm.IsCommentsDrawerVisible, useOverlay, hostWidth, dockedWidth: 270);
-        ApplyDrawerPresentation(ProjectDrawer, _vm.IsProjectDrawerVisible, useOverlay, hostWidth, dockedWidth: 300);
+        if (_drawerDrag is { } drag && drag.Overlay != useOverlay) EndDrawerResize();
+        ApplyDrawerPresentation(CommentsDrawer, _vm.IsCommentsDrawerVisible, useOverlay,
+            useOverlay ? WindowBoundsHelper.ComputeOverlayDrawerWidth(hostWidth) : 270);
+        ApplyDrawerPresentation(ProjectDrawer, _vm.IsProjectDrawerVisible, useOverlay,
+            WindowBoundsHelper.ClampProjectDrawerWidth(_desiredDrawerWidth, hostWidth, useOverlay));
         CommentsOverlayBackdrop.IsVisible = useOverlay;
     }
 
-    private static void ApplyDrawerPresentation(Border drawer, bool isVisible, bool useOverlay, double hostWidth, double dockedWidth)
+    private static void ApplyDrawerPresentation(Border drawer, bool isVisible, bool useOverlay, double width)
     {
         if (!isVisible) return;
+        drawer.Width = width;
         if (useOverlay)
         {
             Grid.SetColumn(drawer, 0);
             Grid.SetColumnSpan(drawer, 2);
             drawer.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
-            drawer.Width = WindowBoundsHelper.ComputeOverlayDrawerWidth(hostWidth);
             drawer.BoxShadow = new BoxShadows(new BoxShadow
             {
                 OffsetX = -6,
@@ -1118,7 +1125,6 @@ public partial class MainWindow : Window
             Grid.SetColumn(drawer, 1);
             Grid.SetColumnSpan(drawer, 1);
             drawer.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-            drawer.Width = dockedWidth;
             drawer.BoxShadow = default;
         }
     }
@@ -1513,5 +1519,93 @@ public partial class MainWindow : Window
         {
             _vm.ProjectMap.NavigateToScope(item.ScopePath);
         }
+    }
+
+    private sealed record DrawerDrag(IPointer Pointer, Border Handle, double X, double Width, double Desired, bool Overlay);
+    private const double DrawerWidthTolerance = 0.01;
+    private DrawerDrag? _drawerDrag;
+    private double _desiredDrawerWidth;
+    private Task _drawerWrite = Task.CompletedTask;
+
+    private void OnDrawerResizePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Border handle || _drawerDrag != null || e.Pointer.Type != PointerType.Mouse ||
+            e.GetCurrentPoint(handle).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+
+        e.Handled = true;
+        if (e.ClickCount == 2)
+        {
+            var changed = Math.Abs(_desiredDrawerWidth - WindowBoundsHelper.DefaultProjectDrawerWidth) > DrawerWidthTolerance;
+            _desiredDrawerWidth = WindowBoundsHelper.DefaultProjectDrawerWidth;
+            UpdateCommentsDrawerPresentation();
+            if (changed) QueueDrawerWrite();
+            return;
+        }
+
+        var drawer = ProjectDrawer;
+        var width = double.IsFinite(drawer.Width) && drawer.Width > 0 ? drawer.Width : drawer.Bounds.Width;
+        _drawerDrag = new(e.Pointer, handle, e.GetPosition(CodeAndCommentsGrid).X,
+            width, _desiredDrawerWidth, CommentsOverlayBackdrop.IsVisible);
+        handle.Classes.Set("dragging", true);
+        e.Pointer.Capture(handle);
+    }
+
+    private void OnDrawerResizeMoved(object? sender, PointerEventArgs e)
+    {
+        if (_drawerDrag is not { } drag || e.Pointer != drag.Pointer) return;
+        e.Handled = true;
+        var host = CodeAndCommentsGrid;
+        var point = e.GetCurrentPoint(host);
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            EndDrawerResize();
+            return;
+        }
+
+        var target = Math.Clamp(drag.Width + (drag.X - point.Position.X),
+            WindowBoundsHelper.MinProjectDrawerWidth, WindowBoundsHelper.MaxPersistedProjectDrawerWidth);
+        var width = WindowBoundsHelper.ClampProjectDrawerWidth(target, host.Bounds.Width, drag.Overlay);
+        _desiredDrawerWidth = width >= WindowBoundsHelper.MinProjectDrawerWidth &&
+            Math.Abs(width - drag.Width) > DrawerWidthTolerance ? width : drag.Desired;
+        if (Math.Abs(width - ProjectDrawer.Width) > DrawerWidthTolerance)
+            ProjectDrawer.Width = width;
+    }
+
+    private void OnDrawerResizeReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_drawerDrag?.Pointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+        e.Handled = true;
+        EndDrawerResize();
+    }
+
+    private void OnDrawerResizeCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_drawerDrag?.Pointer == e.Pointer) EndDrawerResize();
+    }
+
+    private void OnDrawerResizeUnloaded(object? sender, RoutedEventArgs e)
+    {
+        if (_drawerDrag?.Handle == sender) EndDrawerResize();
+    }
+
+    private void EndDrawerResize()
+    {
+        if (_drawerDrag is not { } drag) return;
+        _drawerDrag = null;
+        drag.Handle.Classes.Set("dragging", false);
+        if (drag.Pointer.Captured == drag.Handle) drag.Pointer.Capture(null);
+        if (Math.Abs(_desiredDrawerWidth - drag.Desired) > DrawerWidthTolerance) QueueDrawerWrite();
+    }
+
+    private void QueueDrawerWrite()
+    {
+        var previous = _drawerWrite;
+        var width = _desiredDrawerWidth;
+        _drawerWrite = Task.Run(async () =>
+        {
+            await previous;
+            try { await _storage.SaveProjectDrawerWidthAsync(width); }
+            catch { /* A failed preference write must not interrupt the next resize. */ }
+        });
     }
 }

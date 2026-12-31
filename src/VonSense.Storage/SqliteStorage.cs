@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using VonSense.Core.Helpers;
 using VonSense.Core.Interfaces;
 using VonSense.Core.Models;
 
@@ -585,16 +586,21 @@ public sealed class SqliteStorage : IAppStorage
 
     private const string WindowBoundsSettingKey = "window_bounds";
 
-    public async Task<WindowBoundsState?> GetWindowBoundsAsync(CancellationToken ct = default)
+    private async Task<string?> ReadSettingAsync(string key, CancellationToken ct)
     {
         await InitializeAsync(ct).ConfigureAwait(false);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT value FROM app_settings WHERE key = $k;";
-        cmd.Parameters.AddWithValue("$k", WindowBoundsSettingKey);
+        cmd.Parameters.AddWithValue("$k", key);
 
         var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        var raw = Convert.ToString(scalar, CultureInfo.InvariantCulture);
+        return Convert.ToString(scalar, CultureInfo.InvariantCulture);
+    }
+
+    public async Task<WindowBoundsState?> GetWindowBoundsAsync(CancellationToken ct = default)
+    {
+        var raw = await ReadSettingAsync(WindowBoundsSettingKey, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(raw))
         {
             return null;
@@ -610,7 +616,10 @@ public sealed class SqliteStorage : IAppStorage
         }
     }
 
-    public async Task SaveWindowBoundsAsync(WindowBoundsState bounds, CancellationToken ct = default)
+    public Task SaveWindowBoundsAsync(WindowBoundsState bounds, CancellationToken ct = default) =>
+        WriteSettingAsync(WindowBoundsSettingKey, JsonSerializer.Serialize(bounds, StorageJsonContext.Default.WindowBoundsState), ct);
+
+    private async Task WriteSettingAsync(string key, string value, CancellationToken ct)
     {
         await InitializeAsync(ct).ConfigureAwait(false);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -620,8 +629,8 @@ public sealed class SqliteStorage : IAppStorage
             VALUES ($k, $v)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value;
             """;
-        cmd.Parameters.AddWithValue("$k", WindowBoundsSettingKey);
-        cmd.Parameters.AddWithValue("$v", JsonSerializer.Serialize(bounds, StorageJsonContext.Default.WindowBoundsState));
+        cmd.Parameters.AddWithValue("$k", key);
+        cmd.Parameters.AddWithValue("$v", value);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -695,4 +704,18 @@ public sealed class SqliteStorage : IAppStorage
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return remove ? null : new(subject, role, suppress);
     }
+
+    private const string ProjectDrawerWidthKey = "project_drawer_width";
+
+    public async Task<double> GetProjectDrawerWidthAsync(CancellationToken ct = default)
+    {
+        var raw = await ReadSettingAsync(ProjectDrawerWidthKey, ct).ConfigureAwait(false);
+        return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var width)
+            ? WindowBoundsHelper.NormalizeProjectDrawerWidth(width)
+            : WindowBoundsHelper.DefaultProjectDrawerWidth;
+    }
+
+    public Task SaveProjectDrawerWidthAsync(double width, CancellationToken ct = default) =>
+        WriteSettingAsync(ProjectDrawerWidthKey,
+            WindowBoundsHelper.NormalizeProjectDrawerWidth(width).ToString(CultureInfo.InvariantCulture), ct);
 }

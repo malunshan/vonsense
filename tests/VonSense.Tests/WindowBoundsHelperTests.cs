@@ -174,4 +174,37 @@ public sealed class WindowBoundsHelperTests
     {
         Assert.Equal(expected, WindowBoundsHelper.QuickOpenWidth(available));
     }
+
+    [Theory]
+    [InlineData(100, 960, false, 240)]
+    [InlineData(600, 960, false, 360)]
+    [InlineData(600, 1200, false, 520)]
+    [InlineData(300, 750, false, 150)]
+    [InlineData(100, 959, true, 240)]
+    [InlineData(999, 959, true, 923)]
+    [InlineData(300, 250, true, 214)]
+    [InlineData(300, 30, true, 0)]
+    [InlineData(410.5, 0, true, 410.5)]
+    [InlineData(670.25, 0, false, 520)]
+    [InlineData(100, -1, true, 240)]
+    [InlineData(300, double.NaN, true, 300)]
+    [InlineData(1280, 1500, true, 1280)]
+    [InlineData(1281, 1500, true, 300)]
+    [InlineData(300, double.PositiveInfinity, false, 300)]
+    [InlineData(double.NaN, 960, false, 300)]
+    [InlineData(double.NegativeInfinity, 900, true, 300)]
+    public void ProjectDrawerWidthRespectsHost(double desired, double host, bool overlay, double expected)
+    {
+        Assert.Equal(expected, WindowBoundsHelper.ClampProjectDrawerWidth(desired, host, overlay));
+    }
+
+    [Fact]
+    public void ProjectDrawerRestoresDesiredWidthAcrossModes()
+    {
+        var desired = WindowBoundsHelper.NormalizeProjectDrawerWidth(480);
+        Assert.Equal(300, WindowBoundsHelper.DefaultProjectDrawerWidth);
+        Assert.Equal(360, WindowBoundsHelper.ClampProjectDrawerWidth(desired, 960, false));
+        Assert.Equal(264, WindowBoundsHelper.ClampProjectDrawerWidth(desired, 300, true));
+        Assert.Equal(480, WindowBoundsHelper.ClampProjectDrawerWidth(desired, 1200, false));
+    }
 }

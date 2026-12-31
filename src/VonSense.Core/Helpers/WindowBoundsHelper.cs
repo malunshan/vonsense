@@ -221,4 +221,28 @@ public static class WindowBoundsHelper
 
         return bestScreen;
     }
+
+    public const double DefaultProjectDrawerWidth = 300;
+    public const double MinProjectDrawerWidth = 240;
+    public const double MaxPersistedProjectDrawerWidth = 1280;
+    private const double MaxDockedProjectDrawerWidth = 520;
+    private const double MinDockedCodeWidth = 600;
+    private const double OverlayBackdropWidth = 36;
+
+    public static double NormalizeProjectDrawerWidth(double width) =>
+        width is > 0 and <= MaxPersistedProjectDrawerWidth
+            ? Math.Max(MinProjectDrawerWidth, width)
+            : DefaultProjectDrawerWidth;
+
+    public static double ClampProjectDrawerWidth(double desiredWidth, double hostWidth, bool overlay)
+    {
+        var desired = NormalizeProjectDrawerWidth(desiredWidth);
+        if (!double.IsFinite(hostWidth) || hostWidth <= 0)
+            return Math.Min(MaxDockedProjectDrawerWidth, desired);
+
+        var maximum = overlay
+            ? hostWidth - OverlayBackdropWidth
+            : Math.Min(MaxDockedProjectDrawerWidth, hostWidth - MinDockedCodeWidth);
+        return Math.Min(desired, Math.Max(0, maximum));
+    }
 }

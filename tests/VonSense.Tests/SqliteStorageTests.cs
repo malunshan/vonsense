@@ -179,4 +179,50 @@ public sealed class SqliteStorageTests : IDisposable
         await upgraded.UpdateProjectMarkAsync(upgradeDir, new(ProjectMapNodeKind.Module, "src/App"), ProjectMarkAction.SetKey);
         Assert.Single(await upgraded.GetProjectMarksAsync(upgradeDir));
     }
+
+    [Fact]
+    public async Task ProjectDrawerWidthUpgradesLegacySettingsAndRoundTrips()
+    {
+        var paths = new AppPaths(_tempDir);
+        await using (var conn = new SqliteConnection($"Data Source={paths.DatabasePath}"))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO app_settings VALUES ('code_font_size', '17');
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var storage = new SqliteStorage(paths);
+        Assert.Equal(300, await storage.GetProjectDrawerWidthAsync());
+        await storage.SaveProjectDrawerWidthAsync(410.5);
+        await storage.SaveProjectDrawerWidthAsync(670.25);
+        var reopened = new SqliteStorage(paths);
+        Assert.Equal(670.25, await reopened.GetProjectDrawerWidthAsync());
+        Assert.Equal(17, (await reopened.GetSettingsAsync()).CodeFontSize);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("oops")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("-12")]
+    [InlineData("999999")]
+    [InlineData("1e99")]
+    public async Task InvalidProjectDrawerWidthFallsBack(string value)
+    {
+        var paths = new AppPaths(_tempDir);
+        var storage = new SqliteStorage(paths);
+        await storage.InitializeAsync();
+        await using var conn = new SqliteConnection($"Data Source={paths.DatabasePath}");
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT INTO app_settings VALUES ('project_drawer_width', $v)";
+        cmd.Parameters.AddWithValue("$v", value);
+        await cmd.ExecuteNonQueryAsync();
+        Assert.Equal(300, await storage.GetProjectDrawerWidthAsync());
+    }
 }

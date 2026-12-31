@@ -44,4 +44,7 @@ public interface IAppStorage
 
     Task<IReadOnlyList<ProjectMark>> GetProjectMarksAsync(string repoPath, CancellationToken ct = default);
     Task<ProjectMark?> UpdateProjectMarkAsync(string repoPath, SignalSubject subject, ProjectMarkAction action, CancellationToken ct = default);
+
+    Task<double> GetProjectDrawerWidthAsync(CancellationToken ct = default);
+    Task SaveProjectDrawerWidthAsync(double width, CancellationToken ct = default);
 }

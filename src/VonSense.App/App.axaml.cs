@@ -4,6 +4,7 @@ using Avalonia.Markup.Xaml;
 using VonSense.App.Services;
 using VonSense.App.ViewModels;
 using VonSense.App.Views;
+using VonSense.Core.Helpers;
 using VonSense.Core.Localization;
 using VonSense.Core.Models;
 using VonSense.Git;
@@ -31,6 +32,7 @@ public partial class App : Application
             var storage = StartupStorage ?? new SqliteStorage(paths);
             var initialSettings = StartupSettings ?? AppSettings.Default;
             WindowBoundsState? initialBounds = null;
+            double drawerWidth;
 
             try
             {
@@ -39,6 +41,15 @@ public partial class App : Application
             catch
             {
                 initialBounds = null;
+            }
+
+            try
+            {
+                drawerWidth = Task.Run(() => storage.GetProjectDrawerWidthAsync()).GetAwaiter().GetResult();
+            }
+            catch
+            {
+                drawerWidth = WindowBoundsHelper.DefaultProjectDrawerWidth;
             }
 
             AppLocalization.SetLanguage(initialSettings.Language);
@@ -51,7 +62,7 @@ public partial class App : Application
 
             var mainVm = new MainWindowViewModel(git, storage, keybindings, symbols, projectMap);
             mainVm.ApplySettings(initialSettings);
-            var mainWindow = new MainWindow(mainVm, keybindings, storage, syntax, initialBounds);
+            var mainWindow = new MainWindow(mainVm, keybindings, storage, syntax, initialBounds, drawerWidth);
             desktop.MainWindow = mainWindow;
             desktop.ShutdownRequested += (_, _) =>
             {
