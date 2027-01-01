@@ -42,6 +42,12 @@ VonSense uses **.NET 10** and **Avalonia UI 12.2.2** to deliver a lightweight, r
 - Select text in a diff, then right-click, press `Primary+Shift+C`, or choose **Add Comment** in the comments panel. A two-finger tap also works if your system maps it to right-click. The dialog previews the selected code. If you select no text or edit the start or end line manually, the comment applies to whole lines.
 - Click a comment inline or in the panel to jump to the original selection and highlight it. If the text no longer matches, VonSense jumps to the original line without highlighting. Both the **Markdown review report** and the **AI prompt for suggested fixes** preserve the text you selected when you added the comment.
 
+### 6. Project Map and review signals
+
+- **Explore dependencies across languages.** Browse by node type (project/module, directory, or file), inspect dependency cycles, and trace downstream dependencies from an entry point. Project Map resolves C++20 module partition imports. Open multiple files in tabs from the map and return to the same zoom level and position.
+- **Review signals at a glance.** VonSense analyzes C, C++, C#, Python, JavaScript, TypeScript, and TSX for structural hubs, entry points and key paths, decision complexity, and risk. Compact badges show signals on the map, in the change list, and on code tabs. You can check Git conflict warnings and locate files with incomplete parses. VonSense saves business entries and key nodes you mark in a local SQLite database.
+- **Inspect the right-hand drawer.** Switch between **Tree**, **Relations**, and **Evidence**. Drag the left edge to resize the drawer. VonSense saves the width in SQLite. In **Evidence**, use the compact drop-down to filter by concurrency, resource, or transaction risk. Each clue shows its signal category. Click a declaration to jump to its source.
+
 ---
 
 ## Requirements
@@ -174,6 +180,15 @@ Open **⚙ Settings / Shortcuts** in the upper-right corner to search for a comm
 | `Primary+W` | Close the current code tab | Window & Git |
 | `Primary+Alt+W` | Close other code tabs | Window & Git |
 | `Primary+Alt+Shift+W` | Close all code tabs | Window & Git |
+| `Ctrl+Tab` | Switch tabs by recent use | Navigation |
+| `Ctrl+Shift+Tab` | Switch tabs by recent use in reverse | Navigation |
+| `Primary+PageUp` | Previous tab | Navigation |
+| `Primary+PageDown` | Next tab | Navigation |
+| `Primary+Shift+Enter` | Keep preview tab open | Navigation |
+| `Alt+N` | Next unreviewed file | Navigation |
+| `Primary+M` | Open or return from Project Map | Navigation |
+| `Primary+Shift+E` | Locate current file in project tree | Navigation |
+| `Primary+Shift+R` | Toggle one-hop relations drawer | Navigation |
 
 ---
 
