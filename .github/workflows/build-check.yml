@@ -1,0 +1,22 @@
+name: Build Check
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'LICENSE']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/native-aot-matrix.yml
+    with:
+      build-solution: true
+      run-binding-tests: false
+      package: false

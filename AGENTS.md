@@ -76,6 +76,7 @@ if ($process.ExitCode -ne 0) { throw "原生依赖检查失败，退出码 $($pr
 
 - 仅发布配置定义 `VONSENSE_NATIVE_AOT`。`--verify-native` 必须作为发布程序的唯一参数传入，才会在无窗口模式下检查 SQLite、Skia、HarfBuzz、TextMate 和 16 种 Tree-sitter 语法。普通 `dotnet run` 会把它当作仓库路径。
 - 各平台工具链、配置名与输出路径见 [README 发布说明](README.md#发布-native-aot)。手动触发 [Native AOT 工作流](.github/workflows/native-aot.yml) 时填写已有标签，Windows、Linux 和 macOS 的 x64 与 ARM64 全部构建、验证和打包成功后自动发布 GitHub Release。仅发布作业拥有写权限。
+- 推送到 `main`（仅修改 `*.md` 或根目录 `LICENSE` 时除外）或手动触发 [Build Check](.github/workflows/build-check.yml) 时，工作流调用[共享矩阵](.github/workflows/native-aot-matrix.yml)，在六个平台编译 Release 解决方案和 Native AOT 应用并校验原生依赖，不打包、不上传产物、不发版。
 
 ---
 
@@ -109,4 +110,4 @@ if ($process.ExitCode -ne 0) { throw "原生依赖检查失败，退出码 $($pr
    - 修改一体化标题栏时，保留 `MainWindow.SyncWindowChromeInsets` 为系统按钮预留的空间。拖动和双击最大化逻辑要避开按钮、输入框与下拉框。
 8. **原生依赖与语法扩展**：
    - `NativeAot.targets` 按目标 RID 筛选原生库并校验它们与主程序同目录。Windows 和 Linux 分发完整发布目录（压缩包顶层为 `VonSense/`），macOS 分发完整的 `VonSense.app`，库位于 `Contents/MacOS/`。新版不再释放缓存，退出所有旧版实例后可按需手动删除本地应用数据目录下的旧 `VonSense/native`。
-   - `native/tree-sitter/Native.targets` 按配置和 RID 缓存 `libtree-sitter-bundle`，通过单个 None 项平铺到输出目录。更新语法时同步维护 gitlink、`THIRD_PARTY_NOTICES.md`、`sources.txt`、三份导出表、托管导入、枚举、测试和 `NativeDependencies.Verify()`。业务符号和信号分析仍只开放原 7 种语言。`native-aot.yml` 在 6 个平台发版时先执行 `VonSenseTreeSitterTests` 绑定单测，再用 `--verify-native` 检查发布产物。
+   - `native/tree-sitter/Native.targets` 按配置和 RID 缓存 `libtree-sitter-bundle`，通过单个 None 项平铺到输出目录。更新语法时同步维护 gitlink、`THIRD_PARTY_NOTICES.md`、`sources.txt`、三份导出表、托管导入、枚举、测试和 `NativeDependencies.Verify()`。业务符号和信号分析仍只开放原 7 种语言。`native-aot.yml` 调用 `native-aot-matrix.yml` 在 6 个平台先执行 `VonSenseTreeSitterTests` 绑定单测，再编译 Native AOT 应用、用 `--verify-native` 检查发布产物并打包上传，最后由 `release` 作业发布。

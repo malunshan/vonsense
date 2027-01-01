@@ -108,6 +108,12 @@ dotnet publish src/VonSense.App -c Release -p:PublishProfile=LinuxX64 --disable-
 
 构建期间标签被移动或删除、任一平台失败或缺少产物时，工作流会停止发布。重复运行不会覆盖已发布的同版本 Release。若上传中断，请先检查 **Releases** 中是否有未完成的草稿。
 
+#### GitHub Actions 编译检查
+
+推送到 `main` 时，[Build Check](.github/workflows/build-check.yml) 会在 Windows、Linux 和 macOS 的 x64 与 ARM64 上编译 Release 解决方案和 Native AOT 应用，并校验原生依赖。仅修改 Markdown 文件或根目录 `LICENSE` 时跳过自动检查。也可在 Actions 页面手动运行。
+
+Build Check 与 Native AOT 共用[六平台矩阵](.github/workflows/native-aot-matrix.yml)。Build Check 不打包、不上传产物，也不发布版本。
+
 ### 运行自动化测试
 
 ```powershell

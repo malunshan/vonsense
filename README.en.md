@@ -112,6 +112,12 @@ To check dependencies on the target machine, run the published executable with `
 
 The workflow stops before publishing if the tag moves or disappears during the build, any target fails, or an artifact is missing. Rerunning the workflow leaves an existing published release for the same tag intact. If an upload stops partway through, check **Releases** for an unfinished draft before retrying.
 
+#### Build checks with GitHub Actions
+
+On pushes to `main`, [Build Check](.github/workflows/build-check.yml) builds the Release solution and the Native AOT app and verifies native dependencies on x64 and ARM64 for Windows, Linux, and macOS. Pushes that change only Markdown files or the root `LICENSE` file skip this check. You can also run it manually from the Actions tab.
+
+Build Check and Native AOT share the [six-platform matrix](.github/workflows/native-aot-matrix.yml). Build Check skips packaging, artifact uploads, and release creation.
+
 ### Run the automated tests
 
 ```powershell
